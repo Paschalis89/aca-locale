@@ -234,6 +234,17 @@ type ThemeCoverageResult = {
   sampleTruncated: boolean;
 };
 
+type ThemeLiveFileScan = {
+  readOnly: true;
+  translationCoverageCalculated: false;
+  theme: { id: string; name: string; role: string; updatedAt: string | null };
+  totalFiles: number;
+  groups: { templates: number; sections: number; locales: number; snippets: number; settings: number };
+  files: Array<{ filename: string; size: string | number; updatedAt: string | null }>;
+  filesTruncated: boolean;
+  truncated: boolean;
+};
+
 type ShopifyThemeInventory = {
   readOnly: true;
   access: "AVAILABLE" | "SCOPE_REQUIRED";
@@ -466,6 +477,9 @@ export default function Index() {
   const [scannerProductId, setScannerProductId] = useState("");
   const [scannerResourceType, setScannerResourceType] = useState("PRODUCT");
   const [scannerResult, setScannerResult] = useState<ScannerResult | null>(null);
+  const [themeLiveScan, setThemeLiveScan] = useState<ThemeLiveFileScan | null>(null);
+  const [themeLiveScanError, setThemeLiveScanError] = useState<string | null>(null);
+  const [themeLiveScanLoading, setThemeLiveScanLoading] = useState(false);
   const [themeCoverageType, setThemeCoverageType] = useState("ONLINE_STORE_THEME_JSON_TEMPLATE");
   const [themeCoverage, setThemeCoverage] = useState<ThemeCoverageResult | null>(null);
   const [themeCoverageError, setThemeCoverageError] = useState<string | null>(null);
@@ -1578,6 +1592,31 @@ export default function Index() {
     }
   };
 
+  const scanSelectedTheme = async () => {
+    const selectedTheme = shopifyThemes?.access === "AVAILABLE"
+      ? shopifyThemes.themes.find(t => t.id === scannerSelectedThemeId)
+      : null;
+    if (!selectedTheme || scannerEnvironment !== "THEME") {
+      shopify.toast.show(language === "it" ? "Seleziona un tema Shopify valido." : "Select a valid Shopify theme.", { isError: true });
+      return;
+    }
+    setThemeLiveScanLoading(true);
+    setThemeLiveScanError(null);
+    setThemeLiveScan(null);
+    try {
+      const result = await apiCall(`/api/shopify/theme-file-scan?themeId=${encodeURIComponent(selectedTheme.id)}`, {}, false) as ThemeLiveFileScan;
+      if (!result?.readOnly || !result?.theme || result.theme.id !== selectedTheme.id || !result.groups || !Array.isArray(result.files) || result.translationCoverageCalculated !== false) {
+        throw new Error("Unexpected theme file scan response.");
+      }
+      setThemeLiveScan(result);
+      shopify.toast.show(language === "it" ? "Inventario del tema aggiornato da Shopify." : "Theme inventory refreshed from Shopify.");
+    } catch (error) {
+      setThemeLiveScanError(error instanceof Error ? error.message : "Theme inventory unavailable.");
+    } finally {
+      setThemeLiveScanLoading(false);
+    }
+  };
+
   const scanStore = async () => {
     // Shop-wide POST scanning has no theme ID parameter. Do not silently scope it
     // to a branch shown in the interface until the backend implements isolation.
@@ -2013,6 +2052,8 @@ export default function Index() {
                     setScannerEnvironment(id === "SHOP" ? "SHOP" : "THEME");
                     setScannerSelectedThemeId(id === "SHOP" ? "" : id);
                     setScannerResult(null);
+                    setThemeLiveScan(null);
+                    setThemeLiveScanError(null);
                     setThemeCoverage(null);
                     setThemeCoverageError(null);
                     setThemeResourceId(null);
@@ -2040,25 +2081,25 @@ export default function Index() {
                     style={inputStyle}
                   />
                 </Field>
-                <Field label={uiTranslate("Resource type", language)}>
-                  <select
-                    value={scannerResourceType}
-                    onChange={(event) => setScannerResourceType(event.target.value)}
-                    style={inputStyle}
-                  >
-                    {resourceTypes.map((value) => (
-                      <option key={value} value={value}>
-                        {value}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
+                {scannerEnvironment === "SHOP" ? (
+                  <Field label={uiTranslate("Resource type", language)}>
+                    <select value={scannerResourceType} onChange={(event) => setScannerResourceType(event.target.value)} style={inputStyle}>
+                      {resourceTypes.map(value => <option key={value} value={value}>{value}</option>)}
+                    </select>
+                  </Field>
+                ) : (
+                  <Field label={language === "it" ? "Contenuti da analizzare" : "Content to scan"}>
+                    <input value={language === "it" ? "File del tema Shopify" : "Shopify theme files"} disabled style={inputStyle} />
+                  </Field>
+                )}
                 <div className="aca-field-action">
                   <ActionButton
-                    label={uiTranslate("Scan Shopify", language)}
-                    actionKey="scan-store"
-                    busyAction={busyAction}
-                    onClick={scanStore}
+                    label={scannerEnvironment === "THEME"
+                      ? (themeLiveScanLoading ? (language === "it" ? "Analisi tema..." : "Scanning theme...") : (language === "it" ? "Analizza tema Shopify" : "Scan Shopify theme"))
+                      : uiTranslate("Scan Shopify", language)}
+                    actionKey={scannerEnvironment === "THEME" ? "scan-theme-files" : "scan-store"}
+                    busyAction={scannerEnvironment === "THEME" && themeLiveScanLoading ? "scan-theme-files" : busyAction}
+                    onClick={scannerEnvironment === "THEME" ? scanSelectedTheme : scanStore}
                     primary
                   />
                 </div>
@@ -2081,8 +2122,8 @@ export default function Index() {
                   })()}
                   <InfoCallout tone="orange">
                     {language === "it"
-                      ? "Tema identificato tramite Shopify, ma il collegamento GitHub/branch non è verificato. Questa selezione è solo consultiva: scansione, inventario filtrato per tema e pubblicazione non sono abilitati. PAGE e PRODUCT restano risorse globali al negozio."
-                      : "Shopify theme identified, but its GitHub/branch association is unverified. Selection is read-only: theme-scoped scans, audits and publishing remain disabled. PAGE and PRODUCT are shop-global."}
+                      ? "Tema Shopify verificato. Puoi leggere in tempo reale i file di questo tema, senza modifiche. La copertura delle traduzioni, i lavori e la pubblicazione specifici del tema non sono ancora abilitati. PAGE e PRODUCT restano globali al negozio."
+                      : "Verified Shopify theme. You can inspect live files for this theme without changes. Theme-specific translation coverage, jobs and publishing are not yet enabled. PAGE and PRODUCT remain shop-global."}
                   </InfoCallout>
                   <p style={{ margin: 0, fontSize: 12, color: ACA.textSoft }}>
                     {language === "it"
@@ -2095,7 +2136,29 @@ export default function Index() {
                   {language === "it" ? "Ambiente globale: le scansioni esistenti operano sulle risorse del negozio, senza filtro per tema o branch Git." : "Global mode: current scans operate on shop resources without Shopify theme or Git branch filters."}
                 </p>
               )}
-              <div style={{ marginTop: 14, marginBottom: 14 }}>
+              {scannerEnvironment === "THEME" && themeLiveScanError ? <InfoCallout tone="orange">{themeLiveScanError}</InfoCallout> : null}
+              {scannerEnvironment === "THEME" && themeLiveScan ? (
+                <div style={{ border: "1px solid #cfd7e5", borderRadius: 12, padding: 12, marginTop: 12, display: "grid", gap: 8 }}>
+                  <strong>{language === "it" ? "Inventario live del tema selezionato" : "Live inventory of selected theme"}</strong>
+                  <div style={{ fontSize: 12, color: ACA.textSoft }}>{themeLiveScan.theme.name} · {themeLiveScan.theme.role} · {themeLiveScan.totalFiles} {language === "it" ? "file rilevati" : "files found"}</div>
+                  <div className="aca-stat-grid-4">
+                    <MiniStat label="Template JSON" value={String(themeLiveScan.groups.templates)} />
+                    <MiniStat label="Sezioni JSON" value={String(themeLiveScan.groups.sections)} />
+                    <MiniStat label="Lingue" value={String(themeLiveScan.groups.locales)} />
+                    <MiniStat label="Snippet Liquid" value={String(themeLiveScan.groups.snippets)} />
+                  </div>
+                  {themeLiveScan.truncated ? <InfoCallout tone="orange">{language === "it" ? "Inventario parziale: limite di paginazione raggiunto." : "Partial inventory: pagination limit reached."}</InfoCallout> : null}
+                  <details>
+                    <summary style={{ cursor: "pointer", fontWeight: 600 }}>{language === "it" ? "Visualizza file del tema" : "View theme files"}</summary>
+                    <div style={{ maxHeight: 300, overflow: "auto", display: "grid", gap: 5, paddingTop: 8 }}>
+                      {themeLiveScan.files.map(file => <div key={file.filename} style={{ fontSize: 12, overflowWrap: "anywhere" }}><code>{file.filename}</code></div>)}
+                      {themeLiveScan.filesTruncated ? <div style={{ fontSize: 12 }}>{language === "it" ? "Mostrati soltanto i primi 120 file." : "Showing first 120 files only."}</div> : null}
+                    </div>
+                  </details>
+                  <InfoCallout tone="blue">{language === "it" ? "Scansione reale dei file del tema via Shopify, ma senza calcolo dello stato delle traduzioni. Nessun lavoro creato e nessuna pubblicazione." : "Live Shopify theme file scan, without translation coverage calculation. No jobs created and nothing published."}</InfoCallout>
+                </div>
+              ) : null}
+              {scannerEnvironment === "SHOP" ? <><div style={{ marginTop: 14, marginBottom: 14 }}>
                 <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700 }}>
                   <input type="checkbox" checked={targetedProductScan} onChange={event => setTargetedProductScan(event.target.checked)} />
                   <UiText value="Limit scan and new jobs to one product (safe QA mode)" />
@@ -2114,14 +2177,30 @@ export default function Index() {
               </div>
               <InfoCallout tone="blue">
                 {uiTranslate(targetedProductScan ? "Only the specified product is refreshed; other products remain unchanged." : "A complete scan updates MISSING, TRANSLATED, OUTDATED and EMPTY_SOURCE states for all resources of the selected type.", language)}
-              </InfoCallout>
+              </InfoCallout></> : null}
             </Card>
 
             <Card
               title={uiTranslate("Scan Result", language)}
               subtitle={uiTranslate("Coverage and translation state for the last completed scan.", language)}
             >
-              {scannerResult?.summary ? (
+              {scannerEnvironment === "THEME" ? (
+                themeLiveScan ? (
+                  <div style={{ display: "grid", gap: 12 }}>
+                    <strong>{themeLiveScan.theme.name}</strong>
+                    <span style={{ fontSize: 12, color: ACA.textSoft, overflowWrap: "anywhere" }}>{themeLiveScan.theme.id}</span>
+                    <div className="aca-stat-grid-4">
+                      <MiniStat label={language === "it" ? "File totali" : "Total files"} value={String(themeLiveScan.totalFiles)} />
+                      <MiniStat label="Template JSON" value={String(themeLiveScan.groups.templates)} />
+                      <MiniStat label="Sezioni JSON" value={String(themeLiveScan.groups.sections)} />
+                      <MiniStat label="Locale JSON" value={String(themeLiveScan.groups.locales)} />
+                    </div>
+                    <InfoCallout tone="blue">{language === "it" ? "Dati letti dal tema selezionato. Stato traduzioni, lavori e pubblicazione non vengono calcolati né modificati." : "Files read from selected theme. Translation statuses, jobs and publishing are neither calculated nor changed."}</InfoCallout>
+                  </div>
+                ) : (
+                  <EmptyState title={language === "it" ? "Tema non ancora analizzato" : "Theme not yet scanned"} text={language === "it" ? "Premi Analizza tema Shopify per leggere i file effettivi del tema selezionato." : "Click Scan Shopify theme to read the selected theme files."} />
+                )
+              ) : scannerResult?.summary ? (
                 <>
                   <div className="aca-stat-grid-4">
                     <MiniStat label={uiTranslate("Resources", language)} value={String(scannerResult.summary.resources ?? 0)} />
@@ -2147,7 +2226,7 @@ export default function Index() {
 
         {activeTab === "scanner" ? (
           <Card
-            title={language === "it" ? "R4.1 — Inventario traduzioni del tema (sola lettura)" : "R4.1 — Theme translation inventory (read-only)"}
+            title={language === "it" ? "Inventario traduzioni Shopify (tutti i temi)" : "Shopify translation inventory (all themes)"}
             subtitle={language === "it"
               ? "Interroga Shopify senza aggiornare il database, generare lavori o pubblicare traduzioni."
               : "Query Shopify without syncing the database, creating jobs, or publishing translations."}
@@ -2155,7 +2234,7 @@ export default function Index() {
             <div style={{ marginBottom: 16, border: "1px solid #cfd7e5", borderRadius: 12, padding: 16 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
                 <div>
-                  <strong>{language === "it" ? "R4.4 — Identificazione temi Shopify" : "R4.4 — Shopify themes identification"}</strong>
+                  <strong>{language === "it" ? "Temi disponibili su Shopify" : "Shopify themes"}</strong>
                   <p style={{ margin: "5px 0 0", color: ACA.textSoft, fontSize: 12 }}>
                     {language === "it" ? "Legge nomi e ruoli dei temi, senza salvare dati. Richiede lo scope read_themes." : "Reads theme names and roles without saving data. Requires read_themes scope."}
                   </p>
