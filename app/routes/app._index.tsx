@@ -216,6 +216,33 @@ type ScannerResult = {
   [key: string]: unknown;
 };
 
+type ThemeCoverageResult = {
+  resourceType: string;
+  locale: string;
+  readOnly: boolean;
+  scopeNote: string;
+  summary: {
+    resources: number; fields: number; actionableFields: number;
+    translated: number; missing: number; outdated: number;
+    emptySource: number; excludedUri: number; coverage: number;
+    pagesFetched: number; truncated: boolean;
+  };
+  resourceSample: Array<{
+    resourceId: string; fields: number; translated: number;
+    missing: number; outdated: number; emptySource: number; excludedUri: number;
+  }>;
+  sampleTruncated: boolean;
+};
+
+const themeCoverageTypes = [
+  "ONLINE_STORE_THEME_JSON_TEMPLATE",
+  "ONLINE_STORE_THEME_SECTION_GROUP",
+  "ONLINE_STORE_THEME_LOCALE_CONTENT",
+  "ONLINE_STORE_THEME_SETTINGS_DATA_SECTIONS",
+  "ONLINE_STORE_THEME_SETTINGS_CATEGORY",
+  "ONLINE_STORE_THEME_APP_EMBED",
+];
+
 type AiProviderHealthRow = {
   provider: string;
   status: "OK" | "ERROR" | "NOT_CONFIGURED";
@@ -407,6 +434,10 @@ export default function Index() {
   const [scannerProductId, setScannerProductId] = useState("");
   const [scannerResourceType, setScannerResourceType] = useState("PRODUCT");
   const [scannerResult, setScannerResult] = useState<ScannerResult | null>(null);
+  const [themeCoverageType, setThemeCoverageType] = useState("ONLINE_STORE_THEME_JSON_TEMPLATE");
+  const [themeCoverage, setThemeCoverage] = useState<ThemeCoverageResult | null>(null);
+  const [themeCoverageError, setThemeCoverageError] = useState<string | null>(null);
+  const [themeCoverageLoading, setThemeCoverageLoading] = useState(false);
   const [seoLocale, setSeoLocale] = useState("en");
   const [seoField, setSeoField] = useState("meta_title");
   const [seoValue, setSeoValue] = useState("");
@@ -1430,6 +1461,24 @@ export default function Index() {
     );
   };
 
+  const auditThemeCoverage = async () => {
+    setThemeCoverageLoading(true);
+    setThemeCoverageError(null);
+    setThemeCoverage(null);
+    try {
+      const data = await apiCall(
+        `/api/shopify/theme-translation-coverage?resourceType=${encodeURIComponent(themeCoverageType)}&locale=${encodeURIComponent(scannerLocale)}`,
+        {}, false,
+      ) as ThemeCoverageResult;
+      if (!data?.readOnly || !data?.summary) throw new Error("Unexpected theme coverage response.");
+      setThemeCoverage(data);
+    } catch (error) {
+      setThemeCoverageError(error instanceof Error ? error.message : "Theme coverage audit unavailable.");
+    } finally {
+      setThemeCoverageLoading(false);
+    }
+  };
+
   const scanStore = async () => {
     const productId = targetedProductScan ? normalizeProductId(scannerProductId) : null;
     if (targetedProductScan && (!productId || scannerResourceType !== "PRODUCT")) {
@@ -1930,6 +1979,85 @@ export default function Index() {
               )}
             </Card>
           </div>
+        ) : null}
+
+        {activeTab === "scanner" ? (
+          <Card
+            title={language === "it" ? "R4.1 — Inventario traduzioni del tema (sola lettura)" : "R4.1 — Theme translation inventory (read-only)"}
+            subtitle={language === "it"
+              ? "Interroga Shopify senza aggiornare il database, generare lavori o pubblicare traduzioni."
+              : "Query Shopify without syncing the database, creating jobs, or publishing translations."}
+          >
+            <InfoCallout tone="blue">
+              {language === "it"
+                ? "La lingua di destinazione è quella della scansione sopra. I risultati possono includere temi non pubblicati: non equivalgono alla copertura del solo tema attivo."
+                : "Target language is shared with the scanner above. Results can include unpublished themes; this is not a live-theme-only audit."}
+            </InfoCallout>
+            <div className="aca-form-grid-3" style={{ marginTop: 14 }}>
+              <Field label={language === "it" ? "Categoria di risorse del tema" : "Theme resource category"}>
+                <select value={themeCoverageType} onChange={(event) => { setThemeCoverageType(event.target.value); setThemeCoverage(null); }} style={inputStyle}>
+                  {themeCoverageTypes.map(type => <option key={type} value={type}>{type}</option>)}
+                </select>
+              </Field>
+              <Field label={language === "it" ? "Lingua da verificare" : "Locale to audit"}>
+                <input value={scannerLocale} readOnly style={inputStyle} />
+              </Field>
+              <div className="aca-field-action">
+                <ActionButton
+                  label={themeCoverageLoading
+                    ? (language === "it" ? "Analisi in corso..." : "Auditing...")
+                    : (language === "it" ? "Analizza categoria" : "Audit category")}
+                  actionKey="audit-theme-coverage"
+                  busyAction={themeCoverageLoading ? "audit-theme-coverage" : null}
+                  onClick={auditThemeCoverage}
+                />
+              </div>
+            </div>
+            {themeCoverageError ? <InfoCallout tone="orange">{themeCoverageError}</InfoCallout> : null}
+            {themeCoverage ? (
+              <div style={{ marginTop: 16 }}>
+                <div className="aca-stat-grid-4">
+                  <MiniStat label={language === "it" ? "Risorse" : "Resources"} value={String(themeCoverage.summary.resources)} />
+                  <MiniStat label={language === "it" ? "Tradotti" : "Translated"} value={String(themeCoverage.summary.translated)} />
+                  <MiniStat label={language === "it" ? "Mancanti" : "Missing"} value={String(themeCoverage.summary.missing)} />
+                  <MiniStat label={language === "it" ? "Obsoleti" : "Outdated"} value={String(themeCoverage.summary.outdated)} />
+                </div>
+                <div className="aca-stat-grid-3" style={{ marginTop: 12 }}>
+                  <MiniStat label={language === "it" ? "Sorgente vuota" : "Empty source"} value={String(themeCoverage.summary.emptySource)} />
+                  <MiniStat label={language === "it" ? "URI esclusi" : "Excluded URI"} value={String(themeCoverage.summary.excludedUri)} />
+                  <MiniStat label={language === "it" ? "Copertura" : "Coverage"} value={`${themeCoverage.summary.coverage}%`} />
+                </div>
+                {themeCoverage.summary.truncated ? (
+                  <InfoCallout tone="orange">{language === "it"
+                    ? "Risultato parziale: limite di 200 risorse per richiesta. La percentuale riguarda solo le risorse lette."
+                    : "Partial result: 200 resource limit per request. Coverage only includes fetched resources."}</InfoCallout>
+                ) : null}
+                <p style={{ marginTop: 12, opacity: 0.8 }}>{language === "it"
+                  ? "Esempio delle prime 30 risorse rilevate. Nessun dato è stato salvato in ACA Locale."
+                  : "Sample of the first 30 resources. No data was saved in ACA Locale."}</p>
+                <div style={{ overflowX: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                    <thead><tr>
+                      <th style={tableHeadCellStyle}>Shopify ID</th>
+                      <th style={tableHeadCellStyle}>{language === "it" ? "Campi" : "Fields"}</th>
+                      <th style={tableHeadCellStyle}>{language === "it" ? "Tradotti" : "Translated"}</th>
+                      <th style={tableHeadCellStyle}>{language === "it" ? "Mancanti" : "Missing"}</th>
+                      <th style={tableHeadCellStyle}>{language === "it" ? "Obsoleti" : "Outdated"}</th>
+                    </tr></thead>
+                    <tbody>{themeCoverage.resourceSample.map((item) => (
+                      <tr key={item.resourceId}>
+                        <td style={tableBodyCellStyle}>{item.resourceId}</td>
+                        <td style={tableBodyCellStyle}>{item.fields}</td>
+                        <td style={tableBodyCellStyle}>{item.translated}</td>
+                        <td style={tableBodyCellStyle}>{item.missing}</td>
+                        <td style={tableBodyCellStyle}>{item.outdated}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              </div>
+            ) : null}
+          </Card>
         ) : null}
 
         {activeTab === "seo" ? (
