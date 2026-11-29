@@ -109,7 +109,7 @@ triggers = [ "metaobjectDefinition.*" ]
 uri = "/webhooks/translation-content"
 
 [access_scopes]
-scopes = "read_content,read_locales,read_markets,read_metaobject_definitions,read_metaobjects,read_products,read_translations,write_translations"
+scopes = "read_content,read_locales,read_markets,read_metaobject_definitions,read_metaobjects,read_products,read_translations,write_translations,read_themes"
 
 [auth]
 redirect_urls = [
