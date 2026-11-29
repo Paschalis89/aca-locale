@@ -245,6 +245,15 @@ type ThemeResourcePreview = {
   }>;
 };
 
+const themeCategoryDetails: Record<string, { it: string; en: string; descriptionIt: string; descriptionEn: string }> = {
+  ONLINE_STORE_THEME_JSON_TEMPLATE: { it: "Template JSON", en: "JSON templates", descriptionIt: "Contenuti delle sezioni configurate nei template delle pagine.", descriptionEn: "Sections configured within page templates." },
+  ONLINE_STORE_THEME_SECTION_GROUP: { it: "Gruppi di sezioni", en: "Section groups", descriptionIt: "Gruppi riutilizzabili come intestazione e piè di pagina.", descriptionEn: "Reusable groups such as header and footer." },
+  ONLINE_STORE_THEME_LOCALE_CONTENT: { it: "Testi e messaggi del tema", en: "Theme text and messages", descriptionIt: "Stringhe di interfaccia, messaggi di carrello, checkout e altre etichette; non sono necessariamente testi di una singola pagina.", descriptionEn: "Interface strings, cart and checkout messages; not necessarily a single page." },
+  ONLINE_STORE_THEME_SETTINGS_DATA_SECTIONS: { it: "Sezioni delle impostazioni", en: "Theme settings sections", descriptionIt: "Testi delle sezioni configurate nelle impostazioni del tema.", descriptionEn: "Section content configured in theme settings." },
+  ONLINE_STORE_THEME_SETTINGS_CATEGORY: { it: "Categorie delle impostazioni", en: "Theme settings categories", descriptionIt: "Testi associati alle categorie di configurazione del tema.", descriptionEn: "Text associated with theme configuration categories." },
+  ONLINE_STORE_THEME_APP_EMBED: { it: "App embed", en: "App embeds", descriptionIt: "Contenuti traducibili dei componenti incorporati dalle app nel tema.", descriptionEn: "Translatable content from app components embedded in the theme." },
+};
+
 const themeCoverageTypes = [
   "ONLINE_STORE_THEME_JSON_TEMPLATE",
   "ONLINE_STORE_THEME_SECTION_GROUP",
@@ -2035,7 +2044,7 @@ export default function Index() {
             <div className="aca-form-grid-3" style={{ marginTop: 14 }}>
               <Field label={language === "it" ? "Categoria di risorse del tema" : "Theme resource category"}>
                 <select value={themeCoverageType} onChange={(event) => { setThemeCoverageType(event.target.value); setThemeCoverage(null); setThemeResourceId(null); setThemeResourcePreview(null); }} style={inputStyle}>
-                  {themeCoverageTypes.map(type => <option key={type} value={type}>{type}</option>)}
+                  {themeCoverageTypes.map(type => <option key={type} value={type}>{language === "it" ? themeCategoryDetails[type]?.it : themeCategoryDetails[type]?.en} — {type}</option>)}
                 </select>
               </Field>
               <Field label={language === "it" ? "Lingua da verificare" : "Locale to audit"}>
@@ -2052,6 +2061,9 @@ export default function Index() {
                 />
               </div>
             </div>
+            <p style={{ margin: "9px 0 0", color: ACA.textSoft, fontSize: 12 }}>
+              {language === "it" ? themeCategoryDetails[themeCoverageType]?.descriptionIt : themeCategoryDetails[themeCoverageType]?.descriptionEn}
+            </p>
             {themeCoverageError ? <InfoCallout tone="orange">{themeCoverageError}</InfoCallout> : null}
             {themeCoverage ? (
               <div style={{ marginTop: 16 }}>
@@ -2088,12 +2100,16 @@ export default function Index() {
                         <td style={tableBodyCellStyle}>
                           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                             <code style={{ overflowWrap: "anywhere", fontSize: 12 }}>{item.resourceId}</code>
-                            <button type="button" onClick={() => {
-                              setThemeFieldSearch(""); setThemeFieldStatus("ALL");
-                              void loadThemeResourcePreview(item.resourceId, 1, "", "ALL");
-                            }} style={{ whiteSpace: "nowrap" }}>
-                              {language === "it" ? "Esplora campi" : "Explore fields"}
-                            </button>
+                            <ActionButton
+                              label={language === "it" ? "Esplora campi" : "Explore fields"}
+                              actionKey={`explore-theme-${item.resourceId}`}
+                              busyAction={themeResourceLoading ? `explore-theme-${themeResourceId}` : null}
+                              primary
+                              onClick={() => {
+                                setThemeFieldSearch(""); setThemeFieldStatus("ALL");
+                                void loadThemeResourcePreview(item.resourceId, 1, "", "ALL");
+                              }}
+                            />
                           </div>
                         </td>
                         <td style={tableBodyCellStyle}>{item.fields}</td>
@@ -2108,10 +2124,16 @@ export default function Index() {
                   <div style={{ marginTop: 18, padding: 16, border: "1px solid #cfd7e5", borderRadius: 12 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                       <strong>{language === "it" ? "Dettaglio risorsa e anteprima delle traduzioni" : "Resource details and translation previews"}</strong>
-                      <button type="button" onClick={() => { setThemeResourceId(null); setThemeResourcePreview(null); }}>
-                        {language === "it" ? "Chiudi dettaglio" : "Close details"}
-                      </button>
+                      <ActionButton
+                        label={language === "it" ? "Chiudi dettaglio" : "Close details"}
+                        actionKey="close-theme-details"
+                        busyAction={null}
+                        onClick={() => { setThemeResourceId(null); setThemeResourcePreview(null); setThemeResourceError(null); }}
+                      />
                     </div>
+                    <p style={{ margin: "8px 0", fontSize: 13, fontWeight: 700, color: ACA.ink }}>
+                      {language === "it" ? themeCategoryDetails[themeCoverageType]?.it : themeCategoryDetails[themeCoverageType]?.en}
+                    </p>
                     <p style={{ overflowWrap: "anywhere", fontSize: 12 }}><code>{themeResourceId}</code></p>
                     <InfoCallout tone="blue">{language === "it"
                       ? "Anteprima testuale dei campi Shopify. Non è la pagina renderizzata e non identifica necessariamente il tema attivo. Nessuna modifica o pubblicazione."
@@ -2129,9 +2151,13 @@ export default function Index() {
                           </select>
                         </Field>
                       </div>
-                      <button type="button" disabled={themeResourceLoading} onClick={() => void loadThemeResourcePreview(themeResourceId, 1)}>
-                        {language === "it" ? "Cerca campi" : "Find fields"}
-                      </button>
+                      <ActionButton
+                        label={language === "it" ? "Cerca campi" : "Find fields"}
+                        actionKey="search-theme-fields"
+                        busyAction={themeResourceLoading ? "search-theme-fields" : null}
+                        primary
+                        onClick={() => void loadThemeResourcePreview(themeResourceId, 1)}
+                      />
                     </div>
                     {themeResourceLoading ? <p>{language === "it" ? "Lettura da Shopify..." : "Loading from Shopify..."}</p> : null}
                     {themeResourceError ? <InfoCallout tone="orange">{themeResourceError}</InfoCallout> : null}
@@ -2164,13 +2190,21 @@ export default function Index() {
                           {themeResourcePreview.fields.length === 0 ? <p>{language === "it" ? "Nessun campo corrisponde ai filtri." : "No matching fields."}</p> : null}
                         </div>
                         <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
-                          <button type="button" disabled={themeResourceLoading || themeResourcePreview.page <= 1} onClick={() => void loadThemeResourcePreview(themeResourceId, themeResourcePreview.page - 1)}>
-                            {language === "it" ? "Precedente" : "Previous"}
-                          </button>
+                          <ActionButton
+                            label={language === "it" ? "Precedente" : "Previous"}
+                            actionKey="theme-preview-previous"
+                            busyAction={themeResourceLoading ? "theme-preview-previous" : null}
+                            disabled={themeResourcePreview.page <= 1}
+                            onClick={() => void loadThemeResourcePreview(themeResourceId, themeResourcePreview.page - 1)}
+                          />
                           <span>{themeResourcePreview.page} / {themeResourcePreview.pages}</span>
-                          <button type="button" disabled={themeResourceLoading || themeResourcePreview.page >= themeResourcePreview.pages} onClick={() => void loadThemeResourcePreview(themeResourceId, themeResourcePreview.page + 1)}>
-                            {language === "it" ? "Successiva" : "Next"}
-                          </button>
+                          <ActionButton
+                            label={language === "it" ? "Successiva" : "Next"}
+                            actionKey="theme-preview-next"
+                            busyAction={themeResourceLoading ? "theme-preview-next" : null}
+                            disabled={themeResourcePreview.page >= themeResourcePreview.pages}
+                            onClick={() => void loadThemeResourcePreview(themeResourceId, themeResourcePreview.page + 1)}
+                          />
                         </div>
                       </>
                     ) : null}
@@ -4078,6 +4112,7 @@ function ActionButton({
   primary,
   destructive,
   success,
+  disabled = false,
 }: {
   label: string;
   actionKey: string;
@@ -4086,6 +4121,7 @@ function ActionButton({
   primary?: boolean;
   destructive?: boolean;
   success?: boolean;
+  disabled?: boolean;
 }) {
   const isBusy = busyAction === actionKey;
 
@@ -4115,13 +4151,13 @@ function ActionButton({
     <button
       type="button"
       onClick={onClick}
-      disabled={Boolean(busyAction)}
+      disabled={disabled || Boolean(busyAction)}
       className="aca-action-button"
       style={{
         border,
         background,
         color,
-        opacity: busyAction && !isBusy ? 0.62 : 1,
+        opacity: disabled || (busyAction && !isBusy) ? 0.62 : 1,
       }}
     >
       <UiText value={isBusy ? `${label}…` : label} />
@@ -4606,7 +4642,10 @@ const responsiveCss = `
     cursor: pointer;
   }
 
-  .aca-action-button:disabled { cursor: wait; }
+  .aca-action-button { transition: filter 140ms ease, transform 140ms ease, box-shadow 140ms ease; }
+  .aca-action-button:not(:disabled):hover { filter: brightness(0.94); transform: translateY(-1px); box-shadow: 0 3px 8px rgba(19,60,153,0.12); }
+  .aca-action-button:focus-visible { outline: 3px solid ${ACA.green}; outline-offset: 3px; }
+  .aca-action-button:disabled { cursor: not-allowed; }
 
   .aca-filter-row { display: grid; grid-template-columns: 1.5fr 0.8fr; gap: 10px; margin-bottom: 12px; }
   .aca-job-list { display: grid; gap: 9px; max-height: 590px; overflow: auto; padding-right: 3px; }
