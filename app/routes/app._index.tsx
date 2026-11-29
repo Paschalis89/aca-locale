@@ -245,6 +245,24 @@ type ThemeLiveFileScan = {
   truncated: boolean;
 };
 
+type ThemeTranslationAudit = {
+  readOnly: true;
+  theme: { id: string; name: string; role: string; updatedAt: string | null };
+  themeId: string;
+  locale: string;
+  relationship: "SHOPIFY_NESTED_TRANSLATABLE_RESOURCES";
+  resources: Array<{
+    resourceId: string; type: string; recognizedType: boolean;
+    counts: { fields: number; translated: number; missing: number; outdated: number; emptySource: number; uri: number };
+    sample: Array<{ key: string; type: string; status: string; sourceLocale: string; sourcePreview: string; translationPreview: string | null; previewTruncated: boolean }>;
+    sampleTruncated: boolean;
+  }>;
+  pageSummary: { fields: number; translated: number; missing: number; outdated: number; emptySource: number; uri: number };
+  resourceCount: number;
+  hasNextPage: boolean;
+  nextCursor: string | null;
+};
+
 type ShopifyThemeInventory = {
   readOnly: true;
   access: "AVAILABLE" | "SCOPE_REQUIRED";
@@ -480,6 +498,9 @@ export default function Index() {
   const [themeLiveScan, setThemeLiveScan] = useState<ThemeLiveFileScan | null>(null);
   const [themeLiveScanError, setThemeLiveScanError] = useState<string | null>(null);
   const [themeLiveScanLoading, setThemeLiveScanLoading] = useState(false);
+  const [themeTranslationAudit, setThemeTranslationAudit] = useState<ThemeTranslationAudit | null>(null);
+  const [themeTranslationAuditError, setThemeTranslationAuditError] = useState<string | null>(null);
+  const [themeTranslationAuditLoading, setThemeTranslationAuditLoading] = useState(false);
   const [themeCoverageType, setThemeCoverageType] = useState("ONLINE_STORE_THEME_JSON_TEMPLATE");
   const [themeCoverage, setThemeCoverage] = useState<ThemeCoverageResult | null>(null);
   const [themeCoverageError, setThemeCoverageError] = useState<string | null>(null);
@@ -1617,6 +1638,51 @@ export default function Index() {
     }
   };
 
+  const auditSelectedThemeTranslations = async (loadMore = false) => {
+    const selected = shopifyThemes?.access === "AVAILABLE"
+      ? shopifyThemes.themes.find(theme => theme.id === scannerSelectedThemeId)
+      : null;
+    if (scannerEnvironment !== "THEME" || !selected) return;
+    const locale = scannerLocale.trim();
+    if (!/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(locale)) {
+      setThemeTranslationAuditError(language === "it" ? "Lingua non valida." : "Invalid locale.");
+      return;
+    }
+    if (loadMore && (!themeTranslationAudit?.hasNextPage || !themeTranslationAudit.nextCursor ||
+      themeTranslationAudit.themeId !== selected.id || themeTranslationAudit.locale !== locale)) return;
+    setThemeTranslationAuditLoading(true);
+    setThemeTranslationAuditError(null);
+    if (!loadMore) setThemeTranslationAudit(null);
+    try {
+      const cursor = loadMore ? `&after=${encodeURIComponent(themeTranslationAudit!.nextCursor!)}` : "";
+      const result = await apiCall(`/api/shopify/theme-translation-audit?themeId=${encodeURIComponent(selected.id)}&locale=${encodeURIComponent(locale)}${cursor}`, {}, false) as ThemeTranslationAudit;
+      if (!result?.readOnly || result.themeId !== selected.id || result.locale !== locale ||
+        result.relationship !== "SHOPIFY_NESTED_TRANSLATABLE_RESOURCES" || !Array.isArray(result.resources) || !result.pageSummary) {
+        throw new Error("Invalid theme-specific translation response.");
+      }
+      setThemeTranslationAudit(previous => {
+        if (!loadMore || !previous || previous.themeId !== result.themeId || previous.locale !== result.locale) return result;
+        return {
+          ...result,
+          resources: [...previous.resources, ...result.resources],
+          resourceCount: previous.resourceCount + result.resourceCount,
+          pageSummary: {
+            fields: previous.pageSummary.fields + result.pageSummary.fields,
+            translated: previous.pageSummary.translated + result.pageSummary.translated,
+            missing: previous.pageSummary.missing + result.pageSummary.missing,
+            outdated: previous.pageSummary.outdated + result.pageSummary.outdated,
+            emptySource: previous.pageSummary.emptySource + result.pageSummary.emptySource,
+            uri: previous.pageSummary.uri + result.pageSummary.uri,
+          },
+        };
+      });
+    } catch (error) {
+      setThemeTranslationAuditError(error instanceof Error ? error.message : "Theme translation audit failed.");
+    } finally {
+      setThemeTranslationAuditLoading(false);
+    }
+  };
+
   const scanStore = async () => {
     // Shop-wide POST scanning has no theme ID parameter. Do not silently scope it
     // to a branch shown in the interface until the backend implements isolation.
@@ -2054,6 +2120,8 @@ export default function Index() {
                     setScannerResult(null);
                     setThemeLiveScan(null);
                     setThemeLiveScanError(null);
+                    setThemeTranslationAudit(null);
+                    setThemeTranslationAuditError(null);
                     setThemeCoverage(null);
                     setThemeCoverageError(null);
                     setThemeResourceId(null);
@@ -2077,7 +2145,11 @@ export default function Index() {
                 <Field label={uiTranslate("Target locale", language)}>
                   <input
                     value={scannerLocale}
-                    onChange={(event) => setScannerLocale(event.target.value)}
+                    onChange={(event) => {
+                      setScannerLocale(event.target.value);
+                      setThemeTranslationAudit(null);
+                      setThemeTranslationAuditError(null);
+                    }}
                     style={inputStyle}
                   />
                 </Field>
@@ -2155,7 +2227,61 @@ export default function Index() {
                       {themeLiveScan.filesTruncated ? <div style={{ fontSize: 12 }}>{language === "it" ? "Mostrati soltanto i primi 120 file." : "Showing first 120 files only."}</div> : null}
                     </div>
                   </details>
-                  <InfoCallout tone="blue">{language === "it" ? "Scansione reale dei file del tema via Shopify, ma senza calcolo dello stato delle traduzioni. Nessun lavoro creato e nessuna pubblicazione." : "Live Shopify theme file scan, without translation coverage calculation. No jobs created and nothing published."}</InfoCallout>
+                  <InfoCallout tone="blue">{language === "it" ? "Inventario dei file del tema, separato dall'analisi delle traduzioni qui sotto. Nessuna modifica al tema." : "Theme file inventory, separate from the translation audit below. No theme changes."}</InfoCallout>
+                </div>
+              ) : null}
+              {scannerEnvironment === "THEME" && themeLiveScan ? (
+                <div style={{ border: "1px solid #cfd7e5", borderRadius: 12, padding: 12, marginTop: 12, display: "grid", gap: 12 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                    <div>
+                      <strong>{language === "it" ? "Traduzioni del tema selezionato" : "Selected theme translations"}</strong>
+                      <div style={{ fontSize: 12, color: ACA.textSoft }}>{language === "it" ? "Risorse collegate da Shopify al Theme ID, lingua " : "Resources linked by Shopify to the Theme ID, locale "}{scannerLocale}</div>
+                    </div>
+                    <ActionButton label={themeTranslationAuditLoading ? (language === "it" ? "Analisi in corso..." : "Auditing...") : (language === "it" ? "Analizza traduzioni" : "Audit translations")}
+                      actionKey="theme-translation-audit" busyAction={themeTranslationAuditLoading ? "theme-translation-audit" : null}
+                      onClick={() => auditSelectedThemeTranslations(false)} />
+                  </div>
+                  {themeTranslationAuditError ? <InfoCallout tone="orange">{themeTranslationAuditError}</InfoCallout> : null}
+                  {themeTranslationAudit && themeTranslationAudit.themeId === scannerSelectedThemeId && themeTranslationAudit.locale === scannerLocale.trim() ? (
+                    <>
+                      <div className="aca-stat-grid-4">
+                        <MiniStat label={language === "it" ? "Campi letti" : "Fields read"} value={String(themeTranslationAudit.pageSummary.fields)} />
+                        <MiniStat label={language === "it" ? "Tradotti" : "Translated"} value={String(themeTranslationAudit.pageSummary.translated)} />
+                        <MiniStat label={language === "it" ? "Mancanti" : "Missing"} value={String(themeTranslationAudit.pageSummary.missing)} />
+                        <MiniStat label={language === "it" ? "Obsoleti" : "Outdated"} value={String(themeTranslationAudit.pageSummary.outdated)} />
+                      </div>
+                      <div style={{ fontSize: 12, color: ACA.textSoft }}>
+                        {language === "it" ? "Risorse lette:" : "Resources read:"} {themeTranslationAudit.resourceCount} · {language === "it" ? "Sorgenti vuote:" : "Empty sources:"} {themeTranslationAudit.pageSummary.emptySource} · URI: {themeTranslationAudit.pageSummary.uri}
+                      </div>
+                      {themeTranslationAudit.hasNextPage ? <InfoCallout tone="orange">{language === "it" ? "Risultati parziali: carica altre risorse per proseguire. I conteggi non rappresentano ancora l'intero tema." : "Partial results: load more resources to continue. Counts do not yet represent the whole theme."}</InfoCallout>
+                        : <InfoCallout tone="blue">{language === "it" ? "Tutte le risorse annidate sono state lette per questo tema, con la lingua selezionata." : "All nested translatable resources for this theme and locale have been read."}</InfoCallout>}
+                      <div style={{ display: "grid", gap: 8, maxHeight: 420, overflowY: "auto" }}>
+                        {themeTranslationAudit.resources.map(resource => (
+                          <div key={resource.resourceId} style={{ border: "1px solid #e0e5ef", borderRadius: 9, padding: 10, display: "grid", gap: 6 }}>
+                            <strong style={{ fontSize: 12, overflowWrap: "anywhere" }}>{resource.type}</strong>
+                            <span style={{ fontSize: 11, color: ACA.textSoft, overflowWrap: "anywhere" }}>{resource.resourceId}</span>
+                            <span style={{ fontSize: 12 }}>{language === "it" ? "Campi" : "Fields"}: {resource.counts.fields} · {language === "it" ? "Mancanti" : "Missing"}: {resource.counts.missing} · {language === "it" ? "Obsoleti" : "Outdated"}: {resource.counts.outdated}</span>
+                            {resource.sample.length > 0 ? <details>
+                              <summary style={{ cursor: "pointer", fontSize: 12, fontWeight: 600 }}>{language === "it" ? "Anteprima campi (priorità mancanti e obsoleti)" : "Fields preview (missing and outdated first)"}</summary>
+                              <div style={{ display: "grid", gap: 6, paddingTop: 8 }}>
+                                {resource.sample.map(field => <div key={field.key} style={{ borderTop: "1px solid #edf0f5", paddingTop: 6, fontSize: 12, overflowWrap: "anywhere" }}>
+                                  <strong>{field.key}</strong> · {field.status}
+                                  <div>{language === "it" ? "Originale" : "Source"}: {field.sourcePreview || "—"}</div>
+                                  <div>{language === "it" ? "Traduzione" : "Translation"}: {field.translationPreview ?? "—"}</div>
+                                  {field.previewTruncated ? <span style={{ color: ACA.textSoft }}>{language === "it" ? "Anteprima abbreviata" : "Preview truncated"}</span> : null}
+                                </div>)}
+                              </div>
+                              {resource.sampleTruncated ? <div style={{ fontSize: 11, color: ACA.textSoft }}>{language === "it" ? "Mostrata solo un'anteprima dei campi" : "Only a sample of fields is displayed"}</div> : null}
+                            </details> : null}
+                          </div>
+                        ))}
+                      </div>
+                      {themeTranslationAudit.hasNextPage ? <ActionButton label={themeTranslationAuditLoading ? (language === "it" ? "Caricamento..." : "Loading...") : (language === "it" ? "Carica altre risorse" : "Load more resources")}
+                        actionKey="theme-translation-more" busyAction={themeTranslationAuditLoading ? "theme-translation-more" : null}
+                        onClick={() => auditSelectedThemeTranslations(true)} /> : null}
+                      <InfoCallout tone="blue">{language === "it" ? "Analisi in sola lettura, filtrata con la relazione Shopify tema/risorse. Nessun lavoro, salvataggio o pubblicazione. Le traduzioni specifiche dei mercati non sono incluse." : "Read-only, theme-scoped Shopify nested resources. No jobs, saves or publishing. Market-specific translations are excluded."}</InfoCallout>
+                    </>
+                  ) : null}
                 </div>
               ) : null}
               {scannerEnvironment === "SHOP" ? <><div style={{ marginTop: 14, marginBottom: 14 }}>
