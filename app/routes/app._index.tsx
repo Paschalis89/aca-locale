@@ -234,6 +234,17 @@ type ThemeCoverageResult = {
   sampleTruncated: boolean;
 };
 
+type ThemeResourcePreview = {
+  readOnly: boolean; resourceId: string; locale: string;
+  totalFields: number; matchingFields: number; page: number; pages: number;
+  fields: Array<{
+    key: string; type: string; sourceLocale: string;
+    status: "TRANSLATED" | "MISSING" | "OUTDATED" | "EMPTY_SOURCE" | "URI";
+    sourcePreview: string; sourceTruncated: boolean;
+    translatedPreview: string | null; translatedTruncated: boolean;
+  }>;
+};
+
 const themeCoverageTypes = [
   "ONLINE_STORE_THEME_JSON_TEMPLATE",
   "ONLINE_STORE_THEME_SECTION_GROUP",
@@ -438,6 +449,13 @@ export default function Index() {
   const [themeCoverage, setThemeCoverage] = useState<ThemeCoverageResult | null>(null);
   const [themeCoverageError, setThemeCoverageError] = useState<string | null>(null);
   const [themeCoverageLoading, setThemeCoverageLoading] = useState(false);
+  const [themeResourceId, setThemeResourceId] = useState<string | null>(null);
+  const [themeResourcePreview, setThemeResourcePreview] = useState<ThemeResourcePreview | null>(null);
+  const [themeResourceLoading, setThemeResourceLoading] = useState(false);
+  const [themeResourceError, setThemeResourceError] = useState<string | null>(null);
+  const [themeFieldSearch, setThemeFieldSearch] = useState("");
+  const [themeFieldStatus, setThemeFieldStatus] = useState("ALL");
+
   const [seoLocale, setSeoLocale] = useState("en");
   const [seoField, setSeoField] = useState("meta_title");
   const [seoValue, setSeoValue] = useState("");
@@ -1461,10 +1479,31 @@ export default function Index() {
     );
   };
 
+  const loadThemeResourcePreview = async (
+    resourceId: string, page = 1, search = themeFieldSearch, status = themeFieldStatus,
+  ) => {
+    setThemeResourceId(resourceId);
+    setThemeResourceLoading(true);
+    setThemeResourceError(null);
+    try {
+      const params = new URLSearchParams({ resourceId, locale: scannerLocale, page: String(page), search, status });
+      const result = await apiCall(`/api/shopify/theme-translation-resource?${params}`, {}, false) as ThemeResourcePreview;
+      if (!result?.readOnly || !Array.isArray(result.fields)) throw new Error("Invalid resource preview response.");
+      setThemeResourcePreview(result);
+    } catch (error) {
+      setThemeResourcePreview(null);
+      setThemeResourceError(error instanceof Error ? error.message : "Resource preview unavailable.");
+    } finally {
+      setThemeResourceLoading(false);
+    }
+  };
+
   const auditThemeCoverage = async () => {
     setThemeCoverageLoading(true);
     setThemeCoverageError(null);
     setThemeCoverage(null);
+    setThemeResourceId(null);
+    setThemeResourcePreview(null);
     try {
       const data = await apiCall(
         `/api/shopify/theme-translation-coverage?resourceType=${encodeURIComponent(themeCoverageType)}&locale=${encodeURIComponent(scannerLocale)}`,
@@ -1995,7 +2034,7 @@ export default function Index() {
             </InfoCallout>
             <div className="aca-form-grid-3" style={{ marginTop: 14 }}>
               <Field label={language === "it" ? "Categoria di risorse del tema" : "Theme resource category"}>
-                <select value={themeCoverageType} onChange={(event) => { setThemeCoverageType(event.target.value); setThemeCoverage(null); }} style={inputStyle}>
+                <select value={themeCoverageType} onChange={(event) => { setThemeCoverageType(event.target.value); setThemeCoverage(null); setThemeResourceId(null); setThemeResourcePreview(null); }} style={inputStyle}>
                   {themeCoverageTypes.map(type => <option key={type} value={type}>{type}</option>)}
                 </select>
               </Field>
@@ -2038,7 +2077,7 @@ export default function Index() {
                 <div style={{ overflowX: "auto" }}>
                   <table style={{ width: "100%", borderCollapse: "collapse" }}>
                     <thead><tr>
-                      <th style={tableHeadCellStyle}>Shopify ID</th>
+                      <th style={tableHeadCellStyle}>{language === "it" ? "Risorsa Shopify" : "Shopify resource"}</th>
                       <th style={tableHeadCellStyle}>{language === "it" ? "Campi" : "Fields"}</th>
                       <th style={tableHeadCellStyle}>{language === "it" ? "Tradotti" : "Translated"}</th>
                       <th style={tableHeadCellStyle}>{language === "it" ? "Mancanti" : "Missing"}</th>
@@ -2046,7 +2085,17 @@ export default function Index() {
                     </tr></thead>
                     <tbody>{themeCoverage.resourceSample.map((item) => (
                       <tr key={item.resourceId}>
-                        <td style={tableBodyCellStyle}>{item.resourceId}</td>
+                        <td style={tableBodyCellStyle}>
+                          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                            <code style={{ overflowWrap: "anywhere", fontSize: 12 }}>{item.resourceId}</code>
+                            <button type="button" onClick={() => {
+                              setThemeFieldSearch(""); setThemeFieldStatus("ALL");
+                              void loadThemeResourcePreview(item.resourceId, 1, "", "ALL");
+                            }} style={{ whiteSpace: "nowrap" }}>
+                              {language === "it" ? "Esplora campi" : "Explore fields"}
+                            </button>
+                          </div>
+                        </td>
                         <td style={tableBodyCellStyle}>{item.fields}</td>
                         <td style={tableBodyCellStyle}>{item.translated}</td>
                         <td style={tableBodyCellStyle}>{item.missing}</td>
@@ -2055,6 +2104,78 @@ export default function Index() {
                     ))}</tbody>
                   </table>
                 </div>
+                {themeResourceId ? (
+                  <div style={{ marginTop: 18, padding: 16, border: "1px solid #cfd7e5", borderRadius: 12 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <strong>{language === "it" ? "Dettaglio risorsa e anteprima delle traduzioni" : "Resource details and translation previews"}</strong>
+                      <button type="button" onClick={() => { setThemeResourceId(null); setThemeResourcePreview(null); }}>
+                        {language === "it" ? "Chiudi dettaglio" : "Close details"}
+                      </button>
+                    </div>
+                    <p style={{ overflowWrap: "anywhere", fontSize: 12 }}><code>{themeResourceId}</code></p>
+                    <InfoCallout tone="blue">{language === "it"
+                      ? "Anteprima testuale dei campi Shopify. Non è la pagina renderizzata e non identifica necessariamente il tema attivo. Nessuna modifica o pubblicazione."
+                      : "Text preview of Shopify fields, not a rendered storefront page or necessarily the live theme. No writes or publishing."}</InfoCallout>
+                    <div style={{ display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap", marginTop: 12 }}>
+                      <div style={{ minWidth: 240, flex: 1 }}>
+                        <Field label={language === "it" ? "Cerca chiave o testo" : "Search key or text"}>
+                          <input value={themeFieldSearch} onChange={event => setThemeFieldSearch(event.target.value)} style={inputStyle} placeholder="es. header, cart, checkout..." />
+                        </Field>
+                      </div>
+                      <div style={{ minWidth: 155 }}>
+                        <Field label={language === "it" ? "Stato" : "Status"}>
+                          <select value={themeFieldStatus} onChange={event => setThemeFieldStatus(event.target.value)} style={inputStyle}>
+                            {(["ALL", "MISSING", "OUTDATED", "TRANSLATED", "EMPTY_SOURCE", "URI"] as const).map(value => <option key={value} value={value}>{value}</option>)}
+                          </select>
+                        </Field>
+                      </div>
+                      <button type="button" disabled={themeResourceLoading} onClick={() => void loadThemeResourcePreview(themeResourceId, 1)}>
+                        {language === "it" ? "Cerca campi" : "Find fields"}
+                      </button>
+                    </div>
+                    {themeResourceLoading ? <p>{language === "it" ? "Lettura da Shopify..." : "Loading from Shopify..."}</p> : null}
+                    {themeResourceError ? <InfoCallout tone="orange">{themeResourceError}</InfoCallout> : null}
+                    {themeResourcePreview ? (
+                      <>
+                        <p style={{ marginTop: 12, fontSize: 13 }}>
+                          {language === "it" ? "Campi corrispondenti" : "Matching fields"}: {themeResourcePreview.matchingFields} / {themeResourcePreview.totalFields}
+                          {" · "}{language === "it" ? "Pagina" : "Page"} {themeResourcePreview.page} / {themeResourcePreview.pages}
+                        </p>
+                        <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
+                          {themeResourcePreview.fields.map((field) => (
+                            <div key={field.key} style={{ padding: 12, border: "1px solid #e0e4ea", borderRadius: 8, minWidth: 0 }}>
+                              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                                <strong style={{ overflowWrap: "anywhere" }}>{field.key}</strong>
+                                <span style={{ fontSize: 12, padding: "3px 7px", border: "1px solid #cfd7e5", borderRadius: 12 }}>{field.status}</span>
+                                <small>{field.type}</small>
+                              </div>
+                              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12, marginTop: 10 }}>
+                                <div>
+                                  <strong style={{ fontSize: 12 }}>{language === "it" ? "Originale" : "Source"} ({field.sourceLocale || "—"})</strong>
+                                  <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: "inherit", fontSize: 12, margin: "6px 0" }}>{field.sourcePreview || "—"}{field.sourceTruncated ? " …" : ""}</pre>
+                                </div>
+                                <div>
+                                  <strong style={{ fontSize: 12 }}>{language === "it" ? "Traduzione" : "Translation"} ({scannerLocale})</strong>
+                                  <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: "inherit", fontSize: 12, margin: "6px 0" }}>{field.translatedPreview ?? "—"}{field.translatedTruncated ? " …" : ""}</pre>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                          {themeResourcePreview.fields.length === 0 ? <p>{language === "it" ? "Nessun campo corrisponde ai filtri." : "No matching fields."}</p> : null}
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
+                          <button type="button" disabled={themeResourceLoading || themeResourcePreview.page <= 1} onClick={() => void loadThemeResourcePreview(themeResourceId, themeResourcePreview.page - 1)}>
+                            {language === "it" ? "Precedente" : "Previous"}
+                          </button>
+                          <span>{themeResourcePreview.page} / {themeResourcePreview.pages}</span>
+                          <button type="button" disabled={themeResourceLoading || themeResourcePreview.page >= themeResourcePreview.pages} onClick={() => void loadThemeResourcePreview(themeResourceId, themeResourcePreview.page + 1)}>
+                            {language === "it" ? "Successiva" : "Next"}
+                          </button>
+                        </div>
+                      </>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </Card>
