@@ -28,12 +28,29 @@ export async function loader({ request }: LoaderFunctionArgs) {
   if (!THEME_GID.test(themeId) || !LOCALE.test(locale) || (after !== null && (after.length > 1024 || !after))) {
     return Response.json({ code: "INVALID_ARGUMENTS", message: "Invalid theme ID, locale or cursor." }, { status: 400 });
   }
-  const scopes = new Set((session.scope ?? "").split(",").map(s => s.trim()));
-  if (!scopes.has("read_themes") || !scopes.has("read_translations")) {
-    return Response.json({ code: "SCOPES_REQUIRED", message: "read_themes and read_translations are required." }, { status: 403 });
-  }
-
+  // Session metadata can lag behind Shopify's granted scopes after an app version update.
+  // Shopify is the authority; never infer authorization solely from session.scope.
   try {
+    const permissionResponse = await admin.graphql(`#graphql
+      query AcaLocaleGrantedThemeAuditScopes {
+        currentAppInstallation { accessScopes { handle } }
+      }
+    `);
+    const permissionJson = await permissionResponse.json() as {
+      errors?: Array<{ message?: string }>;
+      data?: { currentAppInstallation?: { accessScopes?: Array<{ handle: string }> } | null };
+    };
+    if (permissionJson.errors?.length || !permissionJson.data?.currentAppInstallation?.accessScopes) {
+      throw new Error("Could not verify granted Shopify access scopes.");
+    }
+    const grantedScopes = new Set(permissionJson.data.currentAppInstallation.accessScopes.map(s => s.handle));
+    if (!grantedScopes.has("read_themes") || !grantedScopes.has("read_translations")) {
+      return Response.json({
+        code: "SCOPES_REQUIRED",
+        message: "Shopify has not granted read_themes and read_translations. Reauthorize the app before auditing theme translations.",
+        missingScopes: ["read_themes", "read_translations"].filter(scope => !grantedScopes.has(scope)),
+      }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    }
     const response = await admin.graphql(`#graphql
       query AcaLocaleThemeTranslationAudit($themeId: ID!, $locale: String!, $after: String) {
         theme(id: $themeId) { id name role updatedAt }
