@@ -234,6 +234,14 @@ type ThemeCoverageResult = {
   sampleTruncated: boolean;
 };
 
+type ShopifyThemeInventory = {
+  readOnly: true;
+  access: "AVAILABLE" | "SCOPE_REQUIRED";
+  shopifyAdminThemesUrl: string | null;
+  themes: Array<{ id: string; name: string; role: string; updatedAt: string | null }>;
+  truncated: boolean;
+};
+
 type ThemeResourcePreview = {
   readOnly: boolean; resourceId: string; locale: string;
   totalFields: number; matchingFields: number; page: number; pages: number;
@@ -464,6 +472,9 @@ export default function Index() {
   const [themeResourceError, setThemeResourceError] = useState<string | null>(null);
   const [themeFieldSearch, setThemeFieldSearch] = useState("");
   const [themeFieldStatus, setThemeFieldStatus] = useState("ALL");
+  const [shopifyThemes, setShopifyThemes] = useState<ShopifyThemeInventory | null>(null);
+  const [shopifyThemesLoading, setShopifyThemesLoading] = useState(false);
+  const [shopifyThemesError, setShopifyThemesError] = useState<string | null>(null);
 
   const [seoLocale, setSeoLocale] = useState("en");
   const [seoField, setSeoField] = useState("meta_title");
@@ -1507,6 +1518,23 @@ export default function Index() {
     }
   };
 
+  const loadShopifyThemeInventory = async () => {
+    setShopifyThemesLoading(true);
+    setShopifyThemesError(null);
+    try {
+      const result = await apiCall("/api/shopify/theme-inventory", {}, false) as ShopifyThemeInventory;
+      if (!result?.readOnly || !Array.isArray(result.themes)) {
+        throw new Error(language === "it" ? "Risposta inventario temi non valida." : "Invalid theme inventory response.");
+      }
+      setShopifyThemes(result);
+    } catch (error) {
+      setShopifyThemes(null);
+      setShopifyThemesError(error instanceof Error ? error.message : "Theme inventory unavailable.");
+    } finally {
+      setShopifyThemesLoading(false);
+    }
+  };
+
   const auditThemeCoverage = async () => {
     setThemeCoverageLoading(true);
     setThemeCoverageError(null);
@@ -2036,6 +2064,67 @@ export default function Index() {
               ? "Interroga Shopify senza aggiornare il database, generare lavori o pubblicare traduzioni."
               : "Query Shopify without syncing the database, creating jobs, or publishing translations."}
           >
+            <div style={{ marginBottom: 16, border: "1px solid #cfd7e5", borderRadius: 12, padding: 16 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                <div>
+                  <strong>{language === "it" ? "R4.4 — Identificazione temi Shopify" : "R4.4 — Shopify themes identification"}</strong>
+                  <p style={{ margin: "5px 0 0", color: ACA.textSoft, fontSize: 12 }}>
+                    {language === "it" ? "Legge nomi e ruoli dei temi, senza salvare dati. Richiede lo scope read_themes." : "Reads theme names and roles without saving data. Requires read_themes scope."}
+                  </p>
+                </div>
+                <ActionButton
+                  label={shopifyThemesLoading ? (language === "it" ? "Caricamento..." : "Loading...") : (language === "it" ? "Verifica temi" : "Check themes")}
+                  actionKey="shopify-themes-inventory"
+                  busyAction={shopifyThemesLoading ? "shopify-themes-inventory" : null}
+                  onClick={loadShopifyThemeInventory}
+                />
+              </div>
+              {shopifyThemesError ? <InfoCallout tone="orange">{shopifyThemesError}</InfoCallout> : null}
+              {shopifyThemes?.access === "SCOPE_REQUIRED" ? (
+                <InfoCallout tone="orange">
+                  {language === "it"
+                    ? "Permesso read_themes non presente nella sessione Shopify. L'inventario dei temi non è disponibile; nessun permesso è stato modificato. Aggiungere e autorizzare lo scope solo dopo la revisione della configurazione dell'app."
+                    : "Shopify session does not include read_themes. Theme inventory is unavailable; permissions were not changed. Review app configuration before requesting the scope."}
+                </InfoCallout>
+              ) : null}
+              {shopifyThemes?.access === "AVAILABLE" ? (
+                <div style={{ marginTop: 12 }}>
+                  <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+                    <span style={{ color: ACA.textSoft, fontSize: 12 }}>
+                      {language === "it" ? "Temi letti:" : "Themes found:"} {shopifyThemes.themes.length}
+                    </span>
+                    {shopifyThemes.shopifyAdminThemesUrl ? (
+                      <a href={shopifyThemes.shopifyAdminThemesUrl} target="_blank" rel="noopener noreferrer"
+                        style={{ color: ACA.blue, fontSize: 12, fontWeight: 700 }}>
+                        {language === "it" ? "Gestisci temi in Shopify ↗" : "Manage themes in Shopify ↗"}
+                      </a>
+                    ) : null}
+                  </div>
+                  {shopifyThemes.truncated ? <InfoCallout tone="orange">{language === "it" ? "Elenco parziale: sono stati letti al massimo 50 temi." : "Partial list: up to 50 themes loaded."}</InfoCallout> : null}
+                  <div style={{ overflowX: "auto", marginTop: 10 }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                      <thead><tr>
+                        <th style={tableHeadCellStyle}>{language === "it" ? "Tema" : "Theme"}</th>
+                        <th style={tableHeadCellStyle}>{language === "it" ? "Ruolo" : "Role"}</th>
+                        <th style={tableHeadCellStyle}>{language === "it" ? "Ultimo aggiornamento" : "Last updated"}</th>
+                      </tr></thead>
+                      <tbody>{shopifyThemes.themes.map(theme => (
+                        <tr key={theme.id}>
+                          <td style={tableBodyCellStyle}><strong>{theme.name}</strong><div style={{ fontSize: 11, color: ACA.textSoft, overflowWrap: "anywhere" }}>{theme.id}</div></td>
+                          <td style={tableBodyCellStyle}>{theme.role === "MAIN" ? (language === "it" ? "Pubblicato (MAIN)" : "Published (MAIN)") : theme.role}</td>
+                          <td style={tableBodyCellStyle}>{theme.updatedAt ? new Date(theme.updatedAt).toLocaleString(language === "it" ? "it-IT" : "en-US") : "—"}</td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : null}
+              <p style={{ margin: "12px 0 0", color: ACA.textSoft, fontSize: 12 }}>
+                {language === "it"
+                  ? "Nota: gli ID delle risorse traducibili non sono ancora associati automaticamente al tema MAIN. L'inventario traduzioni sottostante può includere temi non pubblicati. Il collegamento apre l'elenco temi, non una singola impostazione."
+                  : "Note: translatable resource IDs are not yet mapped automatically to the MAIN theme. Translation results below may include unpublished themes. The link opens the theme list, not an individual setting."}
+              </p>
+            </div>
             <InfoCallout tone="blue">
               {language === "it"
                 ? "La lingua di destinazione è quella della scansione sopra. I risultati possono includere temi non pubblicati: non equivalgono alla copertura del solo tema attivo."
