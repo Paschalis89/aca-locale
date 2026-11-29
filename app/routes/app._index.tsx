@@ -457,6 +457,11 @@ export default function Index() {
   const [reviewRefreshKey, setReviewRefreshKey] = useState(0);
 
 
+  // R4.5A: preview-only branch context. No theme/branch mapping is trusted yet.
+  // Never pass this selection to an existing shop-wide scanner or translation job.
+  const [scannerEnvironment, setScannerEnvironment] = useState<"SHOP" | "MAIN" | "CUSTOM">("SHOP");
+  const [scannerCustomBranch, setScannerCustomBranch] = useState("");
+  const [scannerSelectedThemeId, setScannerSelectedThemeId] = useState("");
   const [scannerLocale, setScannerLocale] = useState("en");
   const [targetedProductScan, setTargetedProductScan] = useState(true);
   const [scannerProductId, setScannerProductId] = useState("");
@@ -1536,6 +1541,13 @@ export default function Index() {
   };
 
   const auditThemeCoverage = async () => {
+    // The existing coverage endpoint aggregates all themes, not a selected theme.
+    if (scannerEnvironment !== "SHOP") {
+      setThemeCoverageError(language === "it"
+        ? "Inventario per branch non disponibile: questa API non filtra ancora per tema Shopify. Torna a Negozio (globale)."
+        : "Branch-scoped audit unavailable: this API cannot filter by Shopify theme yet. Select Store (global)." );
+      return;
+    }
     setThemeCoverageLoading(true);
     setThemeCoverageError(null);
     setThemeCoverage(null);
@@ -1556,6 +1568,14 @@ export default function Index() {
   };
 
   const scanStore = async () => {
+    // Shop-wide POST scanning has no theme ID parameter. Do not silently scope it
+    // to a branch shown in the interface until the backend implements isolation.
+    if (scannerEnvironment !== "SHOP") {
+      shopify.toast.show(language === "it"
+        ? "Scansione bloccata: la branch selezionata non è ancora associata a un tema Shopify verificato."
+        : "Scan blocked: the selected branch has not been mapped to a verified Shopify theme.", { isError: true });
+      return;
+    }
     const productId = targetedProductScan ? normalizeProductId(scannerProductId) : null;
     if (targetedProductScan && (!productId || scannerResourceType !== "PRODUCT")) {
       shopify.toast.show(uiTranslate("Enter a valid Product ID and select PRODUCT.", language), { isError: true });
@@ -1976,6 +1996,19 @@ export default function Index() {
               subtitle={uiTranslate("Read the latest Shopify translatable content and refresh the local translation projection.", language)}
             >
               <div className="aca-form-grid-3">
+                <Field label={language === "it" ? "Ambiente / Branch" : "Environment / Branch"}>
+                  <select value={scannerEnvironment} onChange={event => {
+                    setScannerEnvironment(event.target.value as "SHOP" | "MAIN" | "CUSTOM");
+                    setScannerResult(null);
+                    setThemeCoverage(null);
+                    setThemeResourceId(null);
+                    setThemeResourcePreview(null);
+                  }} style={inputStyle}>
+                    <option value="SHOP">{language === "it" ? "Negozio (globale) — disponibile" : "Store (global) — available"}</option>
+                    <option value="MAIN">main — {language === "it" ? "da associare" : "mapping required"}</option>
+                    <option value="CUSTOM">{language === "it" ? "Altra branch — da associare" : "Other branch — mapping required"}</option>
+                  </select>
+                </Field>
                 <Field label={uiTranslate("Target locale", language)}>
                   <input
                     value={scannerLocale}
@@ -2007,6 +2040,40 @@ export default function Index() {
                 </div>
               </div>
 
+              {scannerEnvironment !== "SHOP" ? (
+                <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
+                  {scannerEnvironment === "CUSTOM" ? (
+                    <Field label={language === "it" ? "Nome branch (solo riferimento)" : "Branch name (reference only)"}>
+                      <input value={scannerCustomBranch} maxLength={120}
+                        placeholder="feature/homepage"
+                        onChange={event => setScannerCustomBranch(event.target.value)}
+                        style={inputStyle} />
+                    </Field>
+                  ) : null}
+                  {shopifyThemes?.access === "AVAILABLE" && shopifyThemes.themes.length > 0 ? (
+                    <Field label={language === "it" ? "Tema Shopify candidato (non associato)" : "Candidate Shopify theme (not mapped)"}>
+                      <select value={scannerSelectedThemeId} onChange={event => setScannerSelectedThemeId(event.target.value)} style={inputStyle}>
+                        <option value="">{language === "it" ? "Nessun tema associato" : "No theme mapped"}</option>
+                        {shopifyThemes.themes.map(theme => <option key={theme.id} value={theme.id}>{theme.name} ({theme.role})</option>)}
+                      </select>
+                    </Field>
+                  ) : null}
+                  <InfoCallout tone="orange">
+                    {language === "it"
+                      ? `Modalità anteprima: ${scannerEnvironment === "MAIN" ? "main" : (scannerCustomBranch.trim() || "branch personalizzata")} non è associata in modo verificato a un tema Shopify. La scansione e l'inventario per branch sono bloccati. Le risorse PAGE e PRODUCT sono globali al negozio. Per verificare i temi, usa "Verifica temi" più sotto: richiede read_themes.`
+                      : `Preview mode: ${scannerEnvironment === "MAIN" ? "main" : (scannerCustomBranch.trim() || "custom branch")} is not verified against a Shopify theme. Branch-scoped scans and audits are blocked. PAGE and PRODUCT are shop-global. Use Check themes below (requires read_themes).`}
+                  </InfoCallout>
+                  <p style={{ margin: 0, fontSize: 12, color: ACA.textSoft }}>
+                    {language === "it"
+                      ? "La selezione è locale alla schermata e non modifica le API, i job, le traduzioni o il tema MAIN. Torna a Negozio (globale) per usare le funzioni esistenti."
+                      : "This selection is local to this screen. It does not change APIs, jobs, translations or the MAIN theme. Select Store (global) to use existing workflows."}
+                  </p>
+                </div>
+              ) : (
+                <p style={{ margin: "10px 0 0", fontSize: 12, color: ACA.textSoft }}>
+                  {language === "it" ? "Ambiente globale: le scansioni attuali operano sulle risorse del negozio, senza filtro per branch Git." : "Global mode: existing scans use shop resources without Git branch filtering."}
+                </p>
+              )}
               <div style={{ marginTop: 14, marginBottom: 14 }}>
                 <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700 }}>
                   <input type="checkbox" checked={targetedProductScan} onChange={event => setTargetedProductScan(event.target.checked)} />
