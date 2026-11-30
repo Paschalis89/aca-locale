@@ -1,7 +1,7 @@
 import type { LoaderFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
 
-/** Theme-scoped translations via Shopify's parent -> nested relationship. GET only. */
+/** Read-only Shopify theme translation audit: parent resource + explicitly nested resources. */
 const THEME_GID = /^gid:\/\/shopify\/OnlineStoreTheme\/[0-9]+$/;
 const LOCALE = /^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/;
 const PAGE_SIZE = 12;
@@ -56,6 +56,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
         theme(id: $themeId) { id name role updatedAt }
         translatableResource(resourceId: $themeId) {
           resourceId
+          translatableContent { key value type locale }
+          translations(locale: $locale) { key value outdated market { id } }
           nestedTranslatableResources(first: 12, after: $after) {
             nodes {
               resourceId
@@ -73,6 +75,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
         theme?: { id: string; name: string; role: string; updatedAt: string | null } | null;
         translatableResource?: {
           resourceId: string;
+          translatableContent: Original[];
+          translations: Translation[];
           nestedTranslatableResources: {
             nodes: Nested[];
             pageInfo: { hasNextPage: boolean; endCursor: string | null };
@@ -84,21 +88,30 @@ export async function loader({ request }: LoaderFunctionArgs) {
     const theme = json.data?.theme;
     const parent = json.data?.translatableResource;
     if (!theme || theme.id !== themeId) return Response.json({ code: "THEME_NOT_FOUND", message: "Theme not found." }, { status: 404 });
-    if (!parent || parent.resourceId !== themeId || !parent.nestedTranslatableResources) {
-      return Response.json({ code: "THEME_TRANSLATIONS_UNAVAILABLE", message: "Shopify does not expose nested translation resources for this theme." }, { status: 422 });
+    if (!parent || parent.resourceId !== themeId || !Array.isArray(parent.translatableContent) || !Array.isArray(parent.translations)) {
+      return Response.json({ code: "THEME_TRANSLATIONS_UNAVAILABLE", message: "Shopify does not expose translatable content for this selected Theme ID." }, { status: 422 });
     }
+    if (!parent.nestedTranslatableResources) throw new Error("Shopify did not return nested resource metadata.");
     const connection = parent.nestedTranslatableResources;
     if (!Array.isArray(connection.nodes) || !connection.pageInfo || connection.nodes.length > PAGE_SIZE) throw new Error("Unexpected nested resources response.");
     if (connection.pageInfo.hasNextPage && !connection.pageInfo.endCursor) throw new Error("Missing next page cursor.");
 
     const totals: Count = { translated: 0, missing: 0, outdated: 0, emptySource: 0, uri: 0, fields: 0 };
-    const resources = connection.nodes.map(node => {
+    // Include the theme's own translatable fields exactly once (first page only).
+    // An empty nested connection does NOT imply that the parent has zero fields.
+    const firstPage = after === null;
+    const nodes: Nested[] = firstPage ? [
+      { resourceId: parent.resourceId, translatableContent: parent.translatableContent, translations: parent.translations },
+      ...connection.nodes.filter(node => node.resourceId !== parent.resourceId),
+    ] : connection.nodes.filter(node => node.resourceId !== parent.resourceId);
+    const resources = nodes.map(node => {
       const typename = /^gid:\/\/shopify\/([A-Za-z]+)\//.exec(node.resourceId)?.[1] ?? "Unknown";
       const originals = Array.isArray(node.translatableContent) ? node.translatableContent : [];
       const translations = Array.isArray(node.translations) ? node.translations : [];
       const counts: Count = { translated: 0, missing: 0, outdated: 0, emptySource: 0, uri: 0, fields: 0 };
+      const globalTranslations = new Map(translations.filter(t => t.market == null).map(t => [t.key, t]));
       const fields = originals.map(original => {
-        const translation = translations.find(t => t.key === original.key && t.market == null);
+        const translation = globalTranslations.get(original.key);
         const source = original.value ?? "";
         const status = original.type === "URI" ? "URI" : !source.trim() ? "EMPTY_SOURCE" :
           !translation || !translation.value?.trim() ? "MISSING" : translation.outdated ? "OUTDATED" : "TRANSLATED";
@@ -120,20 +133,21 @@ export async function loader({ request }: LoaderFunctionArgs) {
         const weight = (s: string) => s === "MISSING" ? 0 : s === "OUTDATED" ? 1 : s === "TRANSLATED" ? 2 : 3;
         return weight(a.status) - weight(b.status);
       }).slice(0, 8);
-      return { resourceId: node.resourceId, type: typename, recognizedType: ALLOWED_THEME_TYPES.has(typename), counts, sample, sampleTruncated: fields.length > sample.length };
+      return { resourceId: node.resourceId, type: typename, recognizedType: typename === "OnlineStoreTheme" || ALLOWED_THEME_TYPES.has(typename), counts, sample, sampleTruncated: fields.length > sample.length };
     });
     return Response.json({
-      readOnly: true, theme, themeId, locale, relationship: "SHOPIFY_NESTED_TRANSLATABLE_RESOURCES",
+      readOnly: true, theme, themeId, locale, relationship: "SHOPIFY_THEME_PARENT_AND_NESTED",
       resources, pageSummary: totals, resourceCount: resources.length,
+      parentIncluded: firstPage, parentFields: firstPage ? parent.translatableContent.length : 0,
       hasNextPage: !!connection.pageInfo.hasNextPage,
       nextCursor: connection.pageInfo.hasNextPage ? connection.pageInfo.endCursor : null,
-      complete: !connection.pageInfo.hasNextPage && !after,
-      note: "Counts represent only the fetched page. No jobs, database updates, theme edits or translation publication.",
+      complete: !connection.pageInfo.hasNextPage,
+      note: "Parent theme fields are included on page one. Only directly nested resources are added; separately listed template/section/locale resources are NOT assumed to belong to the selected theme. Market-specific translations excluded. No writes.",
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("[ACA Locale] Theme translation audit failed", {
       shop: session.shop, themeId, message: error instanceof Error ? error.message : "Unknown error",
     });
-    return Response.json({ code: "THEME_TRANSLATION_AUDIT_FAILED", message: "Unable to read nested translatable resources for the selected theme. Check Shopify permissions and API availability." }, { status: 502, headers: { "Cache-Control": "no-store" } });
+    return Response.json({ code: "THEME_TRANSLATION_AUDIT_FAILED", message: "Unable to read theme translatable content and nested resources. Check the authenticated Shopify response." }, { status: 502, headers: { "Cache-Control": "no-store" } });
   }
 }
