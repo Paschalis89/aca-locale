@@ -537,6 +537,9 @@ export default function Index() {
   const [shopifySyncAt, setShopifySyncAt] = useState<string | null>(null);
   const [liveMarkets, setLiveMarkets] = useState<ShopifyMarketSnapshot[] | null>(null);
   const [liveLocales, setLiveLocales] = useState<ShopifyLocaleSnapshot[] | null>(null);
+  const [scannerLocales, setScannerLocales] = useState<ShopifyLocaleSnapshot[] | null>(null);
+  const [scannerLocalesLoading, setScannerLocalesLoading] = useState(false);
+  const [scannerLocalesError, setScannerLocalesError] = useState<string | null>(null);
   const [marketSnapshotAt, setMarketSnapshotAt] = useState<string | null>(null);
   const [marketsLoading, setMarketsLoading] = useState(false);
   const [marketsError, setMarketsError] = useState<string | null>(null);
@@ -641,6 +644,26 @@ export default function Index() {
       shopify.toast.show(message, { isError: true });
     } finally {
       setBusyAction(null);
+    }
+  };
+
+  // Shopify locales are a shop-wide catalogue, including unpublished languages.
+  // Read only: scanner selection must not publish, activate or create a locale.
+  const loadScannerLocales = async () => {
+    setScannerLocalesLoading(true);
+    setScannerLocalesError(null);
+    try {
+      const data = await apiCall("/api/shopify/locales", {}, false);
+      if (!Array.isArray(data?.locales)) throw new Error("Invalid Shopify locales response.");
+      const locales = (data.locales as ShopifyLocaleSnapshot[])
+        .filter((entry) => typeof entry?.locale === "string" && entry.locale.trim().length > 0)
+        .sort((a, b) => a.locale.localeCompare(b.locale));
+      setScannerLocales(locales);
+    } catch (error) {
+      setScannerLocales(null);
+      setScannerLocalesError(error instanceof Error ? error.message : "Unable to read Shopify locales.");
+    } finally {
+      setScannerLocalesLoading(false);
     }
   };
 
@@ -960,8 +983,11 @@ export default function Index() {
   }, []);
 
   useEffect(() => {
-    if (activeTab === "settings" && !shopifyThemes && !shopifyThemesLoading && !shopifyThemesError) {
+    if ((activeTab === "settings" || activeTab === "scanner") && !shopifyThemes && !shopifyThemesLoading && !shopifyThemesError) {
       void loadShopifyThemeInventory();
+    }
+    if (activeTab === "scanner" && !scannerLocales && !scannerLocalesLoading && !scannerLocalesError) {
+      void loadScannerLocales();
     }
     if (activeTab === "jobs") { void loadAutomationMonitor(); void loadThemeDrafts(); }
     if (activeTab === "review") { void loadThemeDrafts(); }
@@ -2233,19 +2259,44 @@ export default function Index() {
                       ? (language === "it" ? "Caricamento temi Shopify..." : "Loading Shopify themes...")
                       : shopifyThemes?.access === "AVAILABLE"
                         ? (language === "it" ? `${shopifyThemes.themes.length} temi reali disponibili (sola lettura)` : `${shopifyThemes.themes.length} live themes available (read-only)`)
-                        : (language === "it" ? "Temi non disponibili: usa Verifica temi qui sotto." : "Themes unavailable: use Check themes below.")}
+                        : shopifyThemes?.access === "SCOPE_REQUIRED"
+                          ? (language === "it" ? "Shopify richiede il permesso read_themes. Verifica accessi in Impostazioni." : "Shopify requires read_themes permission. Check access in Settings.")
+                          : shopifyThemesError
+                            ? (language === "it" ? "Errore caricamento temi: riprova." : "Theme loading failed: retry.")
+                            : (language === "it" ? "Inventario temi non ancora disponibile." : "Theme inventory not available yet.")}
                   </div>
                 </Field>
                 <Field label={uiTranslate("Target locale", language)}>
-                  <input
+                  <select
+                    aria-label={uiTranslate("Target locale", language)}
                     value={scannerLocale}
+                    disabled={scannerLocalesLoading || !scannerLocales?.length}
                     onChange={(event) => {
                       setScannerLocale(event.target.value);
+                      setScannerResult(null);
+                      setThemeCoverage(null);
+                      setThemeResourceId(null);
+                      setThemeResourcePreview(null);
                       setThemeTranslationAudit(null);
                       setThemeTranslationAuditError(null);
                     }}
                     style={inputStyle}
-                  />
+                  >
+                    {!scannerLocales?.some(item => item.locale === scannerLocale) ? (
+                      <option value={scannerLocale} disabled>
+                        {scannerLocalesLoading
+                          ? (language === "it" ? "Caricamento lingue..." : "Loading languages...")
+                          : (language === "it" ? `Lingua ${scannerLocale} non disponibile` : `Locale ${scannerLocale} unavailable`)}
+                      </option>
+                    ) : null}
+                    {scannerLocales?.map(item => (
+                      <option key={item.locale} value={item.locale}>
+                        {item.name || item.locale} ({item.locale}) — {item.published
+                          ? (language === "it" ? "Pubblicata" : "Published")
+                          : (language === "it" ? "Non pubblicata" : "Not published")}
+                      </option>
+                    ))}
+                  </select>
                 </Field>
                 {scannerEnvironment === "SHOP" ? (
                   <Field label={uiTranslate("Resource type", language)}>
@@ -2270,6 +2321,26 @@ export default function Index() {
                   />
                 </div>
               </div>
+
+              {(shopifyThemesError || shopifyThemes?.access === "SCOPE_REQUIRED" || scannerLocalesError || (!scannerLocalesLoading && !scannerLocales?.length)) ? (
+                <div className="aca-scanner-load-notices">
+                  {shopifyThemesError ? <InfoCallout tone="orange">{shopifyThemesError}</InfoCallout> : null}
+                  {shopifyThemes?.access === "SCOPE_REQUIRED" ? <InfoCallout tone="orange">{language === "it" ? "Shopify non ha autorizzato read_themes: verifica lo scope e la sessione dell'app in Impostazioni." : "Shopify has not authorized read_themes: check app scope and session in Settings."}</InfoCallout> : null}
+                  {scannerLocalesError ? <InfoCallout tone="orange">{scannerLocalesError}</InfoCallout> : null}
+                  <div className="aca-scanner-refresh-actions">
+                    {(shopifyThemesError || shopifyThemes?.access === "SCOPE_REQUIRED") ? (
+                      <button type="button" className="aca-btn" disabled={shopifyThemesLoading} onClick={() => void loadShopifyThemeInventory()}>
+                        {language === "it" ? "Ricarica temi" : "Reload themes"}
+                      </button>
+                    ) : null}
+                    {(scannerLocalesError || (!scannerLocalesLoading && !scannerLocales?.length)) ? (
+                      <button type="button" className="aca-btn" disabled={scannerLocalesLoading} onClick={() => void loadScannerLocales()}>
+                        {language === "it" ? "Ricarica lingue" : "Reload languages"}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
 
               {scannerEnvironment === "THEME" ? (
                 <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
@@ -2510,10 +2581,10 @@ export default function Index() {
                   <table className="aca-theme-coverage-table">
                     <thead><tr>
                       <th scope="col" style={tableHeadCellStyle}>{language === "it" ? "Risorsa Shopify" : "Shopify resource"}</th>
-                      <th scope="col" style={tableHeadCellStyle}>{language === "it" ? "Campi" : "Fields"}</th>
-                      <th scope="col" style={tableHeadCellStyle}>{language === "it" ? "Tradotti" : "Translated"}</th>
-                      <th scope="col" style={tableHeadCellStyle}>{language === "it" ? "Mancanti" : "Missing"}</th>
-                      <th scope="col" style={tableHeadCellStyle}>{language === "it" ? "Obsoleti" : "Outdated"}</th>
+                      <th scope="col" className="aca-theme-count-cell" style={{ ...tableHeadCellStyle, textAlign: "center" }}>{language === "it" ? "Campi" : "Fields"}</th>
+                      <th scope="col" className="aca-theme-count-cell" style={{ ...tableHeadCellStyle, textAlign: "center" }}>{language === "it" ? "Tradotti" : "Translated"}</th>
+                      <th scope="col" className="aca-theme-count-cell" style={{ ...tableHeadCellStyle, textAlign: "center" }}>{language === "it" ? "Mancanti" : "Missing"}</th>
+                      <th scope="col" className="aca-theme-count-cell" style={{ ...tableHeadCellStyle, textAlign: "center" }}>{language === "it" ? "Obsoleti" : "Outdated"}</th>
                       <th scope="col" style={tableHeadCellStyle}>{language === "it" ? "Esplora" : "Explore"}</th>
                     </tr></thead>
                     <tbody>{themeCoverage.resourceSample.map((item) => (
@@ -2521,10 +2592,10 @@ export default function Index() {
                         <td style={tableBodyCellStyle}>
                           <code className="aca-theme-resource-id" title={item.resourceId}>{item.resourceId}</code>
                         </td>
-                        <td style={tableBodyCellStyle}>{item.fields}</td>
-                        <td style={tableBodyCellStyle}>{item.translated}</td>
-                        <td style={tableBodyCellStyle}>{item.missing}</td>
-                        <td style={tableBodyCellStyle}>{item.outdated}</td>
+                        <td className="aca-theme-count-cell" style={{ ...tableBodyCellStyle, textAlign: "center" }}>{item.fields}</td>
+                        <td className="aca-theme-count-cell" style={{ ...tableBodyCellStyle, textAlign: "center" }}>{item.translated}</td>
+                        <td className="aca-theme-count-cell" style={{ ...tableBodyCellStyle, textAlign: "center" }}>{item.missing}</td>
+                        <td className="aca-theme-count-cell" style={{ ...tableBodyCellStyle, textAlign: "center" }}>{item.outdated}</td>
                         <td style={tableBodyCellStyle}>
                           <div className="aca-theme-explore-action">
                             <ActionButton
@@ -5151,6 +5222,9 @@ const responsiveCss = `
   .aca-theme-coverage-table td:first-child { width: 48%; text-align: left; }
   .aca-theme-coverage-table th:nth-child(n+2):nth-child(-n+5),
   .aca-theme-coverage-table td:nth-child(n+2):nth-child(-n+5) { width: 9%; text-align: center; vertical-align: middle; }
+  .aca-theme-coverage-table .aca-theme-count-cell { text-align: center; font-variant-numeric: tabular-nums; padding-left: 8px; padding-right: 8px; }
+  .aca-scanner-load-notices { display: grid; gap: 8px; margin-top: 10px; }
+  .aca-scanner-refresh-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .aca-theme-coverage-table th:last-child,
   .aca-theme-coverage-table td:last-child { width: 16%; text-align: center; vertical-align: middle; }
   .aca-theme-resource-id { display: block; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; word-break: break-word; }
