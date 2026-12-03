@@ -8,6 +8,50 @@ const ALLOWED_TYPES = new Set([
 ]);
 const PAGE_SIZE = 20;
 
+/** Shopify theme-resource GIDs may use named paths and a theme_id query string. */
+export function parseThemeResourceId(resourceId: string): null | {
+  resourceType: string; resourceName: string; themeId: string | null;
+} {
+  if (!resourceId || resourceId.length > 300 || resourceId.includes("#") || resourceId.includes("%")) return null;
+  const match = /^gid:\/\/shopify\/([A-Za-z]+)\/([^?]+)(?:\?(.+))?$/.exec(resourceId);
+  if (!match || !ALLOWED_TYPES.has(match[1])) return null;
+  const [, resourceType, resourceName, rawQuery] = match;
+  const isNumeric = /^[1-9][0-9]*$/.test(resourceName);
+  const named = /^[A-Za-z0-9][A-Za-z0-9_.+-]*$/.test(resourceName);
+  if (!named) return null;
+
+  const query = rawQuery ? new URLSearchParams(rawQuery) : null;
+  if (query && [...query.keys()].length !== new Set(query.keys()).size) return null;
+  const keys = query ? [...query.keys()] : [];
+  const allowedParams = resourceType === "OnlineStoreThemeSettingsCategory"
+    ? ["theme_id", "first_setting_id"] : ["theme_id"];
+  if (keys.some(key => !allowedParams.includes(key))) return null;
+  const themeId = query?.get("theme_id") ?? null;
+  if (themeId !== null && !/^[1-9][0-9]*$/.test(themeId)) return null;
+
+  switch (resourceType) {
+    case "OnlineStoreThemeJsonTemplate":
+    case "OnlineStoreThemeSectionGroup":
+      if (!themeId || !query || keys.length !== 1) return null;
+      break;
+    case "OnlineStoreThemeSettingsCategory":
+      if (!themeId || !query || !query.get("first_setting_id") ||
+          !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(query.get("first_setting_id")!) ||
+          keys.length !== 2) return null;
+      break;
+    case "OnlineStoreThemeLocaleContent":
+    case "OnlineStoreThemeSettingsDataSections":
+      if (!isNumeric || query) return null;
+      return { resourceType, resourceName, themeId: resourceName };
+    case "OnlineStoreThemeAppEmbed":
+      if (!themeId || keys.length !== 1) return null;
+      break;
+    default:
+      return null;
+  }
+  return { resourceType, resourceName, themeId };
+}
+
 export async function loader({ request }: LoaderFunctionArgs) {
   const { admin } = await authenticate.admin(request);
   const url = new URL(request.url);
@@ -17,9 +61,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const statusFilter = (url.searchParams.get("status") ?? "ALL").toUpperCase();
   const requestedPage = Number(url.searchParams.get("page") ?? "1");
   const page = Number.isSafeInteger(requestedPage) ? Math.max(1, requestedPage) : 1;
-  const match = /^gid:\/\/shopify\/([A-Za-z]+)\/([0-9]+)$/.exec(resourceId);
-  if (!match || !ALLOWED_TYPES.has(match[1]) || resourceId.length > 180) {
-    return Response.json({ message: "Invalid theme resource ID." }, { status: 400 });
+  const identity = parseThemeResourceId(resourceId);
+  if (!identity) {
+    return Response.json({ code: "INVALID_THEME_RESOURCE_ID", message: "Invalid Shopify theme resource GID." }, {
+      status: 400, headers: { "Cache-Control": "no-store" },
+    });
   }
   if (!/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(locale)) {
     return Response.json({ message: "Invalid locale." }, { status: 400 });
@@ -33,7 +79,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
       query AcaLocaleThemeResourcePreview($resourceId: ID!, $locale: String!) {
         translatableResource(resourceId: $resourceId) {
           resourceId
-          translatableContent { key value locale type }
+          translatableContent { key value locale type digest }
           translations(locale: $locale) { key value outdated market { id } }
         }
       }
@@ -52,6 +98,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
         !translation ? "MISSING" : translation.outdated ? "OUTDATED" : "TRANSLATED";
       return {
         key: String(field.key), type: String(field.type), sourceLocale: String(field.locale ?? ""),
+        digest: typeof field.digest === "string" ? field.digest : null,
         status: fieldStatus,
         sourcePreview: source.slice(0, 800), sourceTruncated: source.length > 800,
         translatedPreview: typeof translation?.value === "string" ? translation.value.slice(0, 800) : null,
@@ -68,6 +115,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     const safePage = Math.min(page, pages);
     return Response.json({
       readOnly: true, resourceId, locale,
+      resourceType: identity.resourceType, resourceName: identity.resourceName, themeId: identity.themeId,
       totalFields: fields.length, matchingFields: filtered.length,
       page: safePage, pages, pageSize: PAGE_SIZE,
       fields: filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),

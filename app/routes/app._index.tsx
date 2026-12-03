@@ -273,9 +273,10 @@ type ShopifyThemeInventory = {
 
 type ThemeResourcePreview = {
   readOnly: boolean; resourceId: string; locale: string;
+  resourceType: string; resourceName: string; themeId: string | null;
   totalFields: number; matchingFields: number; page: number; pages: number;
   fields: Array<{
-    key: string; type: string; sourceLocale: string;
+    key: string; type: string; sourceLocale: string; digest: string | null;
     status: "TRANSLATED" | "MISSING" | "OUTDATED" | "EMPTY_SOURCE" | "URI";
     sourcePreview: string; sourceTruncated: boolean;
     translatedPreview: string | null; translatedTruncated: boolean;
@@ -2517,6 +2518,12 @@ export default function Index() {
                       {language === "it" ? themeCategoryDetails[themeCoverageType]?.it : themeCategoryDetails[themeCoverageType]?.en}
                     </p>
                     <p style={{ overflowWrap: "anywhere", fontSize: 12 }}><code>{themeResourceId}</code></p>
+                    {themeResourcePreview ? (
+                      <p style={{ margin: "6px 0", fontSize: 12 }}>
+                        {language === "it" ? "Tipo risorsa" : "Resource type"}: <code>{themeResourcePreview.resourceType}</code>
+                        {" · "}{language === "it" ? "Tema ID" : "Theme ID"}: <code>{themeResourcePreview.themeId ?? "—"}</code>
+                      </p>
+                    ) : null}
                     <InfoCallout tone="blue">{language === "it"
                       ? "Anteprima testuale dei campi Shopify. Non è la pagina renderizzata e non identifica necessariamente il tema attivo. Nessuna modifica o pubblicazione."
                       : "Text preview of Shopify fields, not a rendered storefront page or necessarily the live theme. No writes or publishing."}</InfoCallout>
@@ -2556,6 +2563,7 @@ export default function Index() {
                                 <strong style={{ overflowWrap: "anywhere" }}>{field.key}</strong>
                                 <span style={{ fontSize: 12, padding: "3px 7px", border: "1px solid #cfd7e5", borderRadius: 12 }}>{field.status}</span>
                                 <small>{field.type}</small>
+                                {field.digest ? <small title={field.digest} style={{ overflowWrap: "anywhere" }}>Digest: <code>{field.digest}</code></small> : null}
                               </div>
                               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12, marginTop: 10 }}>
                                 <div>
