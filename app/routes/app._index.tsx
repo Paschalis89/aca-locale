@@ -514,6 +514,8 @@ export default function Index() {
   const [themeFieldSearch, setThemeFieldSearch] = useState("");
   const [themeFieldStatus, setThemeFieldStatus] = useState("ALL");
   const [themeSelectedFieldKeys, setThemeSelectedFieldKeys] = useState<string[]>([]);
+  const [themeDraftResult, setThemeDraftResult] = useState<null | { id: string; status: string; themeId: string; targetLocale: string }>(null);
+  const [themeDraftError, setThemeDraftError] = useState<string | null>(null);
   const [shopifyThemes, setShopifyThemes] = useState<ShopifyThemeInventory | null>(null);
   const [shopifyThemesLoading, setShopifyThemesLoading] = useState(false);
   const [shopifyThemesError, setShopifyThemesError] = useState<string | null>(null);
@@ -1549,6 +1551,8 @@ export default function Index() {
   ) => {
     if (resourceId !== themeResourceId || scannerLocale !== themeResourcePreview?.locale) {
       setThemeSelectedFieldKeys([]);
+      setThemeDraftResult(null);
+      setThemeDraftError(null);
     }
     setThemeResourceId(resourceId);
     setThemeResourceLoading(true);
@@ -1564,6 +1568,30 @@ export default function Index() {
     } finally {
       setThemeResourceLoading(false);
     }
+  };
+
+  const createThemeDraft = async () => {
+    if (!themeResourcePreview || !themeResourceId || !themeResourcePreview.themeId || !themeSelectedFieldKeys.length) return;
+    await runAction("create-theme-draft", async () => {
+      setThemeDraftResult(null);
+      setThemeDraftError(null);
+      try {
+        const draft = await apiCall("/api/shopify/theme-drafts", {
+          method: "POST",
+          body: JSON.stringify({
+            resourceId: themeResourceId,
+            themeId: themeResourcePreview.themeId,
+            locale: scannerLocale,
+            keys: themeSelectedFieldKeys,
+          }),
+        }) as { id: string; status: string; themeId: string; targetLocale: string };
+        if (draft.status !== "DRAFT") throw new Error("Unexpected theme draft status.");
+        setThemeDraftResult(draft);
+      } catch (error) {
+        setThemeDraftError(error instanceof Error ? error.message : "Unable to create theme draft.");
+        throw error;
+      }
+    }, language === "it" ? "Bozza tema salvata senza esecuzione." : "Theme draft saved without execution.");
   };
 
   const loadShopifyThemeInventory = async () => {
@@ -2570,9 +2598,22 @@ export default function Index() {
                             {language === "it" ? "Selezionati (pagine visitate)" : "Selected (visited pages)"}: {themeSelectedFieldKeys.length}
                             {" · "}{language === "it" ? "Selezionabili su questa pagina" : "Eligible on this page"}: {themeSelectionSummary(themeResourcePreview.fields, themeSelectedFieldKeys).availableOnCurrentPage}
                           </p>
-                          <button type="button" disabled={themeSelectedFieldKeys.length === 0} onClick={() => setThemeSelectedFieldKeys([])}>
-                            {language === "it" ? "Azzera selezione" : "Clear selection"}
-                          </button>
+                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                            <button type="button" disabled={themeSelectedFieldKeys.length === 0} onClick={() => setThemeSelectedFieldKeys([])}>
+                              {language === "it" ? "Azzera selezione" : "Clear selection"}
+                            </button>
+                            <ActionButton
+                              label={language === "it" ? "Salva bozza tema (non eseguibile)" : "Save theme draft (not executable)"}
+                              actionKey="create-theme-draft"
+                              busyAction={busyAction}
+                              disabled={themeSelectedFieldKeys.length === 0 || themeResourceLoading}
+                              onClick={() => void createThemeDraft()}
+                            />
+                          </div>
+                          {themeDraftResult ? <InfoCallout tone="blue">
+                            {language === "it" ? "Bozza salvata" : "Draft saved"}: {themeDraftResult.id} · {themeDraftResult.status} · {language === "it" ? "nessun job/DeepL/pubblicazione" : "no job/DeepL/publication"}
+                          </InfoCallout> : null}
+                          {themeDraftError ? <InfoCallout tone="orange">{themeDraftError}</InfoCallout> : null}
                           {themeSelectedFieldKeys.length ? (
                             <p style={{ margin: "8px 0 0", fontSize: 12, overflowWrap: "anywhere" }}>
                               <strong>{language === "it" ? "Chiavi selezionate" : "Selected keys"}:</strong>{" "}

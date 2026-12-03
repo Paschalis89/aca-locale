@@ -63,6 +63,14 @@ export type TranslationField = Prisma.TranslationFieldModel
  */
 export type TranslationState = Prisma.TranslationStateModel
 /**
+ * Model ThemeTranslationDraft
+ * *
+ *  * R4.7B - An inert, shop-scoped selection snapshot.
+ *  * This is intentionally NOT a TranslationJob and has no BullMQ execution path.
+ *  * Digests are snapshots only; re-read LIVE Shopify before any future execution.
+ */
+export type ThemeTranslationDraft = Prisma.ThemeTranslationDraftModel
+/**
  * Model TranslationJob
  *
  */

@@ -114,6 +114,7 @@ model Shop {
 
   translationResources    TranslationResource[]
   translationJobs         TranslationJob[]
+  themeTranslationDrafts  ThemeTranslationDraft[]
   translationUsageEvents  TranslationUsageEvent[]
   usagePricingProfile      UsagePricingProfile?
   usagePricingRevisions    UsagePricingRevision[]
@@ -289,6 +290,30 @@ model TranslationState {
 
   @@unique([fieldId, targetLocale])
   @@index([targetLocale, status])
+}
+
+/**
+ * R4.7B - An inert, shop-scoped selection snapshot.
+ * This is intentionally NOT a TranslationJob and has no BullMQ execution path.
+ * Digests are snapshots only; re-read LIVE Shopify before any future execution.
+ */
+model ThemeTranslationDraft {
+  id String @id @default(cuid())
+  shopId String
+  themeId String
+  resourceGid String @db.Text
+  resourceType String
+  sourceLocale String @default("it")
+  targetLocale String
+  selectedFields Json
+  status String @default("DRAFT")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, targetLocale, resourceGid])
+  @@index([shopId, themeId, createdAt])
 }
 
 model TranslationJob {

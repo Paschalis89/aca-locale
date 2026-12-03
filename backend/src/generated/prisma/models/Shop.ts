@@ -260,6 +260,7 @@ export type ShopWhereInput = {
   markets?: Prisma.ShopMarketListRelationFilter
   translationResources?: Prisma.TranslationResourceListRelationFilter
   translationJobs?: Prisma.TranslationJobListRelationFilter
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftListRelationFilter
   translationUsageEvents?: Prisma.TranslationUsageEventListRelationFilter
   usagePricingProfile?: Prisma.XOR<Prisma.UsagePricingProfileNullableScalarRelationFilter, Prisma.UsagePricingProfileWhereInput> | null
   usagePricingRevisions?: Prisma.UsagePricingRevisionListRelationFilter
@@ -289,6 +290,7 @@ export type ShopOrderByWithRelationInput = {
   markets?: Prisma.ShopMarketOrderByRelationAggregateInput
   translationResources?: Prisma.TranslationResourceOrderByRelationAggregateInput
   translationJobs?: Prisma.TranslationJobOrderByRelationAggregateInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftOrderByRelationAggregateInput
   translationUsageEvents?: Prisma.TranslationUsageEventOrderByRelationAggregateInput
   usagePricingProfile?: Prisma.UsagePricingProfileOrderByWithRelationInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionOrderByRelationAggregateInput
@@ -321,6 +323,7 @@ export type ShopWhereUniqueInput = Prisma.AtLeast<{
   markets?: Prisma.ShopMarketListRelationFilter
   translationResources?: Prisma.TranslationResourceListRelationFilter
   translationJobs?: Prisma.TranslationJobListRelationFilter
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftListRelationFilter
   translationUsageEvents?: Prisma.TranslationUsageEventListRelationFilter
   usagePricingProfile?: Prisma.XOR<Prisma.UsagePricingProfileNullableScalarRelationFilter, Prisma.UsagePricingProfileWhereInput> | null
   usagePricingRevisions?: Prisma.UsagePricingRevisionListRelationFilter
@@ -390,6 +393,7 @@ export type ShopCreateInput = {
   markets?: Prisma.ShopMarketCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionCreateNestedManyWithoutShopInput
@@ -419,6 +423,7 @@ export type ShopUncheckedCreateInput = {
   markets?: Prisma.ShopMarketUncheckedCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceUncheckedCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobUncheckedCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedCreateNestedManyWithoutShopInput
@@ -448,6 +453,7 @@ export type ShopUpdateInput = {
   markets?: Prisma.ShopMarketUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUpdateManyWithoutShopNestedInput
@@ -477,6 +483,7 @@ export type ShopUncheckedUpdateInput = {
   markets?: Prisma.ShopMarketUncheckedUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUncheckedUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUncheckedUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedUpdateManyWithoutShopNestedInput
@@ -682,6 +689,20 @@ export type ShopUpdateOneRequiredWithoutTranslationResourcesNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.ShopUpdateToOneWithWhereWithoutTranslationResourcesInput, Prisma.ShopUpdateWithoutTranslationResourcesInput>, Prisma.ShopUncheckedUpdateWithoutTranslationResourcesInput>
 }
 
+export type ShopCreateNestedOneWithoutThemeTranslationDraftsInput = {
+  create?: Prisma.XOR<Prisma.ShopCreateWithoutThemeTranslationDraftsInput, Prisma.ShopUncheckedCreateWithoutThemeTranslationDraftsInput>
+  connectOrCreate?: Prisma.ShopCreateOrConnectWithoutThemeTranslationDraftsInput
+  connect?: Prisma.ShopWhereUniqueInput
+}
+
+export type ShopUpdateOneRequiredWithoutThemeTranslationDraftsNestedInput = {
+  create?: Prisma.XOR<Prisma.ShopCreateWithoutThemeTranslationDraftsInput, Prisma.ShopUncheckedCreateWithoutThemeTranslationDraftsInput>
+  connectOrCreate?: Prisma.ShopCreateOrConnectWithoutThemeTranslationDraftsInput
+  upsert?: Prisma.ShopUpsertWithoutThemeTranslationDraftsInput
+  connect?: Prisma.ShopWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.ShopUpdateToOneWithWhereWithoutThemeTranslationDraftsInput, Prisma.ShopUpdateWithoutThemeTranslationDraftsInput>, Prisma.ShopUncheckedUpdateWithoutThemeTranslationDraftsInput>
+}
+
 export type ShopCreateNestedOneWithoutTranslationJobsInput = {
   create?: Prisma.XOR<Prisma.ShopCreateWithoutTranslationJobsInput, Prisma.ShopUncheckedCreateWithoutTranslationJobsInput>
   connectOrCreate?: Prisma.ShopCreateOrConnectWithoutTranslationJobsInput
@@ -800,6 +821,7 @@ export type ShopCreateWithoutSettingsInput = {
   markets?: Prisma.ShopMarketCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionCreateNestedManyWithoutShopInput
@@ -828,6 +850,7 @@ export type ShopUncheckedCreateWithoutSettingsInput = {
   markets?: Prisma.ShopMarketUncheckedCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceUncheckedCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobUncheckedCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedCreateNestedManyWithoutShopInput
@@ -872,6 +895,7 @@ export type ShopUpdateWithoutSettingsInput = {
   markets?: Prisma.ShopMarketUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUpdateManyWithoutShopNestedInput
@@ -900,6 +924,7 @@ export type ShopUncheckedUpdateWithoutSettingsInput = {
   markets?: Prisma.ShopMarketUncheckedUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUncheckedUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUncheckedUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedUpdateManyWithoutShopNestedInput
@@ -928,6 +953,7 @@ export type ShopCreateWithoutAiConfigurationInput = {
   markets?: Prisma.ShopMarketCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionCreateNestedManyWithoutShopInput
@@ -956,6 +982,7 @@ export type ShopUncheckedCreateWithoutAiConfigurationInput = {
   markets?: Prisma.ShopMarketUncheckedCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceUncheckedCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobUncheckedCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedCreateNestedManyWithoutShopInput
@@ -1000,6 +1027,7 @@ export type ShopUpdateWithoutAiConfigurationInput = {
   markets?: Prisma.ShopMarketUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUpdateManyWithoutShopNestedInput
@@ -1028,6 +1056,7 @@ export type ShopUncheckedUpdateWithoutAiConfigurationInput = {
   markets?: Prisma.ShopMarketUncheckedUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUncheckedUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUncheckedUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedUpdateManyWithoutShopNestedInput
@@ -1056,6 +1085,7 @@ export type ShopCreateWithoutLanguagesInput = {
   markets?: Prisma.ShopMarketCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionCreateNestedManyWithoutShopInput
@@ -1084,6 +1114,7 @@ export type ShopUncheckedCreateWithoutLanguagesInput = {
   markets?: Prisma.ShopMarketUncheckedCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceUncheckedCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobUncheckedCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedCreateNestedManyWithoutShopInput
@@ -1128,6 +1159,7 @@ export type ShopUpdateWithoutLanguagesInput = {
   markets?: Prisma.ShopMarketUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUpdateManyWithoutShopNestedInput
@@ -1156,6 +1188,7 @@ export type ShopUncheckedUpdateWithoutLanguagesInput = {
   markets?: Prisma.ShopMarketUncheckedUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUncheckedUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUncheckedUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedUpdateManyWithoutShopNestedInput
@@ -1184,6 +1217,7 @@ export type ShopCreateWithoutMarketsInput = {
   languages?: Prisma.ShopLanguageCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionCreateNestedManyWithoutShopInput
@@ -1212,6 +1246,7 @@ export type ShopUncheckedCreateWithoutMarketsInput = {
   languages?: Prisma.ShopLanguageUncheckedCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceUncheckedCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobUncheckedCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedCreateNestedManyWithoutShopInput
@@ -1256,6 +1291,7 @@ export type ShopUpdateWithoutMarketsInput = {
   languages?: Prisma.ShopLanguageUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUpdateManyWithoutShopNestedInput
@@ -1284,6 +1320,7 @@ export type ShopUncheckedUpdateWithoutMarketsInput = {
   languages?: Prisma.ShopLanguageUncheckedUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUncheckedUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUncheckedUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedUpdateManyWithoutShopNestedInput
@@ -1312,6 +1349,7 @@ export type ShopCreateWithoutTranslationResourcesInput = {
   languages?: Prisma.ShopLanguageCreateNestedManyWithoutShopInput
   markets?: Prisma.ShopMarketCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionCreateNestedManyWithoutShopInput
@@ -1340,6 +1378,7 @@ export type ShopUncheckedCreateWithoutTranslationResourcesInput = {
   languages?: Prisma.ShopLanguageUncheckedCreateNestedManyWithoutShopInput
   markets?: Prisma.ShopMarketUncheckedCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobUncheckedCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedCreateNestedManyWithoutShopInput
@@ -1384,6 +1423,7 @@ export type ShopUpdateWithoutTranslationResourcesInput = {
   languages?: Prisma.ShopLanguageUpdateManyWithoutShopNestedInput
   markets?: Prisma.ShopMarketUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUpdateManyWithoutShopNestedInput
@@ -1411,6 +1451,139 @@ export type ShopUncheckedUpdateWithoutTranslationResourcesInput = {
   aiConfiguration?: Prisma.AiConfigurationUncheckedUpdateOneWithoutShopNestedInput
   languages?: Prisma.ShopLanguageUncheckedUpdateManyWithoutShopNestedInput
   markets?: Prisma.ShopMarketUncheckedUpdateManyWithoutShopNestedInput
+  translationJobs?: Prisma.TranslationJobUncheckedUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedUpdateManyWithoutShopNestedInput
+  translationUsageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutShopNestedInput
+  usagePricingProfile?: Prisma.UsagePricingProfileUncheckedUpdateOneWithoutShopNestedInput
+  usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedUpdateManyWithoutShopNestedInput
+  aiBudgetProfile?: Prisma.AiBudgetProfileUncheckedUpdateOneWithoutShopNestedInput
+  translationChangeEvents?: Prisma.TranslationChangeEventUncheckedUpdateManyWithoutShopNestedInput
+  glossaries?: Prisma.GlossaryUncheckedUpdateManyWithoutShopNestedInput
+}
+
+export type ShopCreateWithoutThemeTranslationDraftsInput = {
+  id?: string
+  shopifyDomain: string
+  shopifyShopId?: string | null
+  name?: string | null
+  status?: $Enums.ShopStatus
+  sourceLocale?: string | null
+  currencyCode?: string | null
+  ianaTimezone?: string | null
+  primaryDomainHost?: string | null
+  primaryDomainUrl?: string | null
+  installedAt?: Date | string
+  uninstalledAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  settings?: Prisma.ShopSettingsCreateNestedOneWithoutShopInput
+  aiConfiguration?: Prisma.AiConfigurationCreateNestedOneWithoutShopInput
+  languages?: Prisma.ShopLanguageCreateNestedManyWithoutShopInput
+  markets?: Prisma.ShopMarketCreateNestedManyWithoutShopInput
+  translationResources?: Prisma.TranslationResourceCreateNestedManyWithoutShopInput
+  translationJobs?: Prisma.TranslationJobCreateNestedManyWithoutShopInput
+  translationUsageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutShopInput
+  usagePricingProfile?: Prisma.UsagePricingProfileCreateNestedOneWithoutShopInput
+  usagePricingRevisions?: Prisma.UsagePricingRevisionCreateNestedManyWithoutShopInput
+  aiBudgetProfile?: Prisma.AiBudgetProfileCreateNestedOneWithoutShopInput
+  translationChangeEvents?: Prisma.TranslationChangeEventCreateNestedManyWithoutShopInput
+  glossaries?: Prisma.GlossaryCreateNestedManyWithoutShopInput
+}
+
+export type ShopUncheckedCreateWithoutThemeTranslationDraftsInput = {
+  id?: string
+  shopifyDomain: string
+  shopifyShopId?: string | null
+  name?: string | null
+  status?: $Enums.ShopStatus
+  sourceLocale?: string | null
+  currencyCode?: string | null
+  ianaTimezone?: string | null
+  primaryDomainHost?: string | null
+  primaryDomainUrl?: string | null
+  installedAt?: Date | string
+  uninstalledAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  settings?: Prisma.ShopSettingsUncheckedCreateNestedOneWithoutShopInput
+  aiConfiguration?: Prisma.AiConfigurationUncheckedCreateNestedOneWithoutShopInput
+  languages?: Prisma.ShopLanguageUncheckedCreateNestedManyWithoutShopInput
+  markets?: Prisma.ShopMarketUncheckedCreateNestedManyWithoutShopInput
+  translationResources?: Prisma.TranslationResourceUncheckedCreateNestedManyWithoutShopInput
+  translationJobs?: Prisma.TranslationJobUncheckedCreateNestedManyWithoutShopInput
+  translationUsageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutShopInput
+  usagePricingProfile?: Prisma.UsagePricingProfileUncheckedCreateNestedOneWithoutShopInput
+  usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedCreateNestedManyWithoutShopInput
+  aiBudgetProfile?: Prisma.AiBudgetProfileUncheckedCreateNestedOneWithoutShopInput
+  translationChangeEvents?: Prisma.TranslationChangeEventUncheckedCreateNestedManyWithoutShopInput
+  glossaries?: Prisma.GlossaryUncheckedCreateNestedManyWithoutShopInput
+}
+
+export type ShopCreateOrConnectWithoutThemeTranslationDraftsInput = {
+  where: Prisma.ShopWhereUniqueInput
+  create: Prisma.XOR<Prisma.ShopCreateWithoutThemeTranslationDraftsInput, Prisma.ShopUncheckedCreateWithoutThemeTranslationDraftsInput>
+}
+
+export type ShopUpsertWithoutThemeTranslationDraftsInput = {
+  update: Prisma.XOR<Prisma.ShopUpdateWithoutThemeTranslationDraftsInput, Prisma.ShopUncheckedUpdateWithoutThemeTranslationDraftsInput>
+  create: Prisma.XOR<Prisma.ShopCreateWithoutThemeTranslationDraftsInput, Prisma.ShopUncheckedCreateWithoutThemeTranslationDraftsInput>
+  where?: Prisma.ShopWhereInput
+}
+
+export type ShopUpdateToOneWithWhereWithoutThemeTranslationDraftsInput = {
+  where?: Prisma.ShopWhereInput
+  data: Prisma.XOR<Prisma.ShopUpdateWithoutThemeTranslationDraftsInput, Prisma.ShopUncheckedUpdateWithoutThemeTranslationDraftsInput>
+}
+
+export type ShopUpdateWithoutThemeTranslationDraftsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  shopifyDomain?: Prisma.StringFieldUpdateOperationsInput | string
+  shopifyShopId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumShopStatusFieldUpdateOperationsInput | $Enums.ShopStatus
+  sourceLocale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  currencyCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ianaTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  primaryDomainHost?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  primaryDomainUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  installedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  uninstalledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settings?: Prisma.ShopSettingsUpdateOneWithoutShopNestedInput
+  aiConfiguration?: Prisma.AiConfigurationUpdateOneWithoutShopNestedInput
+  languages?: Prisma.ShopLanguageUpdateManyWithoutShopNestedInput
+  markets?: Prisma.ShopMarketUpdateManyWithoutShopNestedInput
+  translationResources?: Prisma.TranslationResourceUpdateManyWithoutShopNestedInput
+  translationJobs?: Prisma.TranslationJobUpdateManyWithoutShopNestedInput
+  translationUsageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutShopNestedInput
+  usagePricingProfile?: Prisma.UsagePricingProfileUpdateOneWithoutShopNestedInput
+  usagePricingRevisions?: Prisma.UsagePricingRevisionUpdateManyWithoutShopNestedInput
+  aiBudgetProfile?: Prisma.AiBudgetProfileUpdateOneWithoutShopNestedInput
+  translationChangeEvents?: Prisma.TranslationChangeEventUpdateManyWithoutShopNestedInput
+  glossaries?: Prisma.GlossaryUpdateManyWithoutShopNestedInput
+}
+
+export type ShopUncheckedUpdateWithoutThemeTranslationDraftsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  shopifyDomain?: Prisma.StringFieldUpdateOperationsInput | string
+  shopifyShopId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumShopStatusFieldUpdateOperationsInput | $Enums.ShopStatus
+  sourceLocale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  currencyCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ianaTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  primaryDomainHost?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  primaryDomainUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  installedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  uninstalledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settings?: Prisma.ShopSettingsUncheckedUpdateOneWithoutShopNestedInput
+  aiConfiguration?: Prisma.AiConfigurationUncheckedUpdateOneWithoutShopNestedInput
+  languages?: Prisma.ShopLanguageUncheckedUpdateManyWithoutShopNestedInput
+  markets?: Prisma.ShopMarketUncheckedUpdateManyWithoutShopNestedInput
+  translationResources?: Prisma.TranslationResourceUncheckedUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUncheckedUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedUpdateOneWithoutShopNestedInput
@@ -1440,6 +1613,7 @@ export type ShopCreateWithoutTranslationJobsInput = {
   languages?: Prisma.ShopLanguageCreateNestedManyWithoutShopInput
   markets?: Prisma.ShopMarketCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionCreateNestedManyWithoutShopInput
@@ -1468,6 +1642,7 @@ export type ShopUncheckedCreateWithoutTranslationJobsInput = {
   languages?: Prisma.ShopLanguageUncheckedCreateNestedManyWithoutShopInput
   markets?: Prisma.ShopMarketUncheckedCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceUncheckedCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedCreateNestedManyWithoutShopInput
@@ -1512,6 +1687,7 @@ export type ShopUpdateWithoutTranslationJobsInput = {
   languages?: Prisma.ShopLanguageUpdateManyWithoutShopNestedInput
   markets?: Prisma.ShopMarketUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUpdateManyWithoutShopNestedInput
@@ -1540,6 +1716,7 @@ export type ShopUncheckedUpdateWithoutTranslationJobsInput = {
   languages?: Prisma.ShopLanguageUncheckedUpdateManyWithoutShopNestedInput
   markets?: Prisma.ShopMarketUncheckedUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUncheckedUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedUpdateManyWithoutShopNestedInput
@@ -1569,6 +1746,7 @@ export type ShopCreateWithoutTranslationUsageEventsInput = {
   markets?: Prisma.ShopMarketCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionCreateNestedManyWithoutShopInput
   aiBudgetProfile?: Prisma.AiBudgetProfileCreateNestedOneWithoutShopInput
@@ -1597,6 +1775,7 @@ export type ShopUncheckedCreateWithoutTranslationUsageEventsInput = {
   markets?: Prisma.ShopMarketUncheckedCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceUncheckedCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobUncheckedCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedCreateNestedManyWithoutShopInput
   aiBudgetProfile?: Prisma.AiBudgetProfileUncheckedCreateNestedOneWithoutShopInput
@@ -1641,6 +1820,7 @@ export type ShopUpdateWithoutTranslationUsageEventsInput = {
   markets?: Prisma.ShopMarketUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUpdateManyWithoutShopNestedInput
   aiBudgetProfile?: Prisma.AiBudgetProfileUpdateOneWithoutShopNestedInput
@@ -1669,6 +1849,7 @@ export type ShopUncheckedUpdateWithoutTranslationUsageEventsInput = {
   markets?: Prisma.ShopMarketUncheckedUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUncheckedUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUncheckedUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedUpdateManyWithoutShopNestedInput
   aiBudgetProfile?: Prisma.AiBudgetProfileUncheckedUpdateOneWithoutShopNestedInput
@@ -1697,6 +1878,7 @@ export type ShopCreateWithoutTranslationChangeEventsInput = {
   markets?: Prisma.ShopMarketCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionCreateNestedManyWithoutShopInput
@@ -1725,6 +1907,7 @@ export type ShopUncheckedCreateWithoutTranslationChangeEventsInput = {
   markets?: Prisma.ShopMarketUncheckedCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceUncheckedCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobUncheckedCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedCreateNestedManyWithoutShopInput
@@ -1769,6 +1952,7 @@ export type ShopUpdateWithoutTranslationChangeEventsInput = {
   markets?: Prisma.ShopMarketUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUpdateManyWithoutShopNestedInput
@@ -1797,6 +1981,7 @@ export type ShopUncheckedUpdateWithoutTranslationChangeEventsInput = {
   markets?: Prisma.ShopMarketUncheckedUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUncheckedUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUncheckedUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedUpdateManyWithoutShopNestedInput
@@ -1825,6 +2010,7 @@ export type ShopCreateWithoutGlossariesInput = {
   markets?: Prisma.ShopMarketCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionCreateNestedManyWithoutShopInput
@@ -1853,6 +2039,7 @@ export type ShopUncheckedCreateWithoutGlossariesInput = {
   markets?: Prisma.ShopMarketUncheckedCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceUncheckedCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobUncheckedCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedCreateNestedManyWithoutShopInput
@@ -1897,6 +2084,7 @@ export type ShopUpdateWithoutGlossariesInput = {
   markets?: Prisma.ShopMarketUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUpdateManyWithoutShopNestedInput
@@ -1925,6 +2113,7 @@ export type ShopUncheckedUpdateWithoutGlossariesInput = {
   markets?: Prisma.ShopMarketUncheckedUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUncheckedUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUncheckedUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedUpdateManyWithoutShopNestedInput
@@ -1953,6 +2142,7 @@ export type ShopCreateWithoutUsagePricingProfileInput = {
   markets?: Prisma.ShopMarketCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionCreateNestedManyWithoutShopInput
   aiBudgetProfile?: Prisma.AiBudgetProfileCreateNestedOneWithoutShopInput
@@ -1981,6 +2171,7 @@ export type ShopUncheckedCreateWithoutUsagePricingProfileInput = {
   markets?: Prisma.ShopMarketUncheckedCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceUncheckedCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobUncheckedCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedCreateNestedManyWithoutShopInput
   aiBudgetProfile?: Prisma.AiBudgetProfileUncheckedCreateNestedOneWithoutShopInput
@@ -2025,6 +2216,7 @@ export type ShopUpdateWithoutUsagePricingProfileInput = {
   markets?: Prisma.ShopMarketUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUpdateManyWithoutShopNestedInput
   aiBudgetProfile?: Prisma.AiBudgetProfileUpdateOneWithoutShopNestedInput
@@ -2053,6 +2245,7 @@ export type ShopUncheckedUpdateWithoutUsagePricingProfileInput = {
   markets?: Prisma.ShopMarketUncheckedUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUncheckedUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUncheckedUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedUpdateManyWithoutShopNestedInput
   aiBudgetProfile?: Prisma.AiBudgetProfileUncheckedUpdateOneWithoutShopNestedInput
@@ -2081,6 +2274,7 @@ export type ShopCreateWithoutUsagePricingRevisionsInput = {
   markets?: Prisma.ShopMarketCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileCreateNestedOneWithoutShopInput
   aiBudgetProfile?: Prisma.AiBudgetProfileCreateNestedOneWithoutShopInput
@@ -2109,6 +2303,7 @@ export type ShopUncheckedCreateWithoutUsagePricingRevisionsInput = {
   markets?: Prisma.ShopMarketUncheckedCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceUncheckedCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobUncheckedCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedCreateNestedOneWithoutShopInput
   aiBudgetProfile?: Prisma.AiBudgetProfileUncheckedCreateNestedOneWithoutShopInput
@@ -2153,6 +2348,7 @@ export type ShopUpdateWithoutUsagePricingRevisionsInput = {
   markets?: Prisma.ShopMarketUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUpdateOneWithoutShopNestedInput
   aiBudgetProfile?: Prisma.AiBudgetProfileUpdateOneWithoutShopNestedInput
@@ -2181,6 +2377,7 @@ export type ShopUncheckedUpdateWithoutUsagePricingRevisionsInput = {
   markets?: Prisma.ShopMarketUncheckedUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUncheckedUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUncheckedUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedUpdateOneWithoutShopNestedInput
   aiBudgetProfile?: Prisma.AiBudgetProfileUncheckedUpdateOneWithoutShopNestedInput
@@ -2209,6 +2406,7 @@ export type ShopCreateWithoutAiBudgetProfileInput = {
   markets?: Prisma.ShopMarketCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionCreateNestedManyWithoutShopInput
@@ -2237,6 +2435,7 @@ export type ShopUncheckedCreateWithoutAiBudgetProfileInput = {
   markets?: Prisma.ShopMarketUncheckedCreateNestedManyWithoutShopInput
   translationResources?: Prisma.TranslationResourceUncheckedCreateNestedManyWithoutShopInput
   translationJobs?: Prisma.TranslationJobUncheckedCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedCreateNestedManyWithoutShopInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutShopInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedCreateNestedOneWithoutShopInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedCreateNestedManyWithoutShopInput
@@ -2281,6 +2480,7 @@ export type ShopUpdateWithoutAiBudgetProfileInput = {
   markets?: Prisma.ShopMarketUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUpdateManyWithoutShopNestedInput
@@ -2309,6 +2509,7 @@ export type ShopUncheckedUpdateWithoutAiBudgetProfileInput = {
   markets?: Prisma.ShopMarketUncheckedUpdateManyWithoutShopNestedInput
   translationResources?: Prisma.TranslationResourceUncheckedUpdateManyWithoutShopNestedInput
   translationJobs?: Prisma.TranslationJobUncheckedUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedUpdateManyWithoutShopNestedInput
   translationUsageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutShopNestedInput
   usagePricingProfile?: Prisma.UsagePricingProfileUncheckedUpdateOneWithoutShopNestedInput
   usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedUpdateManyWithoutShopNestedInput
@@ -2326,6 +2527,7 @@ export type ShopCountOutputType = {
   markets: number
   translationResources: number
   translationJobs: number
+  themeTranslationDrafts: number
   translationUsageEvents: number
   usagePricingRevisions: number
   translationChangeEvents: number
@@ -2337,6 +2539,7 @@ export type ShopCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.I
   markets?: boolean | ShopCountOutputTypeCountMarketsArgs
   translationResources?: boolean | ShopCountOutputTypeCountTranslationResourcesArgs
   translationJobs?: boolean | ShopCountOutputTypeCountTranslationJobsArgs
+  themeTranslationDrafts?: boolean | ShopCountOutputTypeCountThemeTranslationDraftsArgs
   translationUsageEvents?: boolean | ShopCountOutputTypeCountTranslationUsageEventsArgs
   usagePricingRevisions?: boolean | ShopCountOutputTypeCountUsagePricingRevisionsArgs
   translationChangeEvents?: boolean | ShopCountOutputTypeCountTranslationChangeEventsArgs
@@ -2379,6 +2582,13 @@ export type ShopCountOutputTypeCountTranslationResourcesArgs<ExtArgs extends run
  */
 export type ShopCountOutputTypeCountTranslationJobsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   where?: Prisma.TranslationJobWhereInput
+}
+
+/**
+ * ShopCountOutputType without action
+ */
+export type ShopCountOutputTypeCountThemeTranslationDraftsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.ThemeTranslationDraftWhereInput
 }
 
 /**
@@ -2431,6 +2641,7 @@ export type ShopSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   markets?: boolean | Prisma.Shop$marketsArgs<ExtArgs>
   translationResources?: boolean | Prisma.Shop$translationResourcesArgs<ExtArgs>
   translationJobs?: boolean | Prisma.Shop$translationJobsArgs<ExtArgs>
+  themeTranslationDrafts?: boolean | Prisma.Shop$themeTranslationDraftsArgs<ExtArgs>
   translationUsageEvents?: boolean | Prisma.Shop$translationUsageEventsArgs<ExtArgs>
   usagePricingProfile?: boolean | Prisma.Shop$usagePricingProfileArgs<ExtArgs>
   usagePricingRevisions?: boolean | Prisma.Shop$usagePricingRevisionsArgs<ExtArgs>
@@ -2499,6 +2710,7 @@ export type ShopInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   markets?: boolean | Prisma.Shop$marketsArgs<ExtArgs>
   translationResources?: boolean | Prisma.Shop$translationResourcesArgs<ExtArgs>
   translationJobs?: boolean | Prisma.Shop$translationJobsArgs<ExtArgs>
+  themeTranslationDrafts?: boolean | Prisma.Shop$themeTranslationDraftsArgs<ExtArgs>
   translationUsageEvents?: boolean | Prisma.Shop$translationUsageEventsArgs<ExtArgs>
   usagePricingProfile?: boolean | Prisma.Shop$usagePricingProfileArgs<ExtArgs>
   usagePricingRevisions?: boolean | Prisma.Shop$usagePricingRevisionsArgs<ExtArgs>
@@ -2519,6 +2731,7 @@ export type $ShopPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     markets: Prisma.$ShopMarketPayload<ExtArgs>[]
     translationResources: Prisma.$TranslationResourcePayload<ExtArgs>[]
     translationJobs: Prisma.$TranslationJobPayload<ExtArgs>[]
+    themeTranslationDrafts: Prisma.$ThemeTranslationDraftPayload<ExtArgs>[]
     translationUsageEvents: Prisma.$TranslationUsageEventPayload<ExtArgs>[]
     usagePricingProfile: Prisma.$UsagePricingProfilePayload<ExtArgs> | null
     usagePricingRevisions: Prisma.$UsagePricingRevisionPayload<ExtArgs>[]
@@ -2941,6 +3154,7 @@ export interface Prisma__ShopClient<T, Null = never, ExtArgs extends runtime.Typ
   markets<T extends Prisma.Shop$marketsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Shop$marketsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ShopMarketPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   translationResources<T extends Prisma.Shop$translationResourcesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Shop$translationResourcesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TranslationResourcePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   translationJobs<T extends Prisma.Shop$translationJobsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Shop$translationJobsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TranslationJobPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  themeTranslationDrafts<T extends Prisma.Shop$themeTranslationDraftsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Shop$themeTranslationDraftsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ThemeTranslationDraftPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   translationUsageEvents<T extends Prisma.Shop$translationUsageEventsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Shop$translationUsageEventsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TranslationUsageEventPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   usagePricingProfile<T extends Prisma.Shop$usagePricingProfileArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Shop$usagePricingProfileArgs<ExtArgs>>): Prisma.Prisma__UsagePricingProfileClient<runtime.Types.Result.GetResult<Prisma.$UsagePricingProfilePayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   usagePricingRevisions<T extends Prisma.Shop$usagePricingRevisionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Shop$usagePricingRevisionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$UsagePricingRevisionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
@@ -3514,6 +3728,30 @@ export type Shop$translationJobsArgs<ExtArgs extends runtime.Types.Extensions.In
   take?: number
   skip?: number
   distinct?: Prisma.TranslationJobScalarFieldEnum | Prisma.TranslationJobScalarFieldEnum[]
+}
+
+/**
+ * Shop.themeTranslationDrafts
+ */
+export type Shop$themeTranslationDraftsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the ThemeTranslationDraft
+   */
+  select?: Prisma.ThemeTranslationDraftSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the ThemeTranslationDraft
+   */
+  omit?: Prisma.ThemeTranslationDraftOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.ThemeTranslationDraftInclude<ExtArgs> | null
+  where?: Prisma.ThemeTranslationDraftWhereInput
+  orderBy?: Prisma.ThemeTranslationDraftOrderByWithRelationInput | Prisma.ThemeTranslationDraftOrderByWithRelationInput[]
+  cursor?: Prisma.ThemeTranslationDraftWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.ThemeTranslationDraftScalarFieldEnum | Prisma.ThemeTranslationDraftScalarFieldEnum[]
 }
 
 /**

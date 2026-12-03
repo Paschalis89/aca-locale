@@ -60,6 +60,7 @@ export const ModelName = {
   TranslationResource: 'TranslationResource',
   TranslationField: 'TranslationField',
   TranslationState: 'TranslationState',
+  ThemeTranslationDraft: 'ThemeTranslationDraft',
   TranslationJob: 'TranslationJob',
   TranslationJobItem: 'TranslationJobItem',
   TranslationUsageEvent: 'TranslationUsageEvent',
@@ -220,6 +221,23 @@ export const TranslationStateScalarFieldEnum = {
 } as const
 
 export type TranslationStateScalarFieldEnum = (typeof TranslationStateScalarFieldEnum)[keyof typeof TranslationStateScalarFieldEnum]
+
+
+export const ThemeTranslationDraftScalarFieldEnum = {
+  id: 'id',
+  shopId: 'shopId',
+  themeId: 'themeId',
+  resourceGid: 'resourceGid',
+  resourceType: 'resourceType',
+  sourceLocale: 'sourceLocale',
+  targetLocale: 'targetLocale',
+  selectedFields: 'selectedFields',
+  status: 'status',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type ThemeTranslationDraftScalarFieldEnum = (typeof ThemeTranslationDraftScalarFieldEnum)[keyof typeof ThemeTranslationDraftScalarFieldEnum]
 
 
 export const TranslationJobScalarFieldEnum = {
@@ -416,19 +434,19 @@ export const SortOrder = {
 export type SortOrder = (typeof SortOrder)[keyof typeof SortOrder]
 
 
+export const JsonNullValueInput = {
+  JsonNull: JsonNull
+} as const
+
+export type JsonNullValueInput = (typeof JsonNullValueInput)[keyof typeof JsonNullValueInput]
+
+
 export const NullableJsonNullValueInput = {
   DbNull: DbNull,
   JsonNull: JsonNull
 } as const
 
 export type NullableJsonNullValueInput = (typeof NullableJsonNullValueInput)[keyof typeof NullableJsonNullValueInput]
-
-
-export const JsonNullValueInput = {
-  JsonNull: JsonNull
-} as const
-
-export type JsonNullValueInput = (typeof JsonNullValueInput)[keyof typeof JsonNullValueInput]
 
 
 export const QueryMode = {

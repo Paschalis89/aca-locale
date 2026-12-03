@@ -406,6 +406,7 @@ export const ModelName = {
   TranslationResource: 'TranslationResource',
   TranslationField: 'TranslationField',
   TranslationState: 'TranslationState',
+  ThemeTranslationDraft: 'ThemeTranslationDraft',
   TranslationJob: 'TranslationJob',
   TranslationJobItem: 'TranslationJobItem',
   TranslationUsageEvent: 'TranslationUsageEvent',
@@ -430,7 +431,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "shop" | "shopSettings" | "aiConfiguration" | "language" | "shopLanguage" | "shopMarket" | "translationResource" | "translationField" | "translationState" | "translationJob" | "translationJobItem" | "translationUsageEvent" | "translationChangeEvent" | "glossary" | "glossaryEntry" | "usagePricingProfile" | "usagePricingRevision" | "aiBudgetProfile"
+    modelProps: "shop" | "shopSettings" | "aiConfiguration" | "language" | "shopLanguage" | "shopMarket" | "translationResource" | "translationField" | "translationState" | "themeTranslationDraft" | "translationJob" | "translationJobItem" | "translationUsageEvent" | "translationChangeEvent" | "glossary" | "glossaryEntry" | "usagePricingProfile" | "usagePricingRevision" | "aiBudgetProfile"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1097,6 +1098,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.TranslationStateCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.TranslationStateCountAggregateOutputType> | number
+        }
+      }
+    }
+    ThemeTranslationDraft: {
+      payload: Prisma.$ThemeTranslationDraftPayload<ExtArgs>
+      fields: Prisma.ThemeTranslationDraftFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.ThemeTranslationDraftFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ThemeTranslationDraftPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.ThemeTranslationDraftFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ThemeTranslationDraftPayload>
+        }
+        findFirst: {
+          args: Prisma.ThemeTranslationDraftFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ThemeTranslationDraftPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.ThemeTranslationDraftFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ThemeTranslationDraftPayload>
+        }
+        findMany: {
+          args: Prisma.ThemeTranslationDraftFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ThemeTranslationDraftPayload>[]
+        }
+        create: {
+          args: Prisma.ThemeTranslationDraftCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ThemeTranslationDraftPayload>
+        }
+        createMany: {
+          args: Prisma.ThemeTranslationDraftCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.ThemeTranslationDraftCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ThemeTranslationDraftPayload>[]
+        }
+        delete: {
+          args: Prisma.ThemeTranslationDraftDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ThemeTranslationDraftPayload>
+        }
+        update: {
+          args: Prisma.ThemeTranslationDraftUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ThemeTranslationDraftPayload>
+        }
+        deleteMany: {
+          args: Prisma.ThemeTranslationDraftDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.ThemeTranslationDraftUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.ThemeTranslationDraftUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ThemeTranslationDraftPayload>[]
+        }
+        upsert: {
+          args: Prisma.ThemeTranslationDraftUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ThemeTranslationDraftPayload>
+        }
+        aggregate: {
+          args: Prisma.ThemeTranslationDraftAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateThemeTranslationDraft>
+        }
+        groupBy: {
+          args: Prisma.ThemeTranslationDraftGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ThemeTranslationDraftGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.ThemeTranslationDraftCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ThemeTranslationDraftCountAggregateOutputType> | number
         }
       }
     }
@@ -1940,6 +2015,23 @@ export const TranslationStateScalarFieldEnum = {
 export type TranslationStateScalarFieldEnum = (typeof TranslationStateScalarFieldEnum)[keyof typeof TranslationStateScalarFieldEnum]
 
 
+export const ThemeTranslationDraftScalarFieldEnum = {
+  id: 'id',
+  shopId: 'shopId',
+  themeId: 'themeId',
+  resourceGid: 'resourceGid',
+  resourceType: 'resourceType',
+  sourceLocale: 'sourceLocale',
+  targetLocale: 'targetLocale',
+  selectedFields: 'selectedFields',
+  status: 'status',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type ThemeTranslationDraftScalarFieldEnum = (typeof ThemeTranslationDraftScalarFieldEnum)[keyof typeof ThemeTranslationDraftScalarFieldEnum]
+
+
 export const TranslationJobScalarFieldEnum = {
   id: 'id',
   shopId: 'shopId',
@@ -2134,19 +2226,19 @@ export const SortOrder = {
 export type SortOrder = (typeof SortOrder)[keyof typeof SortOrder]
 
 
+export const JsonNullValueInput = {
+  JsonNull: JsonNull
+} as const
+
+export type JsonNullValueInput = (typeof JsonNullValueInput)[keyof typeof JsonNullValueInput]
+
+
 export const NullableJsonNullValueInput = {
   DbNull: DbNull,
   JsonNull: JsonNull
 } as const
 
 export type NullableJsonNullValueInput = (typeof NullableJsonNullValueInput)[keyof typeof NullableJsonNullValueInput]
-
-
-export const JsonNullValueInput = {
-  JsonNull: JsonNull
-} as const
-
-export type JsonNullValueInput = (typeof JsonNullValueInput)[keyof typeof JsonNullValueInput]
 
 
 export const QueryMode = {
@@ -2272,6 +2364,20 @@ export type ListEnumTranslationStateStatusFieldRefInput<$PrismaModel> = FieldRef
 
 
 /**
+ * Reference to a field of type 'Json'
+ */
+export type JsonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Json'>
+
+
+
+/**
+ * Reference to a field of type 'QueryMode'
+ */
+export type EnumQueryModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'QueryMode'>
+
+
+
+/**
  * Reference to a field of type 'TranslationJobStatus'
  */
 export type EnumTranslationJobStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'TranslationJobStatus'>
@@ -2324,20 +2430,6 @@ export type EnumTranslationJobItemStatusFieldRefInput<$PrismaModel> = FieldRefIn
  * Reference to a field of type 'TranslationJobItemStatus[]'
  */
 export type ListEnumTranslationJobItemStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'TranslationJobItemStatus[]'>
-
-
-
-/**
- * Reference to a field of type 'Json'
- */
-export type JsonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Json'>
-
-
-
-/**
- * Reference to a field of type 'QueryMode'
- */
-export type EnumQueryModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'QueryMode'>
 
 
 
@@ -2570,6 +2662,7 @@ export type GlobalOmitConfig = {
   translationResource?: Prisma.TranslationResourceOmit
   translationField?: Prisma.TranslationFieldOmit
   translationState?: Prisma.TranslationStateOmit
+  themeTranslationDraft?: Prisma.ThemeTranslationDraftOmit
   translationJob?: Prisma.TranslationJobOmit
   translationJobItem?: Prisma.TranslationJobItemOmit
   translationUsageEvent?: Prisma.TranslationUsageEventOmit
