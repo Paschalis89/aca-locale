@@ -2299,7 +2299,7 @@ export default function Index() {
                   </select>
                 </Field>
                 {scannerEnvironment === "SHOP" ? (
-                  <Field label={uiTranslate("Resource type", language)}>
+                  <Field label={language === "it" ? "Tipo contenuto Shopify" : "Shopify content type"}>
                     <select value={scannerResourceType} onChange={(event) => setScannerResourceType(event.target.value)} style={inputStyle}>
                       {resourceTypes.map(value => <option key={value} value={value}>{value}</option>)}
                     </select>
@@ -2539,7 +2539,37 @@ export default function Index() {
                 </select>
               </Field>
               <Field label={language === "it" ? "Lingua da verificare" : "Locale to audit"}>
-                <input value={scannerLocale} readOnly style={inputStyle} />
+                <select
+                  aria-label={language === "it" ? "Lingua da verificare" : "Locale to audit"}
+                  value={scannerLocale}
+                  disabled={scannerLocalesLoading || !scannerLocales?.length}
+                  onChange={(event) => {
+                    setScannerLocale(event.target.value);
+                    setScannerResult(null);
+                    setThemeCoverage(null);
+                    setThemeResourceId(null);
+                    setThemeResourcePreview(null);
+                    setThemeSelectedFieldKeys([]);
+                    setThemeTranslationAudit(null);
+                    setThemeTranslationAuditError(null);
+                  }}
+                  style={inputStyle}
+                >
+                  {!scannerLocales?.some(item => item.locale === scannerLocale) ? (
+                    <option value={scannerLocale} disabled>
+                      {scannerLocalesLoading
+                        ? (language === "it" ? "Caricamento lingue..." : "Loading locales...")
+                        : (language === "it" ? `Lingua ${scannerLocale} non disponibile` : `Locale ${scannerLocale} unavailable`)}
+                    </option>
+                  ) : null}
+                  {scannerLocales?.map(item => (
+                    <option key={item.locale} value={item.locale}>
+                      {item.name || item.locale} ({item.locale}) — {item.published
+                        ? (language === "it" ? "Pubblicata" : "Published")
+                        : (language === "it" ? "Non pubblicata" : "Not published")}
+                    </option>
+                  ))}
+                </select>
               </Field>
               <div className="aca-field-action">
                 <ActionButton
@@ -2585,7 +2615,7 @@ export default function Index() {
                       <th scope="col" className="aca-theme-count-cell" style={{ ...tableHeadCellStyle, textAlign: "center" }}>{language === "it" ? "Tradotti" : "Translated"}</th>
                       <th scope="col" className="aca-theme-count-cell" style={{ ...tableHeadCellStyle, textAlign: "center" }}>{language === "it" ? "Mancanti" : "Missing"}</th>
                       <th scope="col" className="aca-theme-count-cell" style={{ ...tableHeadCellStyle, textAlign: "center" }}>{language === "it" ? "Obsoleti" : "Outdated"}</th>
-                      <th scope="col" style={tableHeadCellStyle}>{language === "it" ? "Esplora" : "Explore"}</th>
+                      <th scope="col" className="aca-theme-explore-cell" style={{ ...tableHeadCellStyle, textAlign: "center" }}>{language === "it" ? "Esplora" : "Explore"}</th>
                     </tr></thead>
                     <tbody>{themeCoverage.resourceSample.map((item) => (
                       <tr key={item.resourceId}>
@@ -2596,7 +2626,7 @@ export default function Index() {
                         <td className="aca-theme-count-cell" style={{ ...tableBodyCellStyle, textAlign: "center" }}>{item.translated}</td>
                         <td className="aca-theme-count-cell" style={{ ...tableBodyCellStyle, textAlign: "center" }}>{item.missing}</td>
                         <td className="aca-theme-count-cell" style={{ ...tableBodyCellStyle, textAlign: "center" }}>{item.outdated}</td>
-                        <td style={tableBodyCellStyle}>
+                        <td className="aca-theme-explore-cell" style={{ ...tableBodyCellStyle, textAlign: "center" }}>
                           <div className="aca-theme-explore-action">
                             <ActionButton
                               label={language === "it" ? "Esplora campi" : "Explore fields"}
@@ -2711,9 +2741,9 @@ export default function Index() {
                         </div>
                         <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
                           {themeResourcePreview.fields.map((field) => (
-                            <div key={field.key} style={{ padding: 12, border: "1px solid #e0e4ea", borderRadius: 8, minWidth: 0 }}>
-                              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                                <label style={{ display: "inline-flex", alignItems: "center", gap: 5 }} title={isSelectableThemeText(field) ? "" : (language === "it" ? "Non selezionabile per traduzione" : "Not eligible for translation")}>
+                            <article key={field.key} className={`aca-theme-field-card aca-theme-field-${field.status.toLowerCase()}`}>
+                              <div className="aca-theme-field-top">
+                                <label className="aca-theme-field-select" title={isSelectableThemeText(field) ? "" : (language === "it" ? "Non selezionabile per traduzione" : "Not eligible for translation")}>
                                   <input
                                     type="checkbox"
                                     disabled={!isSelectableThemeText(field)}
@@ -2724,24 +2754,48 @@ export default function Index() {
                                         : previous.filter(key => key !== field.key));
                                     }}
                                   />
-                                  <span style={{ fontSize: 11 }}>{language === "it" ? "Seleziona" : "Select"}</span>
+                                  <span>{language === "it" ? "Seleziona" : "Select"}</span>
                                 </label>
-                                <strong style={{ overflowWrap: "anywhere" }}>{field.key}</strong>
-                                <span style={{ fontSize: 12, padding: "3px 7px", border: "1px solid #cfd7e5", borderRadius: 12 }}>{field.status}</span>
-                                <small>{field.type}</small>
-                                {field.digest ? <small title={field.digest} style={{ overflowWrap: "anywhere" }}>Digest: <code>{field.digest}</code></small> : null}
-                              </div>
-                              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12, marginTop: 10 }}>
-                                <div>
-                                  <strong style={{ fontSize: 12 }}>{language === "it" ? "Originale" : "Source"} ({field.sourceLocale || "—"})</strong>
-                                  <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: "inherit", fontSize: 12, margin: "6px 0" }}>{field.sourcePreview || "—"}{field.sourceTruncated ? " …" : ""}</pre>
-                                </div>
-                                <div>
-                                  <strong style={{ fontSize: 12 }}>{language === "it" ? "Traduzione" : "Translation"} ({scannerLocale})</strong>
-                                  <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: "inherit", fontSize: 12, margin: "6px 0" }}>{field.translatedPreview ?? "—"}{field.translatedTruncated ? " …" : ""}</pre>
+                                <div className="aca-theme-field-identity">
+                                  <strong className="aca-theme-field-key">{field.key}</strong>
+                                  <span className={`aca-theme-field-status aca-theme-field-status-${field.status.toLowerCase()}`}>
+                                    {field.status === "TRANSLATED" ? (language === "it" ? "Tradotto su Shopify" : "Translated on Shopify")
+                                      : field.status === "MISSING" ? (language === "it" ? "Mancante" : "Missing")
+                                      : field.status === "OUTDATED" ? (language === "it" ? "Da aggiornare" : "Outdated")
+                                      : field.status === "EMPTY_SOURCE" ? (language === "it" ? "Originale vuoto" : "Empty source")
+                                      : field.status === "URI" ? (language === "it" ? "Riferimento escluso" : "Excluded reference")
+                                      : field.status}
+                                  </span>
                                 </div>
                               </div>
-                            </div>
+                              <div className="aca-theme-field-grid">
+                                <section className="aca-theme-field-content">
+                                  <strong>{language === "it" ? "Originale" : "Source"} ({field.sourceLocale || "—"})</strong>
+                                  <pre>{field.sourcePreview || "—"}{field.sourceTruncated ? " …" : ""}</pre>
+                                </section>
+                                <section className="aca-theme-field-content">
+                                  <strong>{language === "it" ? "Traduzione attuale su Shopify" : "Current Shopify translation"} ({scannerLocale})</strong>
+                                  <pre>{field.translatedPreview ?? (language === "it" ? "Nessuna traduzione" : "No translation")}{field.translatedTruncated ? " …" : ""}</pre>
+                                </section>
+                              </div>
+                              {field.status === "TRANSLATED" ? (
+                                <div className="aca-theme-field-note">
+                                  {language === "it"
+                                    ? "Traduzione già presente su Shopify. Per correggerla o rigenerarla è necessario un nuovo lavoro con revisione: questa anteprima è in sola lettura."
+                                    : "Translation already exists on Shopify. Editing or regeneration requires a reviewed job; this preview is read-only."}
+                                </div>
+                              ) : field.status === "OUTDATED" ? (
+                                <div className="aca-theme-field-note aca-theme-field-note-warning">
+                                  {language === "it" ? "L'originale è cambiato: crea una bozza per proporre una traduzione aggiornata." : "Source has changed: create a draft to propose an updated translation."}
+                                </div>
+                              ) : null}
+                              <details className="aca-theme-field-technical">
+                                <summary>{language === "it" ? "Dettagli tecnici" : "Technical details"}</summary>
+                                <div>{language === "it" ? "Tipo campo" : "Field type"}: <code>{field.type}</code></div>
+                                {field.digest ? <div>Digest: <code>{field.digest}</code></div> : null}
+                                {(field.sourceTruncated || field.translatedTruncated) ? <div>{language === "it" ? "I contenuti visualizzati sono anteprime abbreviate." : "Displayed content is a shortened preview."}</div> : null}
+                              </details>
+                            </article>
                           ))}
                           {themeResourcePreview.fields.length === 0 ? <p>{language === "it" ? "Nessun campo corrisponde ai filtri." : "No matching fields."}</p> : null}
                         </div>
@@ -5228,6 +5282,31 @@ const responsiveCss = `
   .aca-theme-coverage-table th:last-child,
   .aca-theme-coverage-table td:last-child { width: 16%; text-align: center; vertical-align: middle; }
   .aca-theme-resource-id { display: block; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; word-break: break-word; }
+  .aca-theme-coverage-table .aca-theme-explore-cell { text-align: center; vertical-align: middle; }
+  .aca-theme-coverage-table th.aca-theme-explore-cell { padding-inline: 8px; }
+  .aca-theme-coverage-table td.aca-theme-explore-cell { padding-inline: 8px; }
+  .aca-theme-field-card { padding: 14px; border: 1px solid #dfe5ef; border-radius: 12px; min-width: 0; background: #fff; display: grid; gap: 12px; }
+  .aca-theme-field-translated { border-left: 4px solid #239477; }
+  .aca-theme-field-outdated { border-left: 4px solid #d59228; }
+  .aca-theme-field-missing { border-left: 4px solid #9faabd; }
+  .aca-theme-field-top { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+  .aca-theme-field-select { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; flex-shrink: 0; min-height: 28px; }
+  .aca-theme-field-identity { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1; min-width: 180px; }
+  .aca-theme-field-key { font-size: 13px; overflow-wrap: anywhere; min-width: 0; }
+  .aca-theme-field-status { font-weight: 700; font-size: 11px; padding: 4px 9px; border-radius: 20px; background: #eef1f6; color: #536176; white-space: nowrap; }
+  .aca-theme-field-status-translated { background: #e6f5ee; color: #137553; }
+  .aca-theme-field-status-outdated { background: #fff2d8; color: #925e0d; }
+  .aca-theme-field-status-missing { background: #eef1f6; color: #58667c; }
+  .aca-theme-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .aca-theme-field-content { background: #f7f9fc; border: 1px solid #edf0f5; padding: 12px; border-radius: 9px; min-width: 0; }
+  .aca-theme-field-content > strong { display: block; font-size: 11px; margin-bottom: 8px; }
+  .aca-theme-field-content > pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: 12px; margin: 0; line-height: 1.6; }
+  .aca-theme-field-note { font-size: 11px; color: #506078; background: #eff5fc; border-radius: 8px; padding: 9px 11px; }
+  .aca-theme-field-note-warning { background: #fff4e1; color: #805711; }
+  .aca-theme-field-technical { font-size: 11px; color: #617087; overflow-wrap: anywhere; }
+  .aca-theme-field-technical summary { cursor: pointer; font-weight: 700; }
+  .aca-theme-field-technical > div { margin-top: 6px; }
+  @media (max-width: 740px) { .aca-theme-field-grid { grid-template-columns: minmax(0, 1fr); } }
   .aca-theme-explore-action { display: flex; justify-content: center; align-items: center; }
   .aca-theme-explore-action .aca-action-button { min-width: 125px; justify-content: center; white-space: nowrap; }
   .aca-theme-draft-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

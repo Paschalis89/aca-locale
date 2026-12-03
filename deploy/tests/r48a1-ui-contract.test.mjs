@@ -15,7 +15,8 @@ const draft = slice('Selezione campi per bozza lavoro', '{themeDraftResult ?');
 test('scanner controls use a dedicated aligned grid with fixed-height input and select tracks', () => {
   assert.match(scannerFilters, /Ambiente \/ Tema Shopify/);
   assert.match(scannerFilters, /Target locale/);
-  assert.match(scannerFilters, /Resource type/);
+  assert.match(scannerFilters, /Shopify content type/);
+  assert.match(scannerFilters, /Contenuti da analizzare/);
   assert.match(src, /\.aca-scanner-controls \.aca-field \{ grid-template-rows: 18px 44px auto; align-content: start; row-gap: 7px; \}/);
   assert.match(src, /\.aca-scanner-controls \.aca-field > input,[\s\S]*?height: 44px; min-height: 44px;/);
   assert.match(src, /\.aca-scanner-environment-hint/);
@@ -28,7 +29,7 @@ test('coverage table has a sixth dedicated Explore column at the far right', () 
   assert.match(coverage, /<th scope="col"[^>]*>\{language === "it" \? "Esplora" : "Explore"\}<\/th>/);
   assert.ok(coverage.indexOf('"Obsoleti"') < coverage.indexOf('"Esplora"'));
   assert.equal((coverage.match(/<td\b/g) || []).length, 6);
-  assert.match(coverage, /<td style=\{tableBodyCellStyle\}>\s*<div className="aca-theme-explore-action">/);
+  assert.match(coverage, /<td className="aca-theme-explore-cell"[^>]*>\s*<div className="aca-theme-explore-action">/);
   assert.match(src, /\.aca-theme-coverage-table \{[^}]*table-layout: fixed/);
 });
 
