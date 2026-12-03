@@ -2205,7 +2205,7 @@ export default function Index() {
               title={uiTranslate("Store Scan", language)}
               subtitle={uiTranslate("Read the latest Shopify translatable content and refresh the local translation projection.", language)}
             >
-              <div className="aca-form-grid-3">
+              <div className="aca-form-grid-3 aca-scanner-controls">
                 <Field label={language === "it" ? "Ambiente / Tema Shopify" : "Environment / Shopify theme"}>
                   <select value={scannerEnvironment === "SHOP" ? "SHOP" : scannerSelectedThemeId} onChange={event => {
                     const id = event.target.value;
@@ -2228,7 +2228,7 @@ export default function Index() {
                       </option>
                     )) : null}
                   </select>
-                  <div style={{ fontSize: 11, color: ACA.textSoft, marginTop: 5 }}>
+                  <div className="aca-scanner-environment-hint">
                     {shopifyThemesLoading
                       ? (language === "it" ? "Caricamento temi Shopify..." : "Loading Shopify themes...")
                       : shopifyThemes?.access === "AVAILABLE"
@@ -2507,19 +2507,26 @@ export default function Index() {
                   ? "Esempio delle prime 30 risorse rilevate. Nessun dato è stato salvato in ACA Locale."
                   : "Sample of the first 30 resources. No data was saved in ACA Locale."}</p>
                 <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                  <table className="aca-theme-coverage-table">
                     <thead><tr>
-                      <th style={tableHeadCellStyle}>{language === "it" ? "Risorsa Shopify" : "Shopify resource"}</th>
-                      <th style={tableHeadCellStyle}>{language === "it" ? "Campi" : "Fields"}</th>
-                      <th style={tableHeadCellStyle}>{language === "it" ? "Tradotti" : "Translated"}</th>
-                      <th style={tableHeadCellStyle}>{language === "it" ? "Mancanti" : "Missing"}</th>
-                      <th style={tableHeadCellStyle}>{language === "it" ? "Obsoleti" : "Outdated"}</th>
+                      <th scope="col" style={tableHeadCellStyle}>{language === "it" ? "Risorsa Shopify" : "Shopify resource"}</th>
+                      <th scope="col" style={tableHeadCellStyle}>{language === "it" ? "Campi" : "Fields"}</th>
+                      <th scope="col" style={tableHeadCellStyle}>{language === "it" ? "Tradotti" : "Translated"}</th>
+                      <th scope="col" style={tableHeadCellStyle}>{language === "it" ? "Mancanti" : "Missing"}</th>
+                      <th scope="col" style={tableHeadCellStyle}>{language === "it" ? "Obsoleti" : "Outdated"}</th>
+                      <th scope="col" style={tableHeadCellStyle}>{language === "it" ? "Esplora" : "Explore"}</th>
                     </tr></thead>
                     <tbody>{themeCoverage.resourceSample.map((item) => (
                       <tr key={item.resourceId}>
                         <td style={tableBodyCellStyle}>
-                          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                            <code style={{ overflowWrap: "anywhere", fontSize: 12 }}>{item.resourceId}</code>
+                          <code className="aca-theme-resource-id" title={item.resourceId}>{item.resourceId}</code>
+                        </td>
+                        <td style={tableBodyCellStyle}>{item.fields}</td>
+                        <td style={tableBodyCellStyle}>{item.translated}</td>
+                        <td style={tableBodyCellStyle}>{item.missing}</td>
+                        <td style={tableBodyCellStyle}>{item.outdated}</td>
+                        <td style={tableBodyCellStyle}>
+                          <div className="aca-theme-explore-action">
                             <ActionButton
                               label={language === "it" ? "Esplora campi" : "Explore fields"}
                               actionKey={`explore-theme-${item.resourceId}`}
@@ -2532,10 +2539,6 @@ export default function Index() {
                             />
                           </div>
                         </td>
-                        <td style={tableBodyCellStyle}>{item.fields}</td>
-                        <td style={tableBodyCellStyle}>{item.translated}</td>
-                        <td style={tableBodyCellStyle}>{item.missing}</td>
-                        <td style={tableBodyCellStyle}>{item.outdated}</td>
                       </tr>
                     ))}</tbody>
                   </table>
@@ -2594,16 +2597,23 @@ export default function Index() {
                           {" · "}{language === "it" ? "Pagina" : "Page"} {themeResourcePreview.page} / {themeResourcePreview.pages}
                         </p>
                         <div style={{ marginTop: 12, padding: 10, border: "1px solid #cfd7e5", borderRadius: 8 }}>
-                          <strong>{language === "it" ? "R4.7A — Selezione preparatoria (sola lettura)" : "R4.7A — Draft field selection (read-only)"}</strong>
+                          <strong>{language === "it" ? "Selezione campi per bozza lavoro" : "Select fields for a draft job"}</strong>
                           <p style={{ margin: "6px 0", fontSize: 12 }}>
-                            {language === "it" ? "Seleziona soltanto testi mancanti o obsoleti. FILE_REFERENCE, URI, campi vuoti e tipi tecnici non sono selezionabili. Nessun lavoro viene creato e nulla viene inviato a DeepL o pubblicato." : "Select only missing or outdated text. FILE_REFERENCE, URI, empty and technical fields cannot be selected. No job, DeepL request or publication is performed."}
+                            {language === "it"
+                              ? "Seleziona i campi testuali mancanti o obsoleti da includere nella bozza di lavoro. I file, gli URL, i riferimenti tecnici e gli altri campi non traducibili non possono essere selezionati. Nessuna traduzione o pubblicazione viene avviata durante la selezione."
+                              : "Select missing or outdated text fields to include in a draft job. Files, URLs, technical references and other non-translatable fields cannot be selected. No translation or publication starts during selection."}
                           </p>
                           <p style={{ margin: "6px 0", fontSize: 12 }}>
                             {language === "it" ? "Selezionati (pagine visitate)" : "Selected (visited pages)"}: {themeSelectedFieldKeys.length}
                             {" · "}{language === "it" ? "Selezionabili su questa pagina" : "Eligible on this page"}: {themeSelectionSummary(themeResourcePreview.fields, themeSelectedFieldKeys).availableOnCurrentPage}
                           </p>
-                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                            <button type="button" disabled={themeSelectedFieldKeys.length === 0} onClick={() => setThemeSelectedFieldKeys([])}>
+                          <div className="aca-theme-draft-actions">
+                            <button
+                              type="button"
+                              className="aca-btn"
+                              disabled={themeSelectedFieldKeys.length === 0}
+                              onClick={() => setThemeSelectedFieldKeys([])}
+                            >
                               {language === "it" ? "Azzera selezione" : "Clear selection"}
                             </button>
                             <ActionButton
@@ -5126,6 +5136,29 @@ const responsiveCss = `
   .aca-field { display: grid; gap: 7px; min-width: 0; }
   .aca-field > span { color: ${ACA.ink}; font-size: 12px; font-weight: 800; }
   .aca-field-action { display: flex; align-items: end; }
+
+  /* Scanner: reserve the same label and control tracks even with a theme hint. */
+  .aca-scanner-controls { align-items: start; }
+  .aca-scanner-controls .aca-field { grid-template-rows: 18px 44px auto; align-content: start; row-gap: 7px; }
+  .aca-scanner-controls .aca-field > span { line-height: 18px; }
+  .aca-scanner-controls .aca-field > input,
+  .aca-scanner-controls .aca-field > select { height: 44px; min-height: 44px; }
+  .aca-scanner-environment-hint { font-size: 11px; color: ${ACA.textSoft}; margin-top: 0; line-height: 1.4; }
+
+  /* Shopify theme scanner: fixed action column, readable GIDs and numeric alignment. */
+  .aca-theme-coverage-table { width: 100%; min-width: 860px; border-collapse: collapse; table-layout: fixed; }
+  .aca-theme-coverage-table th:first-child,
+  .aca-theme-coverage-table td:first-child { width: 48%; text-align: left; }
+  .aca-theme-coverage-table th:nth-child(n+2):nth-child(-n+5),
+  .aca-theme-coverage-table td:nth-child(n+2):nth-child(-n+5) { width: 9%; text-align: center; vertical-align: middle; }
+  .aca-theme-coverage-table th:last-child,
+  .aca-theme-coverage-table td:last-child { width: 16%; text-align: center; vertical-align: middle; }
+  .aca-theme-resource-id { display: block; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; word-break: break-word; }
+  .aca-theme-explore-action { display: flex; justify-content: center; align-items: center; }
+  .aca-theme-explore-action .aca-action-button { min-width: 125px; justify-content: center; white-space: nowrap; }
+  .aca-theme-draft-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .aca-theme-draft-actions > .aca-btn,
+  .aca-theme-draft-actions > .aca-action-button { min-height: 40px; }
 
   /* Shared button treatment: Jobs, International SEO, Operations and Markets. */
   .aca-btn {
