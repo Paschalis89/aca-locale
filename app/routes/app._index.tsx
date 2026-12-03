@@ -11,6 +11,7 @@ import { qualitySnapshot } from "../lib/translation-quality";
 import { auditSeoField, summarizeSeoAudit } from "../lib/international-seo";
 import { summarizeLocalization, type ShopifyMarketSnapshot, type ShopifyLocaleSnapshot } from "../lib/market-localization";
 import { normalizeProductId } from "../lib/product-scan-scope";
+import { isSelectableThemeText, themeSelectionSummary } from "../lib/theme-field-selection";
 import { createAiCoreReadiness } from "../lib/ai-core-readiness";
 import { uiTranslate, type UiLanguage } from "../lib/ui-language";
 
@@ -512,6 +513,7 @@ export default function Index() {
   const [themeResourceError, setThemeResourceError] = useState<string | null>(null);
   const [themeFieldSearch, setThemeFieldSearch] = useState("");
   const [themeFieldStatus, setThemeFieldStatus] = useState("ALL");
+  const [themeSelectedFieldKeys, setThemeSelectedFieldKeys] = useState<string[]>([]);
   const [shopifyThemes, setShopifyThemes] = useState<ShopifyThemeInventory | null>(null);
   const [shopifyThemesLoading, setShopifyThemesLoading] = useState(false);
   const [shopifyThemesError, setShopifyThemesError] = useState<string | null>(null);
@@ -1545,6 +1547,9 @@ export default function Index() {
   const loadThemeResourcePreview = async (
     resourceId: string, page = 1, search = themeFieldSearch, status = themeFieldStatus,
   ) => {
+    if (resourceId !== themeResourceId || scannerLocale !== themeResourcePreview?.locale) {
+      setThemeSelectedFieldKeys([]);
+    }
     setThemeResourceId(resourceId);
     setThemeResourceLoading(true);
     setThemeResourceError(null);
@@ -2489,7 +2494,7 @@ export default function Index() {
                               busyAction={themeResourceLoading ? `explore-theme-${themeResourceId}` : null}
                               primary
                               onClick={() => {
-                                setThemeFieldSearch(""); setThemeFieldStatus("ALL");
+                                setThemeFieldSearch(""); setThemeFieldStatus("ALL"); setThemeSelectedFieldKeys([]);
                                 void loadThemeResourcePreview(item.resourceId, 1, "", "ALL");
                               }}
                             />
@@ -2511,7 +2516,7 @@ export default function Index() {
                         label={language === "it" ? "Chiudi dettaglio" : "Close details"}
                         actionKey="close-theme-details"
                         busyAction={null}
-                        onClick={() => { setThemeResourceId(null); setThemeResourcePreview(null); setThemeResourceError(null); }}
+                        onClick={() => { setThemeSelectedFieldKeys([]); setThemeResourceId(null); setThemeResourcePreview(null); setThemeResourceError(null); }}
                       />
                     </div>
                     <p style={{ margin: "8px 0", fontSize: 13, fontWeight: 700, color: ACA.ink }}>
@@ -2556,10 +2561,45 @@ export default function Index() {
                           {language === "it" ? "Campi corrispondenti" : "Matching fields"}: {themeResourcePreview.matchingFields} / {themeResourcePreview.totalFields}
                           {" · "}{language === "it" ? "Pagina" : "Page"} {themeResourcePreview.page} / {themeResourcePreview.pages}
                         </p>
+                        <div style={{ marginTop: 12, padding: 10, border: "1px solid #cfd7e5", borderRadius: 8 }}>
+                          <strong>{language === "it" ? "R4.7A — Selezione preparatoria (sola lettura)" : "R4.7A — Draft field selection (read-only)"}</strong>
+                          <p style={{ margin: "6px 0", fontSize: 12 }}>
+                            {language === "it" ? "Seleziona soltanto testi mancanti o obsoleti. FILE_REFERENCE, URI, campi vuoti e tipi tecnici non sono selezionabili. Nessun lavoro viene creato e nulla viene inviato a DeepL o pubblicato." : "Select only missing or outdated text. FILE_REFERENCE, URI, empty and technical fields cannot be selected. No job, DeepL request or publication is performed."}
+                          </p>
+                          <p style={{ margin: "6px 0", fontSize: 12 }}>
+                            {language === "it" ? "Selezionati (pagine visitate)" : "Selected (visited pages)"}: {themeSelectedFieldKeys.length}
+                            {" · "}{language === "it" ? "Selezionabili su questa pagina" : "Eligible on this page"}: {themeSelectionSummary(themeResourcePreview.fields, themeSelectedFieldKeys).availableOnCurrentPage}
+                          </p>
+                          <button type="button" disabled={themeSelectedFieldKeys.length === 0} onClick={() => setThemeSelectedFieldKeys([])}>
+                            {language === "it" ? "Azzera selezione" : "Clear selection"}
+                          </button>
+                          {themeSelectedFieldKeys.length ? (
+                            <p style={{ margin: "8px 0 0", fontSize: 12, overflowWrap: "anywhere" }}>
+                              <strong>{language === "it" ? "Chiavi selezionate" : "Selected keys"}:</strong>{" "}
+                              {themeSelectedFieldKeys.join(", ")}
+                            </p>
+                          ) : null}
+                          <p style={{ margin: "8px 0 0", fontSize: 11, color: ACA.textSoft }}>
+                            {language === "it" ? "Selezione solo nella sessione della pagina. I valori mostrati sono anteprime tronche: non devono essere usati come sorgente per traduzioni o pubblicazione." : "Selection exists in this page only. Displayed values are truncated previews and must not be used as translation or publication sources."}
+                          </p>
+                        </div>
                         <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
                           {themeResourcePreview.fields.map((field) => (
                             <div key={field.key} style={{ padding: 12, border: "1px solid #e0e4ea", borderRadius: 8, minWidth: 0 }}>
                               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                                <label style={{ display: "inline-flex", alignItems: "center", gap: 5 }} title={isSelectableThemeText(field) ? "" : (language === "it" ? "Non selezionabile per traduzione" : "Not eligible for translation")}>
+                                  <input
+                                    type="checkbox"
+                                    disabled={!isSelectableThemeText(field)}
+                                    checked={themeSelectedFieldKeys.includes(field.key)}
+                                    onChange={event => {
+                                      setThemeSelectedFieldKeys(previous => event.target.checked
+                                        ? (previous.includes(field.key) ? previous : [...previous, field.key])
+                                        : previous.filter(key => key !== field.key));
+                                    }}
+                                  />
+                                  <span style={{ fontSize: 11 }}>{language === "it" ? "Seleziona" : "Select"}</span>
+                                </label>
                                 <strong style={{ overflowWrap: "anywhere" }}>{field.key}</strong>
                                 <span style={{ fontSize: 12, padding: "3px 7px", border: "1px solid #cfd7e5", borderRadius: 12 }}>{field.status}</span>
                                 <small>{field.type}</small>
