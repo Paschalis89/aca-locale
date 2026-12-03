@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
 import { parseThemeResourceId } from "./api.shopify.theme-translation-resource";
@@ -8,11 +9,112 @@ const backendUrl = () => process.env.ACA_LOCALE_BACKEND_URL ?? "http://127.0.0.1
 
 /** R4.7B: tenant-authenticated, Shopify-verified, non-executable draft storage. */
 export async function action({ request }: ActionFunctionArgs) {
-  const { admin } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   if (request.method !== "POST") return Response.json({ message: "Method not allowed." }, { status: 405 });
   const authorization = request.headers.get("authorization");
   if (!authorization?.startsWith("Bearer ")) return Response.json({ message: "Missing Shopify ID token." }, { status: 401 });
 
+  // R4.7C: manual one-field translation. Always re-fetch Shopify first.
+  // Only this Shopify-authenticated gateway can attest verified source text.
+  let requested: any;
+  try { requested = await request.clone().json(); } catch {
+    return Response.json({ message: "Invalid request JSON." }, { status: 400 });
+  }
+  if (requested?.intent === "translate-next") {
+    const draftId = requested.draftId;
+    if (typeof draftId !== "string" || !/^c[a-z0-9]{10,40}$/.test(draftId)) {
+      return Response.json({ message: "Invalid draft identifier." }, { status: 400 });
+    }
+    try {
+      const draftResponse = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts`, {
+        headers: { Authorization: authorization }, signal: AbortSignal.timeout(15000),
+      });
+      if (!draftResponse.ok) return Response.json({ message: "Unable to read draft." }, { status: 502 });
+      const drafts = await draftResponse.json() as any[];
+      const draft = drafts.find(d => d.id === draftId);
+      if (!draft || !["DRAFT", "PARTIAL_REVIEW"].includes(draft.status) ||
+          !Array.isArray(draft.selectedFields)) {
+        return Response.json({ message: "Draft not eligible for translation." }, { status: 409 });
+      }
+      const next = draft.selectedFields.find((f: any) =>
+        !["NEEDS_REVIEW", "APPROVED"].includes(f.itemStatus ?? ""));
+      if (!next) return Response.json({ message: "No pending draft fields." }, { status: 409 });
+      const identity = parseThemeResourceId(draft.resourceGid);
+      if (!identity || identity.resourceType !== "OnlineStoreThemeJsonTemplate" ||
+          identity.themeId !== draft.themeId || draft.sourceLocale !== "it") {
+        return Response.json({ message: "Draft theme identity mismatch." }, { status: 409 });
+      }
+      const response = await admin.graphql(`#graphql
+        query AcaThemeDraftTranslate($id: ID!, $locale: String!) {
+          themes(first: 50) { nodes { id role } }
+          translatableResource(resourceId: $id) {
+            resourceId
+            translatableContent { key value locale type digest }
+            translations(locale: $locale) { key outdated market { id } }
+          }
+        }`, { variables: { id: draft.resourceGid, locale: draft.targetLocale } });
+      const shopify = await response.json() as any;
+      if (shopify.errors?.length || !shopify.data?.themes?.nodes?.some((t: any) =>
+        t.id === `gid://shopify/OnlineStoreTheme/${draft.themeId}`) ||
+        shopify.data?.translatableResource?.resourceId !== draft.resourceGid) {
+        return Response.json({ message: "Theme resource no longer available." }, { status: 409 });
+      }
+      const resource = shopify.data.translatableResource;
+      const field = resource.translatableContent?.find((f: any) => f.key === next.key);
+      const translated = resource.translations?.find((t: any) => t.key === next.key && !t.market);
+      if (!field || field.locale !== "it" || !TEXT_TYPES.has(field.type) ||
+          !field.value?.trim() || field.value.length > 25000 ||
+          field.digest !== next.digest || (translated && !translated.outdated)) {
+        return Response.json({ code: "SOURCE_CHANGED", message: "Shopify source changed or field is no longer eligible. No DeepL call made." }, { status: 409 });
+      }
+      const fieldPayload = {
+        key: field.key as string, digest: field.digest as string,
+        sourceValue: field.value as string,
+        contentType: /<\/?[a-z][^>]*>/i.test(field.value) ? "HTML" as const : "TEXT" as const,
+      };
+      const payload = { field: fieldPayload };
+      const timestamp = String(Date.now());
+      const secret = process.env.SHOPIFY_API_SECRET;
+      if (!secret) throw new Error("Shopify gateway secret missing");
+      const signature = createHmac("sha256", secret).update(
+        `${timestamp}\n${session.shop}\n${JSON.stringify({ draftId, field: fieldPayload })}`,
+      ).digest("hex");
+      const backendResponse = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(draftId)}/translate-next`, {
+        method: "POST",
+        headers: { Authorization: authorization, "Content-Type": "application/json",
+          "X-ACA-Theme-Timestamp": timestamp, "X-ACA-Theme-Signature": signature },
+        body: JSON.stringify(payload), signal: AbortSignal.timeout(35000),
+      });
+      return new Response(await backendResponse.text(), {
+        status: backendResponse.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+      });
+    } catch (error) {
+      console.error("[ACA Locale] Theme draft translation failed", {
+        message: error instanceof Error ? error.message : "Unknown error",
+      });
+      return Response.json({ code: "THEME_TRANSLATION_UNAVAILABLE", message: "Unable to translate this draft field." }, { status: 502 });
+    }
+  }
+  if (requested?.intent === "review") {
+    if (typeof requested.draftId !== "string" || !/^c[a-z0-9]{10,40}$/.test(requested.draftId) ||
+      typeof requested.key !== "string" || requested.key.length > 300 ||
+      !["APPROVE", "REJECT"].includes(requested.decision)) {
+      return Response.json({ message: "Invalid review payload." }, { status: 400 });
+    }
+    try {
+      const response = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(requested.draftId)}/review`, {
+        method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json" },
+        body: JSON.stringify({ key: requested.key, decision: requested.decision }),
+        signal: AbortSignal.timeout(15000),
+      });
+      return new Response(await response.text(), {
+        status: response.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+      });
+    } catch {
+      return Response.json({ message: "Unable to store review decision." }, { status: 502 });
+    }
+  }
+  if (requested?.intent !== undefined) return Response.json({ message: "Unknown intent." }, { status: 400 });
   let body: { resourceId?: unknown; themeId?: unknown; locale?: unknown; keys?: unknown };
   try { body = await request.json(); } catch {
     return Response.json({ message: "Invalid request JSON." }, { status: 400 });

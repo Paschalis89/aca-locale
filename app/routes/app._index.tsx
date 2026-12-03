@@ -516,6 +516,13 @@ export default function Index() {
   const [themeSelectedFieldKeys, setThemeSelectedFieldKeys] = useState<string[]>([]);
   const [themeDraftResult, setThemeDraftResult] = useState<null | { id: string; status: string; themeId: string; targetLocale: string }>(null);
   const [themeDraftError, setThemeDraftError] = useState<string | null>(null);
+  type ThemeDraftProposal = { key: string; digest: string; sourceValue?: string; translatedValue?: string;
+    itemStatus?: string; validationPassed?: boolean; validationIssues?: unknown; errorMessage?: string };
+  type ThemeDraftRecord = { id: string; themeId: string; resourceGid: string; targetLocale: string;
+    status: string; selectedFields: ThemeDraftProposal[]; createdAt: string };
+  const [themeDrafts, setThemeDrafts] = useState<ThemeDraftRecord[]>([]);
+  const [themeDraftsLoading, setThemeDraftsLoading] = useState(false);
+  const [themeDraftsError, setThemeDraftsError] = useState<string | null>(null);
   const [shopifyThemes, setShopifyThemes] = useState<ShopifyThemeInventory | null>(null);
   const [shopifyThemesLoading, setShopifyThemesLoading] = useState(false);
   const [shopifyThemesError, setShopifyThemesError] = useState<string | null>(null);
@@ -955,7 +962,7 @@ export default function Index() {
     if (activeTab === "scanner" && !shopifyThemes && !shopifyThemesLoading && !shopifyThemesError) {
       void loadShopifyThemeInventory();
     }
-    if (activeTab === "jobs") void loadAutomationMonitor();
+    if (activeTab === "jobs") { void loadAutomationMonitor(); void loadThemeDrafts(); }
     if (activeTab === "operations") void loadOperations();
     if (activeTab === "markets") void loadMarketSnapshot();
     if (activeTab === "settings") { void loadPricing(); void loadAiBudget(); }
@@ -1570,6 +1577,54 @@ export default function Index() {
     }
   };
 
+  const loadThemeDrafts = async () => {
+    setThemeDraftsLoading(true);
+    setThemeDraftsError(null);
+    try {
+      const records = await apiCall("/api/shopify/theme-drafts", {}, false) as ThemeDraftRecord[];
+      if (!Array.isArray(records)) throw new Error("Invalid theme draft list.");
+      setThemeDrafts(records);
+    } catch (error) {
+      setThemeDraftsError(error instanceof Error ? error.message : "Unable to read theme drafts.");
+    } finally {
+      setThemeDraftsLoading(false);
+    }
+  };
+
+  const translateThemeDraftNext = async (id: string) => {
+    await runAction("translate-theme-draft", async () => {
+      try {
+        const result = await apiCall("/api/shopify/theme-drafts", {
+          method: "POST", body: JSON.stringify({ intent: "translate-next", draftId: id }),
+        }) as { status: string; selectedFields: ThemeDraftProposal[] };
+        await loadThemeDrafts();
+        if (result.selectedFields.some(f => f.itemStatus === "FAILED" || f.itemStatus === "VALIDATION_FAILED")) {
+          shopify.toast.show(language === "it" ? "Traduzione fallita o non validata: controlla il campo." : "Translation failed validation: inspect the field.", { isError: true });
+        } else {
+          shopify.toast.show(language === "it" ? "Campo tradotto; revisione obbligatoria." : "Field translated; human review required.");
+        }
+      } catch (error) {
+        setThemeDraftsError(error instanceof Error ? error.message : "Theme translation unavailable.");
+        throw error;
+      }
+    });
+  };
+
+  const reviewThemeDraftField = async (id: string, key: string, decision: "APPROVE" | "REJECT") => {
+    await runAction("review-theme-draft", async () => {
+      try {
+        await apiCall("/api/shopify/theme-drafts", {
+          method: "POST", body: JSON.stringify({ intent: "review", draftId: id, key, decision }),
+        });
+        await loadThemeDrafts();
+        shopify.toast.show(language === "it" ? "Decisione salvata; nessuna pubblicazione." : "Review saved; nothing published.");
+      } catch (error) {
+        setThemeDraftsError(error instanceof Error ? error.message : "Unable to store review decision.");
+        throw error;
+      }
+    });
+  };
+
   const createThemeDraft = async () => {
     if (!themeResourcePreview || !themeResourceId || !themeResourcePreview.themeId || !themeSelectedFieldKeys.length) return;
     await runAction("create-theme-draft", async () => {
@@ -1587,6 +1642,7 @@ export default function Index() {
         }) as { id: string; status: string; themeId: string; targetLocale: string };
         if (draft.status !== "DRAFT") throw new Error("Unexpected theme draft status.");
         setThemeDraftResult(draft);
+        await loadThemeDrafts();
       } catch (error) {
         setThemeDraftError(error instanceof Error ? error.message : "Unable to create theme draft.");
         throw error;
@@ -2839,6 +2895,57 @@ export default function Index() {
                   </div> : null}
                   <p style={mutedTextStyle}>{automationMonitor.note}</p>
                 </> : !automationMonitorLoading ? <p style={mutedTextStyle}><UiText value="Open this tab to load a shop-scoped snapshot." /></p> : null}
+              </Card>
+              <Card title={language === "it" ? "Bozze temi Shopify — DeepL e revisione" : "Shopify theme drafts — DeepL and review"}
+                subtitle={language === "it" ? "Separate dai job globali. Una traduzione per clic; nessuna pubblicazione Shopify." : "Separate from global jobs. One field per click; no Shopify publication."}>
+                <div className="aca-actions">
+                  <button type="button" className="aca-btn" onClick={() => void loadThemeDrafts()} disabled={themeDraftsLoading}>
+                    {themeDraftsLoading ? "Loading..." : language === "it" ? "Aggiorna bozze" : "Refresh drafts"}
+                  </button>
+                </div>
+                {themeDraftsError ? <InfoCallout tone="orange">{themeDraftsError}</InfoCallout> : null}
+                {themeDrafts.length === 0 && !themeDraftsLoading ? <p style={mutedTextStyle}>
+                  {language === "it" ? "Nessuna bozza tema disponibile. Creane una da Scansione negozio → Esplora campi." : "No theme drafts yet. Create one from Shop scanner → Explore fields."}
+                </p> : null}
+                {themeDrafts.map(draft => {
+                  const items = Array.isArray(draft.selectedFields) ? draft.selectedFields : [];
+                  const done = items.filter(f => ["NEEDS_REVIEW", "APPROVED"].includes(f.itemStatus ?? "")).length;
+                  const canTranslate = ["DRAFT", "PARTIAL_REVIEW"].includes(draft.status) && done < items.length;
+                  return <div key={draft.id} style={{ border: "1px solid #cfd7e5", padding: 12, borderRadius: 10, marginTop: 10, display: "grid", gap: 8 }}>
+                    <strong style={{ overflowWrap: "anywhere" }}>{draft.resourceGid}</strong>
+                    <span style={{ fontSize: 12 }}>Theme {draft.themeId} · {draft.targetLocale} · {draft.status} · {done}/{items.length}</span>
+                    <div className="aca-actions">
+                      <ActionButton label={language === "it" ? "Traduci prossimo campo con DeepL" : "Translate next field with DeepL"}
+                        actionKey="translate-theme-draft" busyAction={busyAction} disabled={!canTranslate || Boolean(busyAction)}
+                        onClick={() => void translateThemeDraftNext(draft.id)} />
+                    </div>
+                    <p style={{ fontSize: 12, color: ACA.textSoft, margin: 0 }}>
+                      {language === "it" ? "Operazione manuale a consumo. HTML/Liquid e digest vengono controllati prima della traduzione. Pubblicazione disattivata." : "Manual metered operation. HTML/Liquid and digests are checked. Publishing disabled."}
+                    </p>
+                    {items.map(item => <div key={item.key} style={{ borderTop: "1px solid #e4e9f1", paddingTop: 8, display: "grid", gap: 5 }}>
+                      <strong style={{ fontSize: 12, overflowWrap: "anywhere" }}>{item.key} · {item.itemStatus ?? "PENDING"}</strong>
+                      {item.sourceValue ? <p style={{ fontSize: 12, whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 }}>
+                        {language === "it" ? "Originale: " : "Source: "}{item.sourceValue}
+                      </p> : null}
+                      {item.translatedValue ? <p style={{ fontSize: 12, whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 }}>
+                        <strong>{language === "it" ? "Proposta: " : "Proposal: "}</strong>{item.translatedValue}
+                      </p> : null}
+                      {item.errorMessage ? <InfoCallout tone="orange">{item.errorMessage}</InfoCallout> : null}
+                      {item.itemStatus === "VALIDATION_FAILED" ? <InfoCallout tone="orange">
+                        {language === "it" ? "Validazione non superata: la proposta non è approvabile." : "Validation failed: proposal cannot be approved."}
+                      </InfoCallout> : null}
+                      {item.itemStatus === "NEEDS_REVIEW" && item.validationPassed === true ? <div className="aca-actions">
+                        <ActionButton label={language === "it" ? "Approva (non pubblicare)" : "Approve (do not publish)"}
+                          actionKey="review-theme-draft" busyAction={busyAction} disabled={Boolean(busyAction)}
+                          onClick={() => void reviewThemeDraftField(draft.id, item.key, "APPROVE")} />
+                        <button type="button" className="aca-btn" disabled={Boolean(busyAction)}
+                          onClick={() => void reviewThemeDraftField(draft.id, item.key, "REJECT")}>
+                          {language === "it" ? "Rifiuta" : "Reject"}
+                        </button>
+                      </div> : null}
+                    </div>)}
+                  </div>;
+                })}
               </Card>
               <Card title={uiTranslate("Create Job", language)} subtitle={uiTranslate("Create and enqueue a background translation job.", language)}>
                 <div className="aca-form-grid-3">

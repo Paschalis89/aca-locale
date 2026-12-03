@@ -12,6 +12,9 @@ import { TranslationPublicationModule } from '../translation-publication/transla
 
 import { TranslationJobsController } from './translation-jobs.controller.js';
 import { ThemeTranslationDraftsController } from './theme-translation-drafts.controller.js';
+import { ThemeDraftTranslationService } from './theme-draft-translation.service.js';
+import { GlossaryModule } from '../glossary/glossary.module.js';
+import { TranslationValidationModule } from '../translation-validation/translation-validation.module.js';
 import { ThemeTranslationDraftsService } from './theme-translation-drafts.service.js';
 
 import { TranslationJobsService } from './translation-jobs.service.js';
@@ -23,6 +26,8 @@ import { TranslationAutomationMonitorService } from './translation-automation-mo
   imports: [
     DatabaseModule,
     TranslationEngineModule,
+    TranslationValidationModule,
+    GlossaryModule,
     TranslationReviewModule,
     TranslationHumanReviewModule,
     TranslationPublicationModule,
@@ -30,7 +35,7 @@ import { TranslationAutomationMonitorService } from './translation-automation-mo
 
   controllers: [TranslationJobsController, ThemeTranslationDraftsController],
 
-  providers: [TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, ThemeTranslationDraftsService],
+  providers: [TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, ThemeTranslationDraftsService, ThemeDraftTranslationService],
 
   exports: [TranslationJobsService, TranslationQueueService],
 })
