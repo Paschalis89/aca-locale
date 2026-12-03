@@ -521,6 +521,7 @@ export default function Index() {
   type ThemeDraftRecord = { id: string; themeId: string; resourceGid: string; targetLocale: string;
     status: string; selectedFields: ThemeDraftProposal[]; createdAt: string };
   const [themeDrafts, setThemeDrafts] = useState<ThemeDraftRecord[]>([]);
+  const [selectedThemeDraftId, setSelectedThemeDraftId] = useState<string | null>(null);
   const [themeDraftsLoading, setThemeDraftsLoading] = useState(false);
   const [themeDraftsError, setThemeDraftsError] = useState<string | null>(null);
   const [shopifyThemes, setShopifyThemes] = useState<ShopifyThemeInventory | null>(null);
@@ -959,10 +960,11 @@ export default function Index() {
   }, []);
 
   useEffect(() => {
-    if (activeTab === "scanner" && !shopifyThemes && !shopifyThemesLoading && !shopifyThemesError) {
+    if (activeTab === "settings" && !shopifyThemes && !shopifyThemesLoading && !shopifyThemesError) {
       void loadShopifyThemeInventory();
     }
     if (activeTab === "jobs") { void loadAutomationMonitor(); void loadThemeDrafts(); }
+    if (activeTab === "review") { void loadThemeDrafts(); }
     if (activeTab === "operations") void loadOperations();
     if (activeTab === "markets") void loadMarketSnapshot();
     if (activeTab === "settings") { void loadPricing(); void loadAiBudget(); }
@@ -1642,12 +1644,14 @@ export default function Index() {
         }) as { id: string; status: string; themeId: string; targetLocale: string };
         if (draft.status !== "DRAFT") throw new Error("Unexpected theme draft status.");
         setThemeDraftResult(draft);
+        setSelectedThemeDraftId(draft.id);
         await loadThemeDrafts();
+        setActiveTab("jobs");
       } catch (error) {
         setThemeDraftError(error instanceof Error ? error.message : "Unable to create theme draft.");
         throw error;
       }
-    }, language === "it" ? "Bozza tema salvata senza esecuzione." : "Theme draft saved without execution.");
+    }, language === "it" ? "Bozza creata e aperta in Lavori; nessuna traduzione avviata." : "Draft created and opened in Jobs; no translation started.");
   };
 
   const loadShopifyThemeInventory = async () => {
@@ -2447,66 +2451,10 @@ export default function Index() {
               ? "Interroga Shopify senza aggiornare il database, generare lavori o pubblicare traduzioni."
               : "Query Shopify without syncing the database, creating jobs, or publishing translations."}
           >
-            <div style={{ marginBottom: 16, border: "1px solid #cfd7e5", borderRadius: 12, padding: 16 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                <div>
-                  <strong>{language === "it" ? "Temi disponibili su Shopify" : "Shopify themes"}</strong>
-                  <p style={{ margin: "5px 0 0", color: ACA.textSoft, fontSize: 12 }}>
-                    {language === "it" ? "Legge nomi e ruoli dei temi, senza salvare dati. Richiede lo scope read_themes." : "Reads theme names and roles without saving data. Requires read_themes scope."}
-                  </p>
-                </div>
-                <ActionButton
-                  label={shopifyThemesLoading ? (language === "it" ? "Caricamento..." : "Loading...") : (language === "it" ? "Verifica temi" : "Check themes")}
-                  actionKey="shopify-themes-inventory"
-                  busyAction={shopifyThemesLoading ? "shopify-themes-inventory" : null}
-                  onClick={loadShopifyThemeInventory}
-                />
-              </div>
-              {shopifyThemesError ? <InfoCallout tone="orange">{shopifyThemesError}</InfoCallout> : null}
-              {shopifyThemes?.access === "SCOPE_REQUIRED" ? (
-                <InfoCallout tone="orange">
-                  {language === "it"
-                    ? "Permesso read_themes non presente nella sessione Shopify. L'inventario dei temi non è disponibile; nessun permesso è stato modificato. Aggiungere e autorizzare lo scope solo dopo la revisione della configurazione dell'app."
-                    : "Shopify session does not include read_themes. Theme inventory is unavailable; permissions were not changed. Review app configuration before requesting the scope."}
-                </InfoCallout>
-              ) : null}
-              {shopifyThemes?.access === "AVAILABLE" ? (
-                <div style={{ marginTop: 12 }}>
-                  <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-                    <span style={{ color: ACA.textSoft, fontSize: 12 }}>
-                      {language === "it" ? "Temi letti:" : "Themes found:"} {shopifyThemes.themes.length}
-                    </span>
-                    {shopifyThemes.shopifyAdminThemesUrl ? (
-                      <a href={shopifyThemes.shopifyAdminThemesUrl} target="_blank" rel="noopener noreferrer"
-                        style={{ color: ACA.blue, fontSize: 12, fontWeight: 700 }}>
-                        {language === "it" ? "Gestisci temi in Shopify ↗" : "Manage themes in Shopify ↗"}
-                      </a>
-                    ) : null}
-                  </div>
-                  {shopifyThemes.truncated ? <InfoCallout tone="orange">{language === "it" ? "Elenco parziale: sono stati letti al massimo 50 temi." : "Partial list: up to 50 themes loaded."}</InfoCallout> : null}
-                  <div style={{ overflowX: "auto", marginTop: 10 }}>
-                    <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                      <thead><tr>
-                        <th style={tableHeadCellStyle}>{language === "it" ? "Tema" : "Theme"}</th>
-                        <th style={tableHeadCellStyle}>{language === "it" ? "Ruolo" : "Role"}</th>
-                        <th style={tableHeadCellStyle}>{language === "it" ? "Ultimo aggiornamento" : "Last updated"}</th>
-                      </tr></thead>
-                      <tbody>{shopifyThemes.themes.map(theme => (
-                        <tr key={theme.id}>
-                          <td style={tableBodyCellStyle}><strong>{theme.name}</strong><div style={{ fontSize: 11, color: ACA.textSoft, overflowWrap: "anywhere" }}>{theme.id}</div></td>
-                          <td style={tableBodyCellStyle}>{theme.role === "MAIN" ? (language === "it" ? "Pubblicato (MAIN)" : "Published (MAIN)") : theme.role}</td>
-                          <td style={tableBodyCellStyle}>{theme.updatedAt ? new Date(theme.updatedAt).toLocaleString(language === "it" ? "it-IT" : "en-US") : "—"}</td>
-                        </tr>
-                      ))}</tbody>
-                    </table>
-                  </div>
-                </div>
-              ) : null}
-              <p style={{ margin: "12px 0 0", color: ACA.textSoft, fontSize: 12 }}>
-                {language === "it"
-                  ? "Nota: gli ID delle risorse traducibili non sono ancora associati automaticamente al tema MAIN. L'inventario traduzioni sottostante può includere temi non pubblicati. Il collegamento apre l'elenco temi, non una singola impostazione."
-                  : "Note: translatable resource IDs are not yet mapped automatically to the MAIN theme. Translation results below may include unpublished themes. The link opens the theme list, not an individual setting."}
-              </p>
+            <div className="aca-actions" style={{ marginBottom: 14 }}>
+              <button type="button" className="aca-btn" onClick={() => setActiveTab("settings")}>
+                {language === "it" ? "Configura e visualizza temi Shopify in Impostazioni" : "Manage Shopify themes in Settings"}
+              </button>
             </div>
             <InfoCallout tone="blue">
               {language === "it"
@@ -2659,7 +2607,7 @@ export default function Index() {
                               {language === "it" ? "Azzera selezione" : "Clear selection"}
                             </button>
                             <ActionButton
-                              label={language === "it" ? "Salva bozza tema (non eseguibile)" : "Save theme draft (not executable)"}
+                              label={language === "it" ? "Crea bozza lavoro" : "Create draft job"}
                               actionKey="create-theme-draft"
                               busyAction={busyAction}
                               disabled={themeSelectedFieldKeys.length === 0 || themeResourceLoading}
@@ -2896,54 +2844,53 @@ export default function Index() {
                   <p style={mutedTextStyle}>{automationMonitor.note}</p>
                 </> : !automationMonitorLoading ? <p style={mutedTextStyle}><UiText value="Open this tab to load a shop-scoped snapshot." /></p> : null}
               </Card>
-              <Card title={language === "it" ? "Bozze temi Shopify — DeepL e revisione" : "Shopify theme drafts — DeepL and review"}
-                subtitle={language === "it" ? "Separate dai job globali. Una traduzione per clic; nessuna pubblicazione Shopify." : "Separate from global jobs. One field per click; no Shopify publication."}>
+              <Card title={language === "it" ? "Lavori temi Shopify" : "Shopify theme jobs"}
+                subtitle={language === "it" ? "Le bozze create dalla scansione compaiono qui. Traduci un campo per volta; verifica e approva in Revisione." : "Drafts created in scanner appear here. Translate one field per click, then review in Review."}>
                 <div className="aca-actions">
                   <button type="button" className="aca-btn" onClick={() => void loadThemeDrafts()} disabled={themeDraftsLoading}>
-                    {themeDraftsLoading ? "Loading..." : language === "it" ? "Aggiorna bozze" : "Refresh drafts"}
+                    {themeDraftsLoading ? "Loading..." : language === "it" ? "Aggiorna lavori tema" : "Refresh theme jobs"}
+                  </button>
+                  <button type="button" className="aca-btn" onClick={() => setActiveTab("scanner")}>
+                    {language === "it" ? "Nuova bozza da scansione" : "New draft from scanner"}
                   </button>
                 </div>
                 {themeDraftsError ? <InfoCallout tone="orange">{themeDraftsError}</InfoCallout> : null}
                 {themeDrafts.length === 0 && !themeDraftsLoading ? <p style={mutedTextStyle}>
-                  {language === "it" ? "Nessuna bozza tema disponibile. Creane una da Scansione negozio → Esplora campi." : "No theme drafts yet. Create one from Shop scanner → Explore fields."}
+                  {language === "it" ? "Nessuna bozza: usa Scansione negozio per selezionare i campi e creare un lavoro." : "No drafts: select fields in Shop scanner to create a job."}
                 </p> : null}
                 {themeDrafts.map(draft => {
                   const items = Array.isArray(draft.selectedFields) ? draft.selectedFields : [];
-                  const done = items.filter(f => ["NEEDS_REVIEW", "APPROVED"].includes(f.itemStatus ?? "")).length;
-                  const canTranslate = ["DRAFT", "PARTIAL_REVIEW"].includes(draft.status) && done < items.length;
-                  return <div key={draft.id} style={{ border: "1px solid #cfd7e5", padding: 12, borderRadius: 10, marginTop: 10, display: "grid", gap: 8 }}>
-                    <strong style={{ overflowWrap: "anywhere" }}>{draft.resourceGid}</strong>
-                    <span style={{ fontSize: 12 }}>Theme {draft.themeId} · {draft.targetLocale} · {draft.status} · {done}/{items.length}</span>
+                  const translated = items.filter(f => ["NEEDS_REVIEW", "APPROVED"].includes(f.itemStatus ?? "")).length;
+                  const approved = items.filter(f => f.itemStatus === "APPROVED").length;
+                  const review = items.filter(f => f.itemStatus === "NEEDS_REVIEW").length;
+                  const canTranslate = ["DRAFT", "PARTIAL_REVIEW"].includes(draft.status) && translated < items.length;
+                  const isSelected = selectedThemeDraftId === draft.id;
+                  const displayName = draft.resourceGid.split("/").pop()?.split("?")[0] ?? draft.resourceGid;
+                  return <div key={draft.id} style={{ border: isSelected ? "2px solid #133C99" : "1px solid #cfd7e5", padding: 12, borderRadius: 10, marginTop: 10, display: "grid", gap: 8 }}>
+                    <button type="button" onClick={() => setSelectedThemeDraftId(isSelected ? null : draft.id)}
+                      aria-expanded={isSelected} style={{ background: "none", border: 0, textAlign: "left", cursor: "pointer", padding: 0, color: ACA.ink }}>
+                      <strong style={{ overflowWrap: "anywhere" }}>{displayName}</strong>
+                      <div style={{ fontSize: 12, marginTop: 4, color: ACA.textSoft }}>THEME · {draft.targetLocale.toUpperCase()} · {draft.status} · {translated}/{items.length} {language === "it" ? "tradotti" : "translated"} · {approved} {language === "it" ? "approvati" : "approved"}</div>
+                    </button>
+                    <div style={{ height: 7, borderRadius: 8, background: "#e4e9f1", overflow: "hidden" }}>
+                      <div style={{ height: "100%", background: ACA.green, width: `${items.length ? translated / items.length * 100 : 0}%` }} />
+                    </div>
                     <div className="aca-actions">
                       <ActionButton label={language === "it" ? "Traduci prossimo campo con DeepL" : "Translate next field with DeepL"}
                         actionKey="translate-theme-draft" busyAction={busyAction} disabled={!canTranslate || Boolean(busyAction)}
                         onClick={() => void translateThemeDraftNext(draft.id)} />
+                      <button type="button" className="aca-btn" onClick={() => { setSelectedThemeDraftId(draft.id); setActiveTab("review"); }}>
+                        {language === "it" ? `Apri revisione (${review})` : `Open review (${review})`}
+                      </button>
                     </div>
-                    <p style={{ fontSize: 12, color: ACA.textSoft, margin: 0 }}>
-                      {language === "it" ? "Operazione manuale a consumo. HTML/Liquid e digest vengono controllati prima della traduzione. Pubblicazione disattivata." : "Manual metered operation. HTML/Liquid and digests are checked. Publishing disabled."}
-                    </p>
-                    {items.map(item => <div key={item.key} style={{ borderTop: "1px solid #e4e9f1", paddingTop: 8, display: "grid", gap: 5 }}>
-                      <strong style={{ fontSize: 12, overflowWrap: "anywhere" }}>{item.key} · {item.itemStatus ?? "PENDING"}</strong>
-                      {item.sourceValue ? <p style={{ fontSize: 12, whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 }}>
-                        {language === "it" ? "Originale: " : "Source: "}{item.sourceValue}
-                      </p> : null}
-                      {item.translatedValue ? <p style={{ fontSize: 12, whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 }}>
-                        <strong>{language === "it" ? "Proposta: " : "Proposal: "}</strong>{item.translatedValue}
-                      </p> : null}
-                      {item.errorMessage ? <InfoCallout tone="orange">{item.errorMessage}</InfoCallout> : null}
-                      {item.itemStatus === "VALIDATION_FAILED" ? <InfoCallout tone="orange">
-                        {language === "it" ? "Validazione non superata: la proposta non è approvabile." : "Validation failed: proposal cannot be approved."}
-                      </InfoCallout> : null}
-                      {item.itemStatus === "NEEDS_REVIEW" && item.validationPassed === true ? <div className="aca-actions">
-                        <ActionButton label={language === "it" ? "Approva (non pubblicare)" : "Approve (do not publish)"}
-                          actionKey="review-theme-draft" busyAction={busyAction} disabled={Boolean(busyAction)}
-                          onClick={() => void reviewThemeDraftField(draft.id, item.key, "APPROVE")} />
-                        <button type="button" className="aca-btn" disabled={Boolean(busyAction)}
-                          onClick={() => void reviewThemeDraftField(draft.id, item.key, "REJECT")}>
-                          {language === "it" ? "Rifiuta" : "Reject"}
-                        </button>
-                      </div> : null}
-                    </div>)}
+                    {isSelected ? <div style={{ display: "grid", gap: 5 }}>
+                      <p style={{ fontSize: 12, color: ACA.textSoft, overflowWrap: "anywhere", margin: 0 }}>{draft.resourceGid}</p>
+                      {items.map(item => <div key={item.key} style={{ borderTop: "1px solid #e4e9f1", paddingTop: 6, fontSize: 12, overflowWrap: "anywhere" }}>
+                        {item.key} · <strong>{item.itemStatus ?? "PENDING"}</strong>
+                        {item.errorMessage ? <InfoCallout tone="orange">{item.errorMessage}</InfoCallout> : null}
+                      </div>)}
+                    </div> : null}
+                    <p style={{ fontSize: 11, color: ACA.textSoft, margin: 0 }}>{language === "it" ? "DeepL a consumo; nessuna pubblicazione automatica. Testi e approvazioni esclusivamente in Revisione." : "Metered DeepL; no automatic publishing. Text and approval are in Review only."}</p>
                   </div>;
                 })}
               </Card>
@@ -3189,6 +3136,46 @@ export default function Index() {
               )}
             </Card>
           </div>
+        ) : null}
+
+        {activeTab === "review" ? (
+          <Card title={language === "it" ? "Revisione temi Shopify" : "Shopify theme review"}
+            subtitle={language === "it" ? "Qui confronti originale e traduzione, poi approvi o rifiuti. Non vengono pubblicate traduzioni Shopify." : "Compare source and proposal here, then approve or reject. No Shopify publication."}>
+            <div className="aca-actions">
+              <button type="button" className="aca-btn" onClick={() => void loadThemeDrafts()} disabled={themeDraftsLoading}>
+                {language === "it" ? "Aggiorna revisione temi" : "Refresh theme review"}
+              </button>
+              <button type="button" className="aca-btn" onClick={() => setActiveTab("jobs")}>
+                {language === "it" ? "Torna a Lavori" : "Back to Jobs"}
+              </button>
+            </div>
+            {themeDraftsError ? <InfoCallout tone="orange">{themeDraftsError}</InfoCallout> : null}
+            {themeDrafts.filter(d => d.selectedFields.some(f => f.itemStatus && f.itemStatus !== "PENDING")).length === 0 && !themeDraftsLoading ?
+              <p style={mutedTextStyle}>{language === "it" ? "Nessuna proposta tema da revisionare. Avvia la traduzione da Lavori." : "No theme proposals to review. Start translations in Jobs."}</p> : null}
+            {themeDrafts.filter(d => d.selectedFields.some(f => f.itemStatus && f.itemStatus !== "PENDING"))
+              .sort((a,b) => Number(b.id === selectedThemeDraftId) - Number(a.id === selectedThemeDraftId))
+              .map(draft => <div key={draft.id} style={{ marginTop: 14, borderTop: "1px solid #dfe4eb", paddingTop: 14, display: "grid", gap: 10 }}>
+                <strong style={{ overflowWrap: "anywhere" }}>{draft.resourceGid} · {draft.targetLocale.toUpperCase()}</strong>
+                {draft.selectedFields.filter(item => item.itemStatus && item.itemStatus !== "PENDING").map(item => <div key={item.key} style={{ border: "1px solid #cfd7e5", borderRadius: 10, padding: 12, display: "grid", gap: 10 }}>
+                  <strong style={{ overflowWrap: "anywhere", fontSize: 12 }}>{item.key} · {item.itemStatus}</strong>
+                  <div className="aca-two-column">
+                    <ReadOnlyBlock label={language === "it" ? "Originale (IT)" : "Source (IT)"} value={item.sourceValue ?? "—"} />
+                    <ReadOnlyBlock label={language === "it" ? "Proposta (DeepL)" : "Proposal (DeepL)"} value={item.translatedValue ?? "—"} />
+                  </div>
+                  {item.errorMessage ? <InfoCallout tone="orange">{item.errorMessage}</InfoCallout> : null}
+                  {item.itemStatus === "VALIDATION_FAILED" ? <InfoCallout tone="orange">{language === "it" ? "Validazione non superata: non approvabile." : "Validation failed: cannot approve."}</InfoCallout> : null}
+                  {item.itemStatus === "NEEDS_REVIEW" && item.validationPassed === true ? <div className="aca-actions">
+                    <ActionButton label={language === "it" ? "Approva (non pubblicare)" : "Approve (do not publish)"}
+                      actionKey="review-theme-draft" busyAction={busyAction} disabled={Boolean(busyAction)}
+                      onClick={() => void reviewThemeDraftField(draft.id, item.key, "APPROVE")} />
+                    <button type="button" className="aca-btn" disabled={Boolean(busyAction)}
+                      onClick={() => void reviewThemeDraftField(draft.id, item.key, "REJECT")}>
+                      {language === "it" ? "Rifiuta" : "Reject"}
+                    </button>
+                  </div> : null}
+                </div>)}
+              </div>)}
+          </Card>
         ) : null}
 
         {activeTab === "review" ? (
@@ -3982,6 +3969,70 @@ export default function Index() {
 
         {activeTab === "settings" ? (
           <div className="aca-layout-two">
+            <Card title={language === "it" ? "Temi disponibili su Shopify" : "Available Shopify themes"}
+              subtitle={language === "it" ? "Inventario in sola lettura dei temi, incluso il tema MAIN. La scansione dei contenuti rimane in Scansione negozio." : "Read-only Shopify theme inventory, including MAIN. Content auditing remains in Shop scanner."}>
+            <div style={{ marginBottom: 16, border: "1px solid #cfd7e5", borderRadius: 12, padding: 16 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                <div>
+                  <strong>{language === "it" ? "Temi disponibili su Shopify" : "Shopify themes"}</strong>
+                  <p style={{ margin: "5px 0 0", color: ACA.textSoft, fontSize: 12 }}>
+                    {language === "it" ? "Legge nomi e ruoli dei temi, senza salvare dati. Richiede lo scope read_themes." : "Reads theme names and roles without saving data. Requires read_themes scope."}
+                  </p>
+                </div>
+                <ActionButton
+                  label={shopifyThemesLoading ? (language === "it" ? "Caricamento..." : "Loading...") : (language === "it" ? "Verifica temi" : "Check themes")}
+                  actionKey="shopify-themes-inventory"
+                  busyAction={shopifyThemesLoading ? "shopify-themes-inventory" : null}
+                  onClick={loadShopifyThemeInventory}
+                />
+              </div>
+              {shopifyThemesError ? <InfoCallout tone="orange">{shopifyThemesError}</InfoCallout> : null}
+              {shopifyThemes?.access === "SCOPE_REQUIRED" ? (
+                <InfoCallout tone="orange">
+                  {language === "it"
+                    ? "Permesso read_themes non presente nella sessione Shopify. L'inventario dei temi non è disponibile; nessun permesso è stato modificato. Aggiungere e autorizzare lo scope solo dopo la revisione della configurazione dell'app."
+                    : "Shopify session does not include read_themes. Theme inventory is unavailable; permissions were not changed. Review app configuration before requesting the scope."}
+                </InfoCallout>
+              ) : null}
+              {shopifyThemes?.access === "AVAILABLE" ? (
+                <div style={{ marginTop: 12 }}>
+                  <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+                    <span style={{ color: ACA.textSoft, fontSize: 12 }}>
+                      {language === "it" ? "Temi letti:" : "Themes found:"} {shopifyThemes.themes.length}
+                    </span>
+                    {shopifyThemes.shopifyAdminThemesUrl ? (
+                      <a href={shopifyThemes.shopifyAdminThemesUrl} target="_blank" rel="noopener noreferrer"
+                        style={{ color: ACA.blue, fontSize: 12, fontWeight: 700 }}>
+                        {language === "it" ? "Gestisci temi in Shopify ↗" : "Manage themes in Shopify ↗"}
+                      </a>
+                    ) : null}
+                  </div>
+                  {shopifyThemes.truncated ? <InfoCallout tone="orange">{language === "it" ? "Elenco parziale: sono stati letti al massimo 50 temi." : "Partial list: up to 50 themes loaded."}</InfoCallout> : null}
+                  <div style={{ overflowX: "auto", marginTop: 10 }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                      <thead><tr>
+                        <th style={tableHeadCellStyle}>{language === "it" ? "Tema" : "Theme"}</th>
+                        <th style={tableHeadCellStyle}>{language === "it" ? "Ruolo" : "Role"}</th>
+                        <th style={tableHeadCellStyle}>{language === "it" ? "Ultimo aggiornamento" : "Last updated"}</th>
+                      </tr></thead>
+                      <tbody>{shopifyThemes.themes.map(theme => (
+                        <tr key={theme.id}>
+                          <td style={tableBodyCellStyle}><strong>{theme.name}</strong><div style={{ fontSize: 11, color: ACA.textSoft, overflowWrap: "anywhere" }}>{theme.id}</div></td>
+                          <td style={tableBodyCellStyle}>{theme.role === "MAIN" ? (language === "it" ? "Pubblicato (MAIN)" : "Published (MAIN)") : theme.role}</td>
+                          <td style={tableBodyCellStyle}>{theme.updatedAt ? new Date(theme.updatedAt).toLocaleString(language === "it" ? "it-IT" : "en-US") : "—"}</td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : null}
+              <p style={{ margin: "12px 0 0", color: ACA.textSoft, fontSize: 12 }}>
+                {language === "it"
+                  ? "Nota: gli ID delle risorse traducibili non sono ancora associati automaticamente al tema MAIN. L'inventario traduzioni sottostante può includere temi non pubblicati. Il collegamento apre l'elenco temi, non una singola impostazione."
+                  : "Note: translatable resource IDs are not yet mapped automatically to the MAIN theme. Translation results below may include unpublished themes. The link opens the theme list, not an individual setting."}
+              </p>
+            </div>
+            </Card>
             <Card title={uiTranslate("Usage Pricing (USD)", language)} subtitle="Versioned rates per 1,000,000 billable units; applies only to future provider events.">
               <div className="aca-column-stack">
                 <p className="aca-muted-small"><UiText value="Source:" /> {pricingSource} <UiText value="· Version" /> {pricingVersion}<UiText value=". Enter the contractual USD rates for your own providers. No prices are imported automatically." /></p>
