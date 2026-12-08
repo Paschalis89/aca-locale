@@ -18,7 +18,8 @@ test('Creating a theme draft opens Jobs, without starting DeepL',()=>{
   assert.match(scanner,/Crea bozza lavoro/);
 });
 test('Jobs contain execution only, not text or approval actions',()=>{
-  assert.match(jobs,/Lavori temi Shopify/);
+  assert.match(jobs,/Tutti i lavori di traduzione/);
+  assert.doesNotMatch(jobs,/title=\{language === "it" \? "Lavori temi Shopify"/);
   assert.match(jobs,/translateThemeDraftNext\(draft.id\)/);
   assert.match(jobs,/setActiveTab\("review"\)/);
   assert.doesNotMatch(jobs,/reviewThemeDraftField\(/);
