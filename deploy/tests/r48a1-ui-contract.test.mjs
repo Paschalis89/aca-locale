@@ -58,6 +58,6 @@ test('clear selection uses shared secondary button and preserves disabled semant
 
 test('UI-only patch keeps normal review and translation routes', () => {
   assert.match(src, /translateThemeDraftNext\(draft.id\)/);
-  assert.match(src, /reviewThemeDraftField\(draft.id, item.key, "APPROVE"\)/);
+  assert.match(src, /reviewThemeDraftField\(selectedThemeReview\.draft\.id, selectedThemeReview\.field\.key, "APPROVE"\)/);
   assert.doesNotMatch(coverage, /publishTheme|publication\/confirm|translateThemeDraftNext/);
 });
