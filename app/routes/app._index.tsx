@@ -3412,16 +3412,23 @@ export default function Index() {
                 <div className="aca-review-list">
                   {themeReviewEntries.map(({ draft, field }) => (
                     <div className="aca-review-choice" key={`theme:${draft.id}:${field.key}`}>
-                      <span className="aca-muted-small" aria-hidden="true">◆</span>
+                      <span className="aca-review-selection-spacer" aria-hidden="true" />
                       <button type="button"
+                        aria-label={`${language === "it" ? "Revisiona proposta tema" : "Review theme proposal"}: ${field.key}`}
                         className={`aca-review-row ${selectedThemeDraftId === draft.id && selectedThemeReviewKey === field.key ? "aca-review-row-active" : ""}`}
                         onClick={() => { setSelectedThemeDraftId(draft.id); setSelectedThemeReviewKey(field.key); setSelectedJobId(""); setSelectedItemId(""); }}>
                         <div>
-                          <strong>{field.key}</strong>
+                          <strong className="aca-review-field-name" title={field.key}>{field.key}</strong>
                           <div className="aca-muted-small">{language === "it" ? "Bozza tema Shopify" : "Shopify theme draft"} · IT → {draft.targetLocale.toUpperCase()}</div>
-                          <div className="aca-muted-small" style={{ overflowWrap: "anywhere" }}>{draft.resourceGid}</div>
+                          <div className="aca-muted-small" title={draft.resourceGid}>{language === "it" ? "Risorsa:" : "Resource:"} {draft.resourceGid}</div>
+                          <div className="aca-muted-small" title={draft.id}>{language === "it" ? "Bozza:" : "Draft:"} {draft.id}</div>
                         </div>
-                        <div style={{ textAlign: "right" }}>{statusBadge(field.itemStatus ?? "PENDING")}</div>
+                        <div className="aca-review-row-status" style={{ textAlign: "right" }}>
+                          {statusBadge(field.itemStatus ?? "PENDING")}
+                          <div className="aca-muted-small" style={{ marginTop: 6 }}>
+                            {language === "it" ? "Validazione" : "Validation"} {field.validationPassed === true ? "PASS" : field.validationPassed === false ? "FAILED" : "—"} · DeepL
+                          </div>
+                        </div>
                       </button>
                     </div>
                   ))}
@@ -5327,8 +5334,9 @@ const responsiveCss = `
 
   .aca-main { width: 100%; }
   .aca-review-filters { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 8px; }
-  .aca-review-choice { display: flex; align-items: center; gap: 9px; }
+  .aca-review-choice { display: flex; align-items: center; gap: 9px; min-width: 0; }
   .aca-review-choice > input { width: 17px; height: 17px; flex: none; accent-color: ${ACA.blue}; }
+  .aca-review-selection-spacer { width: 17px; flex: 0 0 17px; }
   .aca-review-choice > button { flex: 1; min-width: 0; }
   .aca-pricing-table { width: 100%; border-collapse: collapse; font-size: 12px; }
   .aca-pricing-table th, .aca-pricing-table td { padding: 7px 6px; border-bottom: 1px solid ${ACA.line}; text-align: left; vertical-align: middle; }
@@ -5619,7 +5627,7 @@ const responsiveCss = `
   .aca-progress-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, ${ACA.blue} 0%, ${ACA.orange} 50%, ${ACA.green} 100%); transition: width 220ms ease; }
 
   .aca-item-table-wrap { overflow-x: auto; border: 1px solid ${ACA.line}; border-radius: 13px; }
-  .aca-review-list { display: grid; gap: 8px; max-height: 660px; overflow: auto; }
+  .aca-review-list { display: grid; gap: 8px; max-height: 660px; min-width: 0; overflow-y: auto; overflow-x: hidden; }
   .aca-review-row {
     width: 100%;
     display: flex;
@@ -5634,6 +5642,11 @@ const responsiveCss = `
     font-family: inherit;
     cursor: pointer;
   }
+  .aca-review-row > div:first-child { flex: 1 1 0; min-width: 0; }
+  .aca-review-row > div:last-child { flex: 0 0 auto; max-width: 35%; }
+  .aca-review-row .aca-muted-small, .aca-review-field-name { overflow-wrap: anywhere; word-break: break-word; }
+  .aca-review-field-name { display: block; font-size: 12px; line-height: 1.4; }
+  .aca-review-row-status { min-width: 0; }
   .aca-review-row:hover { border-color: #B6C7F2; }
   .aca-review-row-active { border: 2px solid ${ACA.green}; background: ${ACA.greenSoft}; }
   .aca-muted-small { color: ${ACA.textSoft}; font-size: 10.5px; line-height: 1.45; margin-top: 3px; }
