@@ -90,7 +90,7 @@ export class ThemeDraftTranslationService {
     }
     this.verifyGatewayAttestation(shopDomain, id, field, timestamp, signature);
     const fields = this.asFields(draft.selectedFields);
-    const next = fields.find(f => !['NEEDS_REVIEW', 'APPROVED'].includes(f.itemStatus ?? ''));
+    const next = fields.find(f => !['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED'].includes(f.itemStatus ?? ''));
     if (!next) throw new ConflictException('All fields have already been translated.');
     if (next.key !== field.key || next.digest !== field.digest) {
       throw new ConflictException('Wrong field or stale Shopify digest.');
@@ -135,7 +135,7 @@ export class ThemeDraftTranslationService {
       item.itemStatus = 'FAILED';
       item.errorMessage = error instanceof Error ? error.message.slice(0, 400) : 'Translation provider failed';
     }
-    const allTranslated = selected.every(f => ['NEEDS_REVIEW', 'APPROVED'].includes(f.itemStatus ?? ''));
+    const allTranslated = selected.every(f => ['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED'].includes(f.itemStatus ?? ''));
     return this.prisma.themeTranslationDraft.update({
       where: { id: draft.id },
       data: { selectedFields: selected as unknown as Prisma.InputJsonValue,
@@ -169,4 +169,54 @@ export class ThemeDraftTranslationService {
     if (changed.count !== 1) throw new ConflictException('Draft changed during review. Reload and retry.');
     return { id: draft.id, key, decision, status: 'SAVED_FOR_REVIEW_ONLY', published: false };
   }
+  /** R4.8A.6: Shopify gateway sends an attested *verified* read-back receipt.
+   * Browser-provided success signals cannot change publication state. */
+  async recordPublication(shopDomain: string, id: string, body: unknown,
+      timestamp?: string, signature?: string) {
+    const receipt = body as { key?: unknown; digest?: unknown; value?: unknown;
+      resourceGid?: unknown; locale?: unknown } | null;
+    if (!receipt || typeof receipt.key !== 'string' || typeof receipt.digest !== 'string' ||
+      typeof receipt.value !== 'string' || typeof receipt.resourceGid !== 'string' ||
+      typeof receipt.locale !== 'string' || receipt.key.length > 300 ||
+      receipt.value.length > 25_000) {
+      throw new BadRequestException('Invalid publication verification receipt.');
+    }
+    const secret = this.config.get<string>('SHOPIFY_API_SECRET');
+    const at = Number(timestamp);
+    if (!secret || !Number.isSafeInteger(at) || Math.abs(Date.now() - at) > 60_000 ||
+        !signature || !/^[a-f0-9]{64}$/i.test(signature)) {
+      throw new ForbiddenException('Missing or expired gateway publication attestation.');
+    }
+    const expected = createHmac('sha256', secret).update(
+      `${timestamp}\n${shopDomain}\n${JSON.stringify({ draftId: id, receipt })}`,
+    ).digest();
+    const actual = Buffer.from(signature, 'hex');
+    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+      throw new ForbiddenException('Invalid gateway publication attestation.');
+    }
+    const draft = await this.ownedDraft(shopDomain, id);
+    if (draft.resourceGid !== receipt.resourceGid || draft.targetLocale !== receipt.locale) {
+      throw new ConflictException('Publication identity does not match draft.');
+    }
+    const fields = this.asFields(draft.selectedFields).map(field => ({ ...field }));
+    const item = fields.find(field => field.key === receipt.key);
+    if (!item || item.digest !== receipt.digest || item.validationPassed !== true ||
+        item.translatedValue !== receipt.value || !['APPROVED', 'PUBLISHED'].includes(item.itemStatus ?? '')) {
+      throw new ConflictException('Field is not approved or verified content differs.');
+    }
+    if (item.itemStatus === 'PUBLISHED') {
+      return { id, key: receipt.key, status: 'PUBLISHED', alreadyRecorded: true };
+    }
+    item.itemStatus = 'PUBLISHED';
+    (item as DraftField & { publishedAt?: string }).publishedAt = new Date().toISOString();
+    const updated = await this.prisma.themeTranslationDraft.updateMany({
+      where: { id: draft.id, shopId: draft.shopId, updatedAt: draft.updatedAt },
+      data: { selectedFields: fields as unknown as Prisma.InputJsonValue },
+    });
+    if (updated.count !== 1) {
+      throw new ConflictException('Draft changed during publication receipt. Reload and verify.');
+    }
+    return { id, key: receipt.key, status: 'PUBLISHED', alreadyRecorded: false };
+  }
+
 }

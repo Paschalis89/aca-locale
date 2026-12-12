@@ -521,7 +521,7 @@ export default function Index() {
   const [themeDraftResult, setThemeDraftResult] = useState<null | { id: string; status: string; themeId: string; targetLocale: string }>(null);
   const [themeDraftError, setThemeDraftError] = useState<string | null>(null);
   type ThemeDraftProposal = { key: string; digest: string; sourceValue?: string; translatedValue?: string;
-    itemStatus?: string; validationPassed?: boolean; validationIssues?: unknown; errorMessage?: string };
+    itemStatus?: string; validationPassed?: boolean; validationIssues?: unknown; errorMessage?: string; publishedAt?: string };
   type ThemeDraftRecord = { id: string; themeId: string; resourceGid: string; targetLocale: string;
     status: string; selectedFields: ThemeDraftProposal[]; createdAt: string };
   const [themeDrafts, setThemeDrafts] = useState<ThemeDraftRecord[]>([]);
@@ -1703,6 +1703,30 @@ export default function Index() {
         shopify.toast.show(language === "it" ? "Decisione salvata; nessuna pubblicazione." : "Review saved; nothing published.");
       } catch (error) {
         setThemeDraftsError(error instanceof Error ? error.message : "Unable to store review decision.");
+        throw error;
+      }
+    });
+  };
+
+  const publishApprovedThemeField = async (id: string, key: string) => {
+    const confirmed = window.confirm(language === "it"
+      ? `Pubblicare su Shopify soltanto il campo approvato "${key}"? La modifica potrebbe essere visibile ai clienti.`
+      : `Publish only approved field "${key}" to Shopify? This may become visible to customers.`);
+    if (!confirmed) return;
+    await runAction("publish-theme-field", async () => {
+      try {
+        const result = await apiCall("/api/shopify/theme-drafts", {
+          method: "POST", body: JSON.stringify({ intent: "publish-approved", draftId: id, key, confirm: true }),
+        }) as { status: string; verified: boolean };
+        if (result.status !== "PUBLISHED" || result.verified !== true) {
+          throw new Error("Shopify publication was not verified.");
+        }
+        await loadThemeDrafts();
+        shopify.toast.show(language === "it"
+          ? "Traduzione pubblicata e verificata su Shopify."
+          : "Translation published and verified on Shopify.");
+      } catch (error) {
+        setThemeDraftsError(error instanceof Error ? error.message : "Theme publication failed.");
         throw error;
       }
     });
@@ -3500,7 +3524,7 @@ export default function Index() {
                     <MiniStat label={uiTranslate("Status", language)} valueNode={statusBadge(selectedThemeReview.field.itemStatus ?? "PENDING")} />
                     <MiniStat label={language === "it" ? "Validazione" : "Validation"} value={selectedThemeReview.field.validationPassed === true ? "PASS" : "—"} />
                     <MiniStat label={language === "it" ? "Origine" : "Origin"} value={language === "it" ? "Tema Shopify" : "Shopify theme"} />
-                    <MiniStat label={language === "it" ? "Pubblicazione" : "Publication"} value={language === "it" ? "Non disponibile" : "Not available"} />
+                    <MiniStat label={language === "it" ? "Pubblicazione" : "Publication"} value={selectedThemeReview.field.itemStatus === "PUBLISHED" ? (language === "it" ? "Verificata" : "Verified") : (language === "it" ? "Non pubblicata" : "Not published")} />
                   </div>
                   <div className="aca-two-column">
                     <ReadOnlyBlock label={language === "it" ? "Originale (IT)" : "Source (IT)"} value={selectedThemeReview.field.sourceValue ?? "—"} />
@@ -3508,7 +3532,7 @@ export default function Index() {
                   </div>
                   {selectedThemeReview.field.errorMessage ? <InfoCallout tone="orange">{selectedThemeReview.field.errorMessage}</InfoCallout> : null}
                   {selectedThemeReview.field.itemStatus === "VALIDATION_FAILED" ? <InfoCallout tone="orange">{language === "it" ? "Validazione fallita: il campo non può essere approvato." : "Validation failed: this field cannot be approved."}</InfoCallout> : null}
-                  <p className="aca-muted-small">{language === "it" ? "Le proposte tema non sono modificabili in questa release. L'approvazione non pubblica su Shopify; nessuna valutazione AI dei job standard viene attribuita ai temi." : "Theme proposals cannot be edited in this release. Approval does not publish to Shopify; standard-job AI scores do not apply to themes."}</p>
+                  <p className="aca-muted-small">{language === "it" ? "Le proposte tema non sono modificabili. L'approvazione e la pubblicazione Shopify sono due azioni separate, sempre manuali." : "Theme proposals are read-only. Approval and Shopify publication are separate, explicit actions."}</p>
                   {selectedThemeReview.field.itemStatus === "NEEDS_REVIEW" && selectedThemeReview.field.validationPassed === true ? (
                     <div className="aca-actions">
                       <ActionButton label={language === "it" ? "Approva (non pubblicare)" : "Approve (do not publish)"}
@@ -3519,6 +3543,16 @@ export default function Index() {
                         {language === "it" ? "Rifiuta" : "Reject"}
                       </button>
                     </div>
+                  ) : null}
+                  {selectedThemeReview.field.itemStatus === "APPROVED" && selectedThemeReview.field.validationPassed === true ? (
+                    <div className="aca-actions">
+                      <ActionButton label={language === "it" ? "Pubblica su Shopify" : "Publish to Shopify"}
+                        actionKey="publish-theme-field" busyAction={busyAction} disabled={Boolean(busyAction)}
+                        onClick={() => void publishApprovedThemeField(selectedThemeReview.draft.id, selectedThemeReview.field.key)} />
+                    </div>
+                  ) : null}
+                  {selectedThemeReview.field.itemStatus === "PUBLISHED" ? (
+                    <InfoCallout tone="blue">{language === "it" ? "Traduzione pubblicata e riletta da Shopify." : "Translation published and read back from Shopify."}</InfoCallout>
                   ) : null}
                 </div>
               ) : reviewOrigin !== "THEME" && selectedItem && selectedJob ? (

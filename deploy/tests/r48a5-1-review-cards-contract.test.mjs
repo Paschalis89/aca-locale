@@ -26,5 +26,7 @@ test('Theme rows expose separate validation and DeepL metadata', () => {
 test('Theme review approval and publication remain separate', () => {
   assert.match(src, /reviewThemeDraftField\(selectedThemeReview.draft.id/);
   assert.match(src, /Pubblicazione" : "Publication"/);
-  assert.match(src, /"Non disponibile" : "Not available"/);
+  assert.match(src, /publishApprovedThemeField\(selectedThemeReview\.draft\.id, selectedThemeReview\.field\.key\)/);
+  assert.match(src, /selectedThemeReview\.field\.itemStatus === "APPROVED"/);
+  assert.match(src, /Pubblica su Shopify/);
 });

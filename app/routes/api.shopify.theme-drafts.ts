@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
 import { parseThemeResourceId } from "./api.shopify.theme-translation-resource";
+import { readBackShopifyTranslation } from "../lib/shopify-publication-verification.server";
 
 const TEXT_TYPES = new Set(["SINGLE_LINE_TEXT_FIELD", "MULTI_LINE_TEXT_FIELD", "RICH_TEXT_FIELD"]);
 const MAX_KEYS = 50;
@@ -93,6 +94,120 @@ export async function action({ request }: ActionFunctionArgs) {
         message: error instanceof Error ? error.message : "Unknown error",
       });
       return Response.json({ code: "THEME_TRANSLATION_UNAVAILABLE", message: "Unable to translate this draft field." }, { status: 502 });
+    }
+  }
+  // R4.8A.6: single-field, human-initiated Shopify publication. No bulk path.
+  if (requested?.intent === "publish-approved") {
+    const { draftId, key } = requested;
+    if (typeof draftId !== "string" || !/^c[a-z0-9]{10,40}$/.test(draftId) ||
+        typeof key !== "string" || !key || key.length > 300 ||
+        requested.confirm !== true) {
+      return Response.json({ code: "INVALID_CONFIRMATION", message: "Explicit single-field confirmation required." }, { status: 400 });
+    }
+    try {
+      const draftResponse = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts`, {
+        headers: { Authorization: authorization }, signal: AbortSignal.timeout(15000),
+      });
+      if (!draftResponse.ok) return Response.json({ message: "Draft lookup failed." }, { status: 502 });
+      const drafts = await draftResponse.json() as any[];
+      const draft = drafts.find(d => d.id === draftId);
+      const item = draft?.selectedFields?.find((f: any) => f.key === key);
+      if (!draft || !item || item.itemStatus !== "APPROVED" || item.validationPassed !== true ||
+          typeof item.translatedValue !== "string" || !item.translatedValue.trim() ||
+          item.translatedValue.length > 25000 || typeof item.sourceValue !== "string" ||
+          typeof item.digest !== "string" || !item.digest) {
+        return Response.json({ code: "NOT_APPROVED", message: "Only an explicitly approved, validated field can be published." }, { status: 409 });
+      }
+      const identity = parseThemeResourceId(draft.resourceGid);
+      if (!identity || identity.resourceType !== "OnlineStoreThemeJsonTemplate" ||
+          identity.themeId !== draft.themeId || draft.sourceLocale !== "it" ||
+          draft.targetLocale === "it") {
+        return Response.json({ code: "THEME_MISMATCH", message: "Invalid theme publication identity." }, { status: 409 });
+      }
+      // Reject script, executable URLs and Shopify Liquid from both sides.
+      if (/<\s*(?:script|style|iframe)\b|javascript\s*:/i.test(item.translatedValue) ||
+          /\{[%{][\s\S]*?[%}]\}/.test(item.translatedValue)) {
+        return Response.json({ code: "UNSAFE_TRANSLATION", message: "Translation contains unsafe markup or Liquid." }, { status: 409 });
+      }
+      const sourceResponse = await admin.graphql(`#graphql
+        query AcaThemePublishPreflight($id: ID!, $locale: String!) {
+          themes(first: 50) { nodes { id role } }
+          translatableResource(resourceId: $id) {
+            resourceId
+            translatableContent { key value locale type digest }
+            translations(locale: $locale) { key value locale outdated market { id } }
+          }
+        }`, { variables: { id: draft.resourceGid, locale: draft.targetLocale } });
+      const sourceJson = await sourceResponse.json() as any;
+      const resource = sourceJson.data?.translatableResource;
+      if (sourceJson.errors?.length || !sourceJson.data?.themes?.nodes?.some((t: any) =>
+            t.id === `gid://shopify/OnlineStoreTheme/${draft.themeId}`) ||
+          resource?.resourceId !== draft.resourceGid) {
+        return Response.json({ code: "RESOURCE_CHANGED", message: "Theme resource no longer available." }, { status: 409 });
+      }
+      const source = resource.translatableContent?.find((f: any) => f.key === key);
+      if (!source || source.locale !== "it" || !TEXT_TYPES.has(source.type) ||
+          source.digest !== item.digest || source.value !== item.sourceValue) {
+        return Response.json({ code: "STALE_SOURCE", message: "Source text or digest changed. Refresh and regenerate the translation." }, { status: 409 });
+      }
+      const existing = (resource.translations ?? []).filter((t: any) => t.key === key && !t.market?.id);
+      if (existing.length > 1 || (existing.length === 1 && !existing[0].outdated &&
+          existing[0].value !== item.translatedValue)) {
+        return Response.json({ code: "EXISTING_TRANSLATION", message: "A different current global translation exists; nothing was overwritten." }, { status: 409 });
+      }
+      const alreadyCurrent = existing.length === 1 && !existing[0].outdated &&
+        existing[0].value === item.translatedValue;
+      if (!alreadyCurrent) {
+        const mutation = await admin.graphql(`#graphql
+          mutation AcaThemePublish($resourceId: ID!, $translations: [TranslationInput!]!) {
+            translationsRegister(resourceId: $resourceId, translations: $translations) {
+              userErrors { field message }
+              translations { key value }
+            }
+          }`, { variables: {
+            resourceId: draft.resourceGid,
+            translations: [{ key, locale: draft.targetLocale, value: item.translatedValue,
+              translatableContentDigest: item.digest }],
+          } });
+        const result = await mutation.json() as any;
+        if (result.errors?.length || result.data?.translationsRegister?.userErrors?.length ||
+            !result.data?.translationsRegister?.translations?.some((t: any) =>
+              t.key === key && t.value === item.translatedValue)) {
+          return Response.json({ code: "SHOPIFY_REJECTED", message: "Shopify rejected the translation; review the Admin API error.",
+            details: result.data?.translationsRegister?.userErrors ?? result.errors ?? [] }, { status: 409 });
+        }
+      }
+      const verification = await readBackShopifyTranslation(admin, {
+        resourceId: draft.resourceGid, fieldKey: key, locale: draft.targetLocale,
+        approvedValue: item.translatedValue,
+      });
+      if (verification.status !== "VERIFIED") {
+        return Response.json({ code: "READBACK_FAILED", message: "Shopify write could not be verified; do not retry before checking Shopify.",
+          verification }, { status: 409 });
+      }
+      const receipt = { key, digest: item.digest, value: item.translatedValue,
+        resourceGid: draft.resourceGid, locale: draft.targetLocale };
+      const timestamp = String(Date.now());
+      const secret = process.env.SHOPIFY_API_SECRET;
+      if (!secret) throw new Error("Gateway signing key missing");
+      const signature = createHmac("sha256", secret).update(
+        `${timestamp}\n${session.shop}\n${JSON.stringify({ draftId, receipt })}`,
+      ).digest("hex");
+      const record = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(draftId)}/record-publication`, {
+        method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json",
+          "X-ACA-Theme-Timestamp": timestamp, "X-ACA-Theme-Signature": signature },
+        body: JSON.stringify(receipt), signal: AbortSignal.timeout(15000),
+      });
+      if (!record.ok) return Response.json({ code: "RECEIPT_FAILED",
+        message: "Shopify verified the translation, but ACA Locale could not record publication. Reconcile before retry.",
+        status: record.status }, { status: 409 });
+      return Response.json({ status: "PUBLISHED", verified: true, alreadyCurrent,
+        key, locale: draft.targetLocale, verifiedAt: verification.verifiedAt });
+    } catch (error) {
+      console.error("[ACA Locale] Theme publishing failed", {
+        message: error instanceof Error ? error.message : "Unknown error",
+      });
+      return Response.json({ code: "PUBLISH_UNAVAILABLE", message: "Theme publication could not be completed. Verify Shopify before retrying." }, { status: 502 });
     }
   }
   if (requested?.intent === "review") {

@@ -37,4 +37,11 @@ export class ThemeTranslationDraftsController {
     return this.translations.review(shop.shopDomain, id, input?.key ?? '', input?.decision);
   }
 
+  @Post(':id/record-publication')
+  recordPublication(@CurrentShop() shop: ShopifyAuthContext, @Param('id') id: string,
+    @Body() input: unknown, @Headers('x-aca-theme-timestamp') timestamp?: string,
+    @Headers('x-aca-theme-signature') signature?: string) {
+    return this.translations.recordPublication(shop.shopDomain, id, input, timestamp, signature);
+  }
+
 }
