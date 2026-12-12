@@ -2260,20 +2260,36 @@ export default function Index() {
         </div>
       </header>
 
-      <nav className="aca-tabs" aria-label={uiTranslate("ACA Locale sections", language)}>
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            className={`aca-tab ${activeTab === tab.id ? "aca-tab-active" : ""}`}
-            onClick={() => setActiveTab(tab.id)}
-          >
-            <span className="aca-tab-label">{uiTranslate(tab.label, language)}</span>
-            <span className="aca-tab-short">{uiTranslate(tab.short, language)}</span>
-            {tab.id === "review" && ((reviewPageData?.total ?? reviewQueue.length) + themeDrafts.reduce((sum, draft) => sum + draft.selectedFields.filter(field => field.itemStatus === "NEEDS_REVIEW").length, 0)) > 0 ? (
-              <span className="aca-tab-count">{(reviewPageData?.total ?? reviewQueue.length) + themeDrafts.reduce((sum, draft) => sum + draft.selectedFields.filter(field => field.itemStatus === "NEEDS_REVIEW").length, 0)}</span>
-            ) : null}
-          </button>
+      <nav className="aca-grouped-navigation" aria-label={uiTranslate("ACA Locale sections", language)}>
+        {([
+          { title: language === "it" ? "Flusso traduzioni" : "Translation workflow", ids: ["overview", "scanner", "jobs", "review"] },
+          { title: language === "it" ? "Ottimizzazione" : "Optimization", ids: ["seo", "markets"] },
+          { title: language === "it" ? "Sistema" : "System", ids: ["ai-core", "glossary", "usage", "operations", "settings"] },
+        ] as Array<{ title: string; ids: AppTab[] }>).map((group) => (
+          <div className="aca-nav-group" key={group.title}>
+            <span className="aca-nav-group-title">{group.title}</span>
+            <div className="aca-nav-group-links">
+              {group.ids.map((id) => {
+                const tab = tabs.find((entry) => entry.id === id);
+                if (!tab) return null;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    className={`aca-tab ${activeTab === tab.id ? "aca-tab-active" : ""}`}
+                    onClick={() => setActiveTab(tab.id)}
+                    aria-current={activeTab === tab.id ? "page" : undefined}
+                  >
+                    <span className="aca-tab-label">{uiTranslate(tab.label, language)}</span>
+                    <span className="aca-tab-short">{uiTranslate(tab.short, language)}</span>
+                    {tab.id === "review" && ((reviewPageData?.total ?? reviewQueue.length) + themeDrafts.reduce((sum, draft) => sum + draft.selectedFields.filter(field => field.itemStatus === "NEEDS_REVIEW").length, 0)) > 0 ? (
+                      <span className="aca-tab-count">{(reviewPageData?.total ?? reviewQueue.length) + themeDrafts.reduce((sum, draft) => sum + draft.selectedFields.filter(field => field.itemStatus === "NEEDS_REVIEW").length, 0)}</span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         ))}
       </nav>
 
@@ -2317,10 +2333,37 @@ export default function Index() {
         ) : null}
 
         {activeTab === "scanner" ? (
-          <div className="aca-layout-two">
+          <div className="aca-scan-journey" aria-label={language === "it" ? "Fasi del lavoro di traduzione" : "Translation workflow stages"}>
+            {[
+              { n: "1", id: "scanner" as const, it: "Scansione", en: "Scan", detailIt: "Analizza i contenuti", detailEn: "Inspect content" },
+              { n: "2", id: "jobs" as const, it: "Lavori", en: "Jobs", detailIt: "Gestisci le traduzioni", detailEn: "Manage translations" },
+              { n: "3", id: "review" as const, it: "Revisione", en: "Review", detailIt: "Controlla le proposte", detailEn: "Review proposals" },
+              { n: "4", id: "review" as const, it: "Pubblicazione", en: "Publishing", detailIt: "Pubblica dopo approvazione", detailEn: "Publish after approval" },
+            ].map((step, index) => (
+              <button key={step.n} type="button" className={`aca-scan-journey-item ${index === 0 ? "is-current" : ""}`} aria-current={index === 0 ? "step" : undefined}
+                onClick={() => {
+                  if (index === 3) { setReviewStatus("APPROVED"); setReviewOrigin("ALL"); setReviewPageNumber(1); }
+                  setActiveTab(step.id);
+                }}>
+                <span className="aca-scan-journey-number">{step.n}</span>
+                <span><strong>{language === "it" ? step.it : step.en}</strong><small>{language === "it" ? step.detailIt : step.detailEn}</small></span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        {activeTab === "scanner" ? (
+          <div className="aca-scan-intro"><span className="aca-scan-intro-icon" aria-hidden="true">⌕</span><div>
+            <h2>{language === "it" ? "Scansiona i contenuti Shopify" : "Scan Shopify content"}</h2>
+            <p>{language === "it" ? "Controlla lo stato delle traduzioni e scegli cosa tradurre, senza pubblicare automaticamente." : "Inspect translation coverage and decide what to translate, without automatic publishing."}</p>
+          </div></div>
+        ) : null}
+
+        {activeTab === "scanner" ? (
+          <div className="aca-layout-two aca-scanner-workspace">
             <Card
-              title={uiTranslate("Store Scan", language)}
-              subtitle={uiTranslate("Read the latest Shopify translatable content and refresh the local translation projection.", language)}
+              title={language === "it" ? "1. Configura la scansione" : "1. Configure the scan"}
+              subtitle={language === "it" ? "Scegli lingua, contenuto e ambito. Le opzioni di sicurezza restano disponibili." : "Choose language, content and scope. Safety settings remain available."}
             >
               <div className="aca-form-grid-3 aca-scanner-controls">
                 <Field label={language === "it" ? "Ambiente / Tema Shopify" : "Environment / Shopify theme"}>
@@ -2400,17 +2443,7 @@ export default function Index() {
                     <input value={language === "it" ? "File del tema Shopify" : "Shopify theme files"} disabled style={inputStyle} />
                   </Field>
                 )}
-                <div className="aca-field-action">
-                  <ActionButton
-                    label={scannerEnvironment === "THEME"
-                      ? (themeLiveScanLoading ? (language === "it" ? "Analisi tema..." : "Scanning theme...") : (language === "it" ? "Analizza tema Shopify" : "Scan Shopify theme"))
-                      : uiTranslate("Scan Shopify", language)}
-                    actionKey={scannerEnvironment === "THEME" ? "scan-theme-files" : "scan-store"}
-                    busyAction={scannerEnvironment === "THEME" && themeLiveScanLoading ? "scan-theme-files" : busyAction}
-                    onClick={scannerEnvironment === "THEME" ? scanSelectedTheme : scanStore}
-                    primary
-                  />
-                </div>
+
               </div>
 
               {(shopifyThemesError || shopifyThemes?.access === "SCOPE_REQUIRED" || scannerLocalesError || (!scannerLocalesLoading && !scannerLocales?.length)) ? (
@@ -2540,30 +2573,47 @@ export default function Index() {
                   ) : null}
                 </div>
               ) : null}
-              {scannerEnvironment === "SHOP" ? <><div style={{ marginTop: 14, marginBottom: 14 }}>
-                <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700 }}>
-                  <input type="checkbox" checked={targetedProductScan} onChange={event => setTargetedProductScan(event.target.checked)} />
-                  <UiText value="Limit scan and new jobs to one product (safe QA mode)" />
-                </label>
-                {targetedProductScan ? (
-                  <Field label={uiTranslate("Shopify Product ID, GID or Admin product URL", language)} >
-                    <input value={scannerProductId} onChange={event => setScannerProductId(event.target.value)}
-                      placeholder="https://admin.shopify.com/store/your-store/products/123456789" style={inputStyle} />
-                  </Field>
-                ) : (
-                  <InfoCallout tone="orange"><UiText value="Full resource-type scan enabled. This may update scanner states for every product. No translation is published by scanning." /></InfoCallout>
-                )}
-                {targetedProductScan ? (
-                  <InfoCallout tone="blue"><UiText value="Targeted scan reads and updates only the selected PRODUCT. New jobs are also restricted to that Product ID while safe QA mode remains enabled. Product variants and metafields are not included automatically." /></InfoCallout>
-                ) : null}
+              {scannerEnvironment === "SHOP" ? (
+                <section className="aca-scan-scope" aria-label={language === "it" ? "Ambito della scansione" : "Scan scope"}>
+                  <h3>{language === "it" ? "Cosa vuoi analizzare?" : "What do you want to scan?"}</h3>
+                  <button type="button" className={`aca-scan-scope-choice ${!targetedProductScan ? "is-selected" : ""}`} onClick={() => setTargetedProductScan(false)}>
+                    <span className="aca-scan-radio" aria-hidden="true">{!targetedProductScan ? "●" : ""}</span>
+                    <span><strong>{language === "it" ? "Tutti i contenuti del tipo selezionato" : "All content of the selected type"}</strong><small>{language === "it" ? "Scansione completa: aggiorna lo stato dei contenuti selezionati." : "Full scan: updates translation statuses for the selected content type."}</small></span>
+                  </button>
+                  <button type="button" className={`aca-scan-scope-choice ${targetedProductScan ? "is-selected" : ""}`} onClick={() => setTargetedProductScan(true)}>
+                    <span className="aca-scan-radio" aria-hidden="true">{targetedProductScan ? "●" : ""}</span>
+                    <span><strong>{language === "it" ? "Un solo prodotto (QA sicura)" : "One product (safe QA)"}</strong><small>{language === "it" ? "Analizza e limita i nuovi lavori a un prodotto, senza coinvolgere gli altri." : "Scan and restrict new jobs to a single product."}</small></span>
+                  </button>
+                  {targetedProductScan ? (
+                    <div className="aca-scan-product-input">
+                      <Field label={uiTranslate("Shopify Product ID, GID or Admin product URL", language)}>
+                        <input value={scannerProductId} onChange={event => setScannerProductId(event.target.value)}
+                          placeholder="https://admin.shopify.com/store/your-store/products/123456789" style={inputStyle} />
+                      </Field>
+                      <InfoCallout tone="blue"><UiText value="Targeted scan reads and updates only the selected PRODUCT. New jobs are also restricted to that Product ID while safe QA mode remains enabled. Product variants and metafields are not included automatically." /></InfoCallout>
+                      {scannerResourceType !== "PRODUCT" ? <InfoCallout tone="orange">{language === "it" ? "La modalità QA richiede il tipo PRODUCT: selezionalo prima di avviare." : "Safe QA requires resource type PRODUCT: select it before scanning."}</InfoCallout> : null}
+                    </div>
+                  ) : <InfoCallout tone="orange"><UiText value="Full resource-type scan enabled. This may update scanner states for every product. No translation is published by scanning." /></InfoCallout>}
+                </section>
+              ) : null}
+              <div className="aca-scan-submit">
+                <div className="aca-field-action">
+                  <ActionButton
+                    label={scannerEnvironment === "THEME"
+                      ? (themeLiveScanLoading ? (language === "it" ? "Analisi tema..." : "Scanning theme...") : (language === "it" ? "Analizza tema Shopify" : "Scan Shopify theme"))
+                      : uiTranslate("Scan Shopify", language)}
+                    actionKey={scannerEnvironment === "THEME" ? "scan-theme-files" : "scan-store"}
+                    busyAction={scannerEnvironment === "THEME" && themeLiveScanLoading ? "scan-theme-files" : busyAction}
+                    onClick={scannerEnvironment === "THEME" ? scanSelectedTheme : scanStore}
+                    primary
+                  />
+                </div>
+                <span>{language === "it" ? "La scansione aggiorna lo stato dei contenuti. Non crea lavori né pubblica traduzioni." : "Scanning refreshes content statuses. It does not create jobs or publish translations."}</span>
               </div>
-              <InfoCallout tone="blue">
-                {uiTranslate(targetedProductScan ? "Only the specified product is refreshed; other products remain unchanged." : "A complete scan updates MISSING, TRANSLATED, OUTDATED and EMPTY_SOURCE states for all resources of the selected type.", language)}
-              </InfoCallout></> : null}
             </Card>
 
             <Card
-              title={uiTranslate("Scan Result", language)}
+              title={language === "it" ? "2. Risultato scansione" : "2. Scan result"}
               subtitle={uiTranslate("Coverage and translation state for the last completed scan.", language)}
             >
               {scannerEnvironment === "THEME" ? (
@@ -2607,8 +2657,16 @@ export default function Index() {
         ) : null}
 
         {activeTab === "scanner" ? (
+          <div className="aca-scan-next">
+            <strong>{language === "it" ? "Cosa succede dopo?" : "What happens next?"}</strong>
+            <span>{language === "it" ? "Dopo la scansione, esplora i campi e crea un lavoro solo per i contenuti che vuoi tradurre." : "After scanning, inspect fields and create a job for the content you want translated."}</span>
+            <button type="button" className="aca-btn" onClick={() => setActiveTab("jobs")}>{language === "it" ? "Vai ai lavori →" : "Go to jobs →"}</button>
+          </div>
+        ) : null}
+
+        {activeTab === "scanner" ? (
           <Card
-            title={language === "it" ? "Inventario traduzioni Shopify (tutti i temi)" : "Shopify translation inventory (all themes)"}
+            title={language === "it" ? "Esplora i temi Shopify · analisi separata" : "Explore Shopify themes · separate audit"}
             subtitle={language === "it"
               ? "Interroga Shopify senza aggiornare il database, generare lavori o pubblicare traduzioni."
               : "Query Shopify without syncing the database, creating jobs, or publishing translations."}
@@ -5363,6 +5421,57 @@ const responsiveCss = `
     font-weight: 800;
   }
 
+  .aca-grouped-navigation {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    margin: 14px 0 18px;
+    padding: 9px 10px;
+    overflow-x: auto;
+    border: 1px solid ${ACA.line};
+    border-radius: 16px;
+    background: rgba(245, 243, 233, 0.96);
+    backdrop-filter: blur(10px);
+    scrollbar-width: thin;
+  }
+  .aca-nav-group {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    padding: 0 13px;
+    border-right: 1px solid ${ACA.line};
+  }
+  .aca-nav-group:first-child { padding-left: 0; }
+  .aca-nav-group:last-child { padding-right: 0; border-right: 0; }
+  .aca-nav-group-title {
+    padding: 0 9px;
+    color: ${ACA.textSoft};
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 16px;
+    letter-spacing: 0.02em;
+  }
+  .aca-nav-group-links { display: flex; align-items: center; gap: 5px; }
+  .aca-grouped-navigation .aca-tab { min-height: 37px; padding: 7px 10px; }
+  .aca-grouped-navigation .aca-tab-active {
+    background: ${ACA.blue};
+    border-color: ${ACA.blue};
+    color: ${ACA.white};
+    box-shadow: 0 4px 11px rgba(19,60,153,0.16);
+  }
+  .aca-grouped-navigation .aca-tab-active .aca-tab-count { background: ${ACA.orangeSoft}; color: ${ACA.warning}; }
+  @media (max-width: 760px) {
+    .aca-grouped-navigation { padding: 8px; margin: 10px 0 14px; }
+    .aca-nav-group { padding: 0 9px; }
+    .aca-nav-group-title { font-size: 10px; }
+    .aca-grouped-navigation .aca-tab { padding: 7px 9px; }
+  }
+
   .aca-tabs {
     position: sticky;
     top: 0;
@@ -5461,6 +5570,40 @@ const responsiveCss = `
   .aca-field { display: grid; gap: 7px; min-width: 0; }
   .aca-field > span { color: ${ACA.ink}; font-size: 12px; font-weight: 800; }
   .aca-field-action { display: flex; align-items: end; }
+
+  /* R4.8A.8: guided scanner layout; other tabs retain their prior styles. */
+  .aca-scan-journey { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 9px; margin-bottom: 16px; background: ${ACA.white}; border: 1px solid ${ACA.line}; border-radius: 16px; }
+  .aca-scan-journey-item { border: 1px solid transparent; background: transparent; padding: 12px 10px; min-width: 0; border-radius: 12px; color: ${ACA.ink}; display: flex; align-items: center; gap: 11px; text-align: left; cursor: pointer; }
+  .aca-scan-journey-item:hover, .aca-scan-journey-item:focus-visible { border-color: ${ACA.blue}; outline-offset: 2px; }
+  .aca-scan-journey-item.is-current { color: white; background: ${ACA.blue}; }
+  .aca-scan-journey-number { display: flex; flex: 0 0 30px; width: 30px; height: 30px; border-radius: 50%; align-items: center; justify-content: center; color: ${ACA.blue}; background: #e5e9f1; font-weight: 900; }
+  .aca-scan-journey-item.is-current .aca-scan-journey-number { background: white; }
+  .aca-scan-journey-item strong, .aca-scan-journey-item small { display: block; }
+  .aca-scan-journey-item strong { font-size: 13px; }
+  .aca-scan-journey-item small { font-size: 10px; margin-top: 3px; opacity: .8; }
+  .aca-scan-intro { display: flex; gap: 16px; align-items: center; margin: 3px 4px 16px; }
+  .aca-scan-intro h2 { margin: 0 0 4px; color: ${ACA.blue}; font-size: 23px; }
+  .aca-scan-intro p { margin: 0; color: ${ACA.textSoft}; font-size: 13px; }
+  .aca-scan-intro-icon { display: grid; place-items: center; height: 46px; width: 46px; border-radius: 13px; background: #e9f0fd; font-size: 30px; color: ${ACA.blue}; }
+  .aca-scanner-workspace .aca-card { min-width: 0; }
+  .aca-scanner-workspace .aca-scanner-controls > .aca-field:nth-child(1) { order: 3; }
+  .aca-scanner-workspace .aca-scanner-controls > .aca-field:nth-child(2) { order: 1; }
+  .aca-scanner-workspace .aca-scanner-controls > .aca-field:nth-child(3) { order: 2; }
+  .aca-scan-scope { margin-top: 18px; border-top: 1px solid ${ACA.line}; padding-top: 15px; display: grid; gap: 9px; }
+  .aca-scan-scope h3 { font-size: 13px; color: ${ACA.ink}; margin: 0 0 2px; }
+  .aca-scan-scope-choice { display: flex; width: 100%; gap: 12px; align-items: center; text-align: left; padding: 12px; border: 1px solid ${ACA.line}; border-radius: 10px; background: ${ACA.white}; color: ${ACA.ink}; cursor: pointer; }
+  .aca-scan-scope-choice.is-selected { border-color: #b7cafa; background: #eef3ff; }
+  .aca-scan-scope-choice strong, .aca-scan-scope-choice small { display: block; }
+  .aca-scan-scope-choice strong { font-size: 13px; }
+  .aca-scan-scope-choice small { font-size: 11px; margin-top: 3px; color: ${ACA.textSoft}; }
+  .aca-scan-radio { flex: 0 0 20px; width: 20px; height: 20px; border: 2px solid ${ACA.blue}; border-radius: 50%; display: grid; place-items: center; font-size: 13px; line-height: 1; }
+  .aca-scan-product-input { display: grid; gap: 10px; padding: 4px 8px 8px 32px; }
+  .aca-scan-submit { margin-top: 16px; display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+  .aca-scan-submit > span { font-size: 11px; color: ${ACA.textSoft}; max-width: 370px; }
+  .aca-scan-next { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 15px 18px; border: 1px solid ${ACA.line}; border-radius: 14px; background: ${ACA.white}; margin-top: 16px; margin-bottom: 16px; }
+  .aca-scan-next strong { color: ${ACA.blue}; }
+  .aca-scan-next span { color: ${ACA.textSoft}; font-size: 12px; flex: 1 1 260px; }
+  @media (max-width: 760px) { .aca-scan-journey { grid-template-columns: repeat(2, minmax(0, 1fr)); } .aca-scan-journey-item { padding: 9px 6px; } .aca-scan-intro h2 { font-size: 19px; } .aca-scan-product-input { padding-left: 0; } }
 
   /* Scanner: reserve the same label and control tracks even with a theme hint. */
   .aca-scanner-controls { align-items: start; }
