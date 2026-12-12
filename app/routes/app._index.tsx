@@ -2283,8 +2283,8 @@ export default function Index() {
       <nav className="aca-grouped-navigation" aria-label={uiTranslate("ACA Locale sections", language)}>
         {([
           { title: language === "it" ? "Flusso traduzioni" : "Translation workflow", ids: ["overview", "scanner", "jobs", "review"] },
-          { title: language === "it" ? "Ottimizzazione" : "Optimization", ids: ["seo", "markets"] },
-          { title: language === "it" ? "Sistema" : "System", ids: ["automations", "ai-core", "glossary", "usage", "operations", "settings"] },
+          { title: language === "it" ? "Ottimizzazione" : "Optimization", ids: ["seo", "automations", "glossary"] },
+          { title: language === "it" ? "Sistema" : "System", ids: ["markets", "ai-core", "usage", "operations", "settings"] },
         ] as Array<{ title: string; ids: AppTab[] }>).map((group) => (
           <div className="aca-nav-group" key={group.title}>
             <span className="aca-nav-group-title">{group.title}</span>

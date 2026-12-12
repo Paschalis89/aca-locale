@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve, dirname } from "node:path";
 const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../app/routes/app._index.tsx"), "utf8");
-test("dedicated system navigation shows Automazioni", () => {
+test("optimization navigation shows Automazioni", () => {
  assert.match(src, /\| "automations";/);
- assert.match(src, /ids: \["automations", "ai-core"/);
+ assert.match(src, /ids: \["seo", "automations", "glossary"/);
  assert.match(src, /activeTab === "automations"/);
 });
 test("automation monitor is no longer loaded on Jobs", () => {
