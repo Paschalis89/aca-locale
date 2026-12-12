@@ -11,7 +11,7 @@ test("optimization navigation shows Automazioni", () => {
 });
 test("automation monitor is no longer loaded on Jobs", () => {
  assert.match(src, /if \(activeTab === "jobs"\) \{ void loadThemeDrafts\(\); \}/);
- assert.match(src, /if \(activeTab === "automations"\) \{ void loadAutomationMonitor\(\); \}/);
+ assert.match(src, /if \(activeTab === "automations"\) \{ void loadAutomationMonitor\(\); void loadAutomationPolicy\(\); \}/);
  assert.doesNotMatch(src, /aca-guided-jobs-automation"/);
 });
 test("historical snapshot is read only and existing backend API remains", () => {
@@ -21,10 +21,10 @@ test("historical snapshot is read only and existing backend API remains", () => 
  assert.match(src, /automationMonitor\?\.automaticJobs\.total/);
 });
 test("proposed configuration cannot write or activate backend scheduler", () => {
- assert.match(src, /Salva configurazione \(non disponibile\)/);
- assert.match(src, /type="button" disabled title=/);
+ assert.match(src, /Salva regole di rilevamento/);
+ assert.match(src, /Attiva scheduler \(non disponibile\)/);
  assert.match(src, /Pubblicazione automatica: disattivata/);
- assert.doesNotMatch(src, /method: "POST"[^\n]*automation/);
+ assert.doesNotMatch(src, /method:.*POST[^\n]*auto-publish/);
 });
 test("filters and activity are non-destructive; work link opens Jobs", () => {
  assert.match(src, /setAutomationScope\('ALL'\)/);

@@ -121,6 +121,8 @@ model Shop {
   aiBudgetProfile          AiBudgetProfile?
   translationChangeEvents TranslationChangeEvent[]
   glossaries              Glossary[]
+  automationPolicy AutomationPolicy?
+  automationSimulations AutomationSimulation[]
 
   @@index([status])
 }
@@ -642,4 +644,36 @@ model AiBudgetProfile {
   version Int @default(1)
   updatedAt DateTime @updatedAt
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+}
+
+// R4.8A.11C: tenant-scoped, disabled-by-default detection preferences.
+model AutomationPolicy {
+  id String @id @default(cuid())
+  shopId String @unique
+  scope String @default("SELECTED")
+  resourceTypes Json
+  mode String @default("DETECT")
+  intervalHours Int @default(6)
+  enabled Boolean @default(false)
+  autoApprove Boolean @default(false)
+  autoPublish Boolean @default(false)
+  targetLocale String @default("en")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+}
+
+// Auditable read-only preview of stored webhook records, NOT a Shopify API scan.
+model AutomationSimulation {
+  id String @id @default(cuid())
+  shopId String
+  scope String
+  resourceTypes Json
+  targetLocale String
+  inspectedEvents Int
+  matchingEvents Int
+  truncated Boolean @default(false)
+  createdAt DateTime @default(now())
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  @@index([shopId, createdAt])
 }

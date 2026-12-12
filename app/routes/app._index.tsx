@@ -451,7 +451,7 @@ export default function Index() {
   const [automationMonitor, setAutomationMonitor] = useState<AutomationMonitor | null>(null);
   const [automationMonitorError, setAutomationMonitorError] = useState<string | null>(null);
   const [automationMonitorLoading, setAutomationMonitorLoading] = useState(false);
-  // Preview-only controls. No persisted scheduler/translation-policy endpoint exists in R4.8A.10.
+  // Saved detection policy and read-only simulation; scheduler and automatic publishing remain unavailable.
   const [automationView, setAutomationView] = useState<"overview" | "rules" | "schedule" | "events">("overview");
   const [automationScope, setAutomationScope] = useState<"ALL" | "SELECTED">("SELECTED");
   const [automationTypes, setAutomationTypes] = useState<string[]>(["PRODUCT", "COLLECTION"]);
@@ -459,6 +459,12 @@ export default function Index() {
   const [automationAutoApprove, setAutomationAutoApprove] = useState(false);
   const [automationAutoPublish, setAutomationAutoPublish] = useState(false);
   const [automationInterval, setAutomationInterval] = useState("6h");
+  const [automationSaved, setAutomationSaved] = useState(false);
+  const [automationBusy, setAutomationBusy] = useState(false);
+  const [automationPolicyError, setAutomationPolicyError] = useState<string | null>(null);
+  const [automationPolicyMessage, setAutomationPolicyMessage] = useState<string | null>(null);
+  const [automationSimulationHistory, setAutomationSimulationHistory] = useState<Array<{id:string;createdAt:string;matchingEvents:number;inspectedEvents:number;truncated:boolean}>>([]);
+
   const [selectedJobId, setSelectedJobId] = useState("");
   const [selectedItemId, setSelectedItemId] = useState("");
   const [usageSummary, setUsageSummary] = useState<UsageSummary | null>(null);
@@ -722,6 +728,57 @@ export default function Index() {
     } finally {
       setOperationsLoading(false);
     }
+  };
+
+  const loadAutomationPolicy = async () => {
+    try {
+      const [policy, history] = await Promise.all([
+        apiCall('/api/backend/automation-policy', {}, false),
+        apiCall('/api/backend/automation-simulations', {}, false),
+      ]);
+      setAutomationScope(policy.scope === 'ALL' ? 'ALL' : 'SELECTED');
+      setAutomationTypes(Array.isArray(policy.resourceTypes) ? policy.resourceTypes : ['PRODUCT','COLLECTION']);
+      setAutomationMode('DETECT');
+      setAutomationAutoApprove(false);
+      setAutomationAutoPublish(false);
+      setAutomationInterval([6,12,24].includes(policy.intervalHours) ? `${policy.intervalHours}h` : '6h');
+      setAutomationSaved(true);
+      setAutomationSimulationHistory(Array.isArray(history) ? history : []);
+      setAutomationPolicyError(null);
+    } catch (error) {
+      setAutomationSaved(false);
+      setAutomationPolicyError(error instanceof Error ? error.message : 'Unable to load saved automation policy.');
+    }
+  };
+
+  const saveAutomationPolicy = async () => {
+    setAutomationBusy(true);
+    setAutomationPolicyError(null);
+    setAutomationPolicyMessage(null);
+    try {
+      await apiCall('/api/backend/automation-policy', {
+        method:'PUT', body:JSON.stringify({ scope:automationScope, resourceTypes:automationTypes,
+          mode:'DETECT', intervalHours:Number.parseInt(automationInterval,10),
+          enabled:false, autoApprove:false, autoPublish:false, targetLocale:'en' }),
+      },false);
+      setAutomationSaved(true);
+      setAutomationPolicyMessage(language === 'it' ? 'Regole di rilevamento salvate per questo negozio. Scheduler e automazioni disattivati.' : 'Detection rules saved for this shop. Scheduler and automation remain disabled.');
+    } catch (error) { setAutomationPolicyError(error instanceof Error ? error.message : 'Save failed.'); }
+    finally { setAutomationBusy(false); }
+  };
+
+  const simulateAutomation = async () => {
+    setAutomationBusy(true);
+    setAutomationPolicyError(null);
+    setAutomationPolicyMessage(null);
+    try {
+      const result = await apiCall('/api/backend/automation-simulate',{method:'POST'},false);
+      setAutomationPolicyMessage(language === 'it'
+        ? `Simulazione registrata: ${result.matchingEvents} eventi corrispondenti su ${result.inspectedEvents} webhook storici esaminati. Nessun lavoro creato.`
+        : `Simulation recorded: ${result.matchingEvents} matching events among ${result.inspectedEvents} stored webhooks. No jobs created.`);
+      await loadAutomationPolicy();
+    } catch (error) { setAutomationPolicyError(error instanceof Error ? error.message : 'Simulation failed.'); }
+    finally { setAutomationBusy(false); }
   };
 
   const loadAutomationMonitor = async () => {
@@ -1008,7 +1065,7 @@ export default function Index() {
     }
     if (activeTab === "overview") { void loadThemeDrafts(); }
     if (activeTab === "jobs") { void loadThemeDrafts(); }
-    if (activeTab === "automations") { void loadAutomationMonitor(); }
+    if (activeTab === "automations") { void loadAutomationMonitor(); void loadAutomationPolicy(); }
     if (activeTab === "review") { void loadThemeDrafts(); }
     if (activeTab === "operations") void loadOperations();
     if (activeTab === "markets") void loadMarketSnapshot();
@@ -3131,7 +3188,7 @@ export default function Index() {
                 <p>{language === 'it' ? 'Controlla webhook e worker, prepara regole e pianificazione in un unico spazio.' : 'Monitor webhooks and worker; explore rules and scheduling in one workspace.'}</p>
               </div>
               <div className="aca-automation-status"><strong>{language === 'it' ? 'Scheduler Shopify: non configurato' : 'Shopify scheduler: not configured'}</strong>
-                <small>{language === 'it' ? 'Le opzioni di Regole e Pianificazione sono anteprime locali: nessun salvataggio, nessuna esecuzione.' : 'Rules and Scheduling are local previews: no persistence or execution.'}</small></div>
+                <small>{language === 'it' ? 'Le regole di rilevamento possono essere salvate. Scheduler, DeepL e pubblicazione automatica restano non disponibili.' : 'Detection rules can be saved. Scheduler, DeepL and auto-publishing remain unavailable.'}</small></div>
             </header>
             <div className="aca-automation-nav" role="group" aria-label={language === 'it' ? 'Sezioni automazione' : 'Automation sections'}>
               {([['overview','Panoramica','Overview'],['rules','Regole','Rules'],['schedule','Pianificazione','Scheduling'],['events','Eventi e log','Events & logs']] as const).map(([id,it,en]) => (
@@ -3140,6 +3197,8 @@ export default function Index() {
               <button type="button" className="aca-btn aca-automation-refresh" disabled={automationMonitorLoading} onClick={() => void loadAutomationMonitor()}>{automationMonitorLoading ? (language === 'it' ? 'Aggiornamento…' : 'Refreshing…') : (language === 'it' ? 'Aggiorna dati' : 'Refresh data')}</button>
             </div>
             {automationMonitorError ? <InfoCallout tone="orange">{automationMonitorError}</InfoCallout> : null}
+            {automationPolicyError ? <InfoCallout tone="orange">{automationPolicyError}</InfoCallout> : null}
+            {automationPolicyMessage ? <InfoCallout tone="blue">{automationPolicyMessage}</InfoCallout> : null}
             {automationView === 'overview' ? <>
               <div className="aca-automation-hero-metrics" aria-label={language === 'it' ? 'Stato delle automazioni' : 'Automation status'}>
                 <div className="aca-automation-metric aca-automation-metric--worker"><span>{language === 'it' ? 'Worker BullMQ (processo locale)' : 'BullMQ worker (local process)'}</span><strong>{!automationMonitor?.worker ? '—' : automationMonitor.worker.state === 'RUNNING' ? (language === 'it' ? 'In esecuzione' : 'Running') : automationMonitor.worker.state === 'STOPPED' ? (language === 'it' ? 'Fermo' : 'Stopped') : (language === 'it' ? 'Non inizializzato' : 'Not initialized')}</strong><small>{language === 'it' ? 'Stato del processo backend che risponde' : 'Status of the responding backend process'}</small></div>
@@ -3148,11 +3207,11 @@ export default function Index() {
               </div>
               <div className="aca-automation-main">
                 <section className="aca-automation-panel">
-                  <h2>{language === 'it' ? 'Configurazione in anteprima' : 'Draft configuration'}</h2>
-                  <p className="aca-automation-sub">{language === 'it' ? 'Queste scelte non sono ancora salvate nel backend.' : 'These choices are not saved to the backend.'}</p>
+                  <h2>{language === 'it' ? 'Regole di rilevamento' : 'Detection rules'}</h2>
+                  <p className="aca-automation-sub">{language === 'it' ? 'Le regole vengono salvate con il pulsante in Regole. Le automazioni non si avviano.' : 'Save detection rules from Rules. No automation will run.'}</p>
                   <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Risorse selezionate' : 'Selected resources'}</span><strong>{automationScope === 'ALL' ? (language === 'it' ? 'Tutte (anteprima)' : 'All (preview)') : automationTypes.length}</strong></div>
-                  <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Modalità proposta' : 'Draft mode'}</span><strong>{automationMode === 'DETECT' ? (language === 'it' ? 'Rilevamento' : 'Detection') : automationMode === 'DEEPL' ? 'DeepL' : (language === 'it' ? 'Completa (progetto)' : 'Full (design)')}</strong></div>
-                  <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Intervallo proposto' : 'Draft interval'}</span><strong>{automationInterval}</strong></div>
+                  <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Modalità selezionata' : 'Selected mode'}</span><strong>{automationMode === 'DETECT' ? (language === 'it' ? 'Rilevamento' : 'Detection') : automationMode === 'DEEPL' ? 'DeepL' : (language === 'it' ? 'Completa (progetto)' : 'Full (design)')}</strong></div>
+                  <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Intervallo preferito' : 'Preferred interval'}</span><strong>{automationInterval}</strong></div>
                   <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Approvazione automatica' : 'Automatic approval'}</span><strong>{language === 'it' ? 'Disattivata in produzione' : 'Off in production'}</strong></div>
                   <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Pubblicazione automatica: disattivata' : 'Automatic publishing: off'}</span><strong>{language === 'it' ? 'Disattivata in produzione' : 'Off in production'}</strong></div>
                   <div className="aca-automation-actions-inline"><button type="button" className="aca-btn" onClick={() => setAutomationView('rules')}>{language === 'it' ? 'Esplora regole →' : 'Explore rules →'}</button><button type="button" className="aca-btn" onClick={() => setAutomationView('events')}>{language === 'it' ? 'Vedi eventi →' : 'See events →'}</button></div>
@@ -3173,14 +3232,14 @@ export default function Index() {
             </> : null}
             {automationView === 'rules' ? <div className="aca-automation-main">
               <section className="aca-automation-panel">
-                <h2>{language === 'it' ? '1. Ambito delle regole' : '1. Rule scope'}</h2><p className="aca-automation-sub">{language === 'it' ? 'Configurazione dimostrativa, locale alla pagina.' : 'Demonstration configuration, local to this page.'}</p>
+                <h2>{language === 'it' ? '1. Ambito delle regole' : '1. Rule scope'}</h2><p className="aca-automation-sub">{language === 'it' ? 'Le scelte di rilevamento possono essere salvate in modo sicuro per negozio.' : 'Detection settings can be safely saved per shop.'}</p>
                 <fieldset className="aca-automation-fieldset"><legend>{language === 'it' ? 'Risorse Shopify' : 'Shopify resources'}</legend>
                   <label className="aca-automation-choice"><input type="radio" name="automationScope" checked={automationScope === 'ALL'} onChange={() => setAutomationScope('ALL')}/>{language === 'it' ? 'Tutto il negozio' : 'Entire store'}</label>
                   <label className="aca-automation-choice"><input type="radio" name="automationScope" checked={automationScope === 'SELECTED'} onChange={() => setAutomationScope('SELECTED')}/>{language === 'it' ? 'Solo risorse selezionate' : 'Selected resource types only'}</label>
                   {automationScope === 'SELECTED' ? <div className="aca-automation-types">{([['PRODUCT','Prodotti','Products'],['COLLECTION','Collezioni','Collections'],['PAGE','Pagine','Pages'],['BLOG','Blog','Blogs'],['ARTICLE','Articoli','Articles'],['THEME','Temi','Themes']] as const).map(([type,it,en]) => <label key={type}><input type="checkbox" checked={automationTypes.includes(type)} onChange={(event) => setAutomationTypes(prev => event.target.checked ? [...prev,type] : prev.filter(entry => entry !== type))}/>{language === 'it' ? it : en}</label>)}</div> : null}
                 </fieldset>
                 <h2>{language === 'it' ? '2. Livello di automazione' : '2. Automation level'}</h2>
-                <fieldset className="aca-automation-fieldset"><legend>{language === 'it' ? 'Modalità proposta' : 'Draft mode'}</legend>
+                <fieldset className="aca-automation-fieldset"><legend>{language === 'it' ? 'Modalità selezionata' : 'Selected mode'}</legend>
                   <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'DETECT'} onChange={() => setAutomationMode('DETECT')}/>{language === 'it' ? 'Solo rilevamento' : 'Detection only'}</label>
                   <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'DEEPL'} onChange={() => setAutomationMode('DEEPL')}/>{language === 'it' ? 'Proposte DeepL con revisione manuale' : 'DeepL drafts with manual review'}</label>
                   <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'FULL'} onChange={() => setAutomationMode('FULL')}/>{language === 'it' ? 'Automazione completa (solo anteprima)' : 'Full automation (preview only)'}</label>
@@ -3192,12 +3251,12 @@ export default function Index() {
                 <label className="aca-automation-toggle-preview"><input type="checkbox" checked={automationAutoApprove} onChange={(event) => setAutomationAutoApprove(event.target.checked)}/><span><strong>{language === 'it' ? 'Approvazione automatica (proposta)' : 'Automatic approval (draft)'}</strong><small>{language === 'it' ? 'Richiederà un criterio di qualità verificabile e registro audit.' : 'Requires auditable quality criteria.'}</small></span></label>
                 <label className="aca-automation-toggle-preview"><input type="checkbox" checked={automationAutoPublish} onChange={(event) => setAutomationAutoPublish(event.target.checked)}/><span><strong>{language === 'it' ? 'Pubblicazione automatica (proposta)' : 'Automatic publishing (draft)'}</strong><small>{language === 'it' ? 'Richiederà digest Shopify, controllo versioni e blocco sovrascritture.' : 'Requires Shopify digest, freshness and overwrite protections.'}</small></span></label>
                 <div className="aca-automation-guide">{language === 'it' ? 'Sicurezza: entrambe sono disattivate in produzione. Per abilitarle servirà una release backend dedicata con consenso esplicito, test e audit.' : 'Safety: both remain disabled in production. Enabling them requires a dedicated backend release with explicit consent, tests and audit.'}</div>
-                <button type="button" className="aca-btn aca-btn-primary" disabled title={language === 'it' ? 'Backend non implementato' : 'Backend not implemented'}>{language === 'it' ? 'Salva configurazione (non disponibile)' : 'Save configuration (unavailable)'}</button><button type="button" className="aca-btn" onClick={() => setAutomationView('schedule')}>{language === 'it' ? 'Continua alla pianificazione →' : 'Continue to scheduling →'}</button>
+                <button type="button" className="aca-btn aca-btn-primary" disabled={automationBusy || automationMode !== 'DETECT' || automationAutoApprove || automationAutoPublish || (automationScope === 'SELECTED' && !automationTypes.length)} onClick={() => void saveAutomationPolicy()}>{automationBusy ? (language === 'it' ? 'Salvataggio…' : 'Saving…') : (language === 'it' ? 'Salva regole di rilevamento' : 'Save detection rules')}</button><button type="button" className="aca-btn" onClick={() => setAutomationView('schedule')}>{language === 'it' ? 'Continua alla pianificazione →' : 'Continue to scheduling →'}</button>
               </section>
             </div> : null}
             {automationView === 'schedule' ? <div className="aca-automation-main">
               <section className="aca-automation-panel">
-                <h2>{language === 'it' ? 'Intervallo di riconciliazione' : 'Reconciliation interval'}</h2><p className="aca-automation-sub">{language === 'it' ? 'Scegli una frequenza da valutare. La scelta non viene salvata né attivata.' : 'Choose a draft frequency. It is not saved or activated.'}</p>
+                <h2>{language === 'it' ? 'Intervallo di riconciliazione' : 'Reconciliation interval'}</h2><p className="aca-automation-sub">{language === 'it' ? 'Salva l’intervallo preferito da Regole. Non avvia uno scheduler.' : 'Save a preferred interval in Rules. This does not start a scheduler.'}</p>
                 <fieldset className="aca-automation-fieldset"><legend>{language === 'it' ? 'Frequenza proposta' : 'Draft frequency'}</legend>
                   {([['6h','6'],['12h','12'],['24h','24']] as const).map(([value,hours]) => <label key={value} className="aca-automation-choice"><input type="radio" name="automationInterval" checked={automationInterval === value} onChange={() => setAutomationInterval(value)}/>{language === 'it' ? `Ogni ${hours} ore` : `Every ${hours} hours`}</label>)}
                 </fieldset>
@@ -3206,10 +3265,11 @@ export default function Index() {
               <section className="aca-automation-panel">
                 <h2>{language === 'it' ? 'Stato della pianificazione' : 'Scheduling status'}</h2>
                 <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Stato' : 'Status'}</span><strong>{language === 'it' ? 'Non implementato' : 'Not implemented'}</strong></div>
-                <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Intervallo scelto' : 'Selected interval'}</span><strong>{automationInterval} ({language === 'it' ? 'anteprima' : 'preview'})</strong></div>
+                <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Intervallo preferito' : 'Preferred interval'}</span><strong>{automationInterval} ({automationSaved ? (language === 'it' ? 'caricato / modificabile' : 'loaded / editable') : (language === 'it' ? 'non caricato' : 'not loaded')})</strong></div>
                 <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Ultima esecuzione scheduler' : 'Last scheduler run'}</span><strong>—</strong></div>
                 <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Prossima esecuzione' : 'Next run'}</span><strong>{language === 'it' ? 'Non prevista' : 'Not scheduled'}</strong></div>
                 <div className="aca-automation-save"><button className="aca-btn aca-btn-primary" type="button" disabled title={language === 'it' ? 'Richiede persistenza e scheduler backend' : 'Backend persistence and scheduler required'}>{language === 'it' ? 'Attiva scheduler (non disponibile)' : 'Enable scheduler (unavailable)'}</button></div>
+                <button type="button" className="aca-btn" disabled={automationBusy} onClick={() => void simulateAutomation()}>{language === 'it' ? 'Simula webhook storici (senza Shopify)' : 'Simulate stored webhooks (no Shopify)'}</button>
                 <button type="button" className="aca-btn" onClick={() => setActiveTab('scanner')}>{language === 'it' ? 'Apri scansione QA esistente →' : 'Open existing QA scanner →'}</button>
               </section>
             </div> : null}
@@ -3227,6 +3287,8 @@ export default function Index() {
               <section className="aca-automation-panel">
                 <h2>{language === 'it' ? 'Eventi falliti e cronologia scheduler' : 'Failed events and scheduler history'}</h2>
                 {automationMonitor?.recentFailures.length ? <div className="aca-automation-failures">{automationMonitor.recentFailures.map(event => <div key={event.id}><strong>{event.resourceType}</strong><span>{event.topic}</span><span>{event.attempts} {language === 'it' ? 'tentativi' : 'attempts'}</span><small>{new Date(event.createdAt).toLocaleString(language === 'it' ? 'it-IT' : 'en-US')}</small></div>)}</div> : <div className="aca-automation-empty">{automationMonitor ? (language === 'it' ? 'Nessun webhook fallito nello storico disponibile.' : 'No failed webhooks in the available history.') : (language === 'it' ? 'Carica i dati per vedere gli eventi.' : 'Load data to see events.')}</div>}
+                <h3>{language === 'it' ? 'Simulazioni manuali recenti' : 'Recent manual simulations'}</h3>
+                {automationSimulationHistory.length ? automationSimulationHistory.map(run => <div className="aca-automation-summary-row" key={run.id}><span>{new Date(run.createdAt).toLocaleString(language === 'it' ? 'it-IT' : 'en-US')}</span><strong>{run.matchingEvents} / {run.inspectedEvents} {run.truncated ? '(limite 500)' : ''}</strong></div>) : <div className="aca-automation-empty">{language === 'it' ? 'Nessuna simulazione ancora registrata.' : 'No simulations recorded yet.'}</div>}
                 <div className="aca-automation-guide">{language === 'it' ? 'Nessuna esecuzione scheduler: la riconciliazione periodica non è ancora implementata.' : 'No scheduler runs: periodic reconciliation is not yet implemented.'}</div>
                 <button type="button" className="aca-btn" onClick={() => setActiveTab('jobs')}>{language === 'it' ? 'Apri tutti i lavori →' : 'Open all jobs →'}</button>
               </section>

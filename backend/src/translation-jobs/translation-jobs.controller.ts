@@ -4,6 +4,7 @@ import {
   Get,
   Param,
   Optional,
+  Put,
   Post,
   Query,
   UseGuards,
@@ -47,6 +48,7 @@ import { TranslationJobsService } from './translation-jobs.service.js';
 
 import { TranslationQueueService } from './translation-queue.service.js';
 import { TranslationAutomationMonitorService } from './translation-automation-monitor.service.js';
+import { AutomationPolicyService } from './automation-policy.service.js';
 
 @ApiTags('Translation Jobs')
 @ApiBearerAuth()
@@ -66,6 +68,7 @@ export class TranslationJobsController {
 
     private readonly translationQueueService: TranslationQueueService,
     @Optional() private readonly automationMonitor?: TranslationAutomationMonitorService,
+    @Optional() private readonly automationPolicy?: AutomationPolicyService,
   ) {}
 
   @Post()
@@ -142,6 +145,26 @@ export class TranslationJobsController {
   @ApiOperation({ summary: 'Shop-scoped, read-only 30-day automation and recovery snapshot' })
   automationMonitorStatus(@CurrentShop() shop: ShopifyAuthContext) {
     return this.automationMonitor!.get(shop.shopDomain);
+  }
+
+  @Get('automation/policy')
+  automationPolicyGet(@CurrentShop() shop: ShopifyAuthContext) {
+    return this.automationPolicy!.get(shop.shopDomain);
+  }
+
+  @Put('automation/policy')
+  automationPolicySave(@CurrentShop() shop: ShopifyAuthContext, @Body() body: unknown) {
+    return this.automationPolicy!.save(shop.shopDomain, body);
+  }
+
+  @Post('automation/simulate')
+  automationSimulate(@CurrentShop() shop: ShopifyAuthContext) {
+    return this.automationPolicy!.simulate(shop.shopDomain);
+  }
+
+  @Get('automation/simulations')
+  automationSimulations(@CurrentShop() shop: ShopifyAuthContext) {
+    return this.automationPolicy!.history(shop.shopDomain);
   }
 
   @Get(':id/queue')

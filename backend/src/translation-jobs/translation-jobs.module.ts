@@ -21,6 +21,7 @@ import { TranslationJobsService } from './translation-jobs.service.js';
 
 import { TranslationQueueService } from './translation-queue.service.js';
 import { TranslationAutomationMonitorService } from './translation-automation-monitor.service.js';
+import { AutomationPolicyService } from './automation-policy.service.js';
 
 @Module({
   imports: [
@@ -35,7 +36,7 @@ import { TranslationAutomationMonitorService } from './translation-automation-mo
 
   controllers: [TranslationJobsController, ThemeTranslationDraftsController],
 
-  providers: [TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, ThemeTranslationDraftsService, ThemeDraftTranslationService],
+  providers: [TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, AutomationPolicyService, ThemeTranslationDraftsService, ThemeDraftTranslationService],
 
   exports: [TranslationJobsService, TranslationQueueService],
 })
