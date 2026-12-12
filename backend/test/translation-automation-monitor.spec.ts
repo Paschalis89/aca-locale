@@ -20,7 +20,11 @@ describe('Translation automation monitor (read only)', () => {
         count: vi.fn().mockResolvedValue(1),
       },
     } as any;
-    const report = await new TranslationAutomationMonitorService(prisma).get('shop.myshopify.com');
+    const runtime = { workerRuntimeSnapshot: vi.fn().mockReturnValue({ state: 'RUNNING', queueInitialized: true, recoveryConfigured: true, observedAt: '2026-12-12T00:00:00.000Z', scope: 'LOCAL_BACKEND_PROCESS' }) } as any;
+    const report = await new TranslationAutomationMonitorService(prisma, runtime).get('shop.myshopify.com');
+    expect(runtime.workerRuntimeSnapshot).toHaveBeenCalledOnce();
+    expect(report.worker).toMatchObject({ state: 'RUNNING', scope: 'LOCAL_BACKEND_PROCESS' });
+    expect(report.scheduler).toMatchObject({ state: 'NOT_IMPLEMENTED', enabled: false });
     expect(report.events).toMatchObject({ COMPLETED: 3, FAILED: 1, PROCESSING: 0, total: 4 });
     expect(report.automaticJobs).toMatchObject({ total: 2, stages: { AI_REVIEW: 2 } });
     expect(report.pendingRetries).toBe(1);

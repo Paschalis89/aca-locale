@@ -43,7 +43,7 @@ describe('v0.9.17.1 Product isolation', () => {
   it('restricts the Prisma translation job candidate query to the exact Product GID and shop', async () => {
     const tx: any = {
       $queryRaw: vi.fn().mockResolvedValue([{ locked: 1 }]),
-      translationState: { findMany: vi.fn().mockResolvedValue([]) },
+      translationState: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0) },
     };
     const prisma: any = {
       shop: { findUnique: vi.fn().mockResolvedValue(shop()) },

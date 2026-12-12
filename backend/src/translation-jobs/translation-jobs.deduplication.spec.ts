@@ -30,7 +30,7 @@ const candidate = (digest: string) => ({
 function mockDb(existing: { fieldId: string; sourceDigest: string }[], digest = 'digest-1') {
   const tx = {
     $queryRaw: vi.fn().mockResolvedValue([{ pg_advisory_xact_lock: null }]),
-    translationState: { findMany: vi.fn().mockResolvedValue([candidate(digest)]) },
+    translationState: { findMany: vi.fn().mockResolvedValue([candidate(digest)]), count: vi.fn().mockResolvedValue(0) },
     translationJobItem: { findMany: vi.fn().mockResolvedValue(existing) },
     translationJob: {
       findUnique: vi.fn().mockResolvedValue(null),
@@ -51,7 +51,7 @@ describe('TranslationJobsService snapshot deduplication', () => {
     const { service, tx } = mockDb([{ fieldId: 'field-1', sourceDigest: 'digest-1' }]);
     await expect(service.create('shop.myshopify.com', {
       targetLocale: 'en', resourceTypes: ['PRODUCT'], maxItems: 1,
-    } as any)).rejects.toThrow('No eligible');
+    } as any)).rejects.toThrow('Eligible translation fields are already assigned to existing jobs.');
     expect(tx.translationJob.create).not.toHaveBeenCalled();
     expect(tx.$queryRaw).toHaveBeenCalledOnce();
   });

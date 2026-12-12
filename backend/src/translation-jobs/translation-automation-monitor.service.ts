@@ -1,10 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { TranslationQueueService } from './translation-queue.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 
 /** Read-only, tenant-scoped operational view of existing webhook recovery and BullMQ jobs. */
 @Injectable()
 export class TranslationAutomationMonitorService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly queueRuntime: TranslationQueueService) {}
 
   async get(shopifyDomain: string) {
     const shop = await this.prisma.shop.findUnique({
@@ -54,8 +55,10 @@ export class TranslationAutomationMonitorService {
       automaticJobs: { total: Object.values(jobStatusCounts).reduce((a,b) => a+b,0), stages: stageCounts, statuses: jobStatusCounts },
       pendingRetries: delayed,
       recentFailures,
+      worker: this.queueRuntime.workerRuntimeSnapshot(),
+      scheduler: { state: 'NOT_IMPLEMENTED', enabled: false, purpose: 'SHOPIFY_RECONCILIATION', lastRunAt: null, nextRunAt: null },
       advisoryOnly: true,
-      note: 'Historical database snapshot; counts do not prove live worker availability. No retry or publication is triggered.',
+      note: 'Historical shop-scoped data and local-process worker state. No scheduler, retry, translation or publication is triggered by this endpoint.',
     };
   }
 }

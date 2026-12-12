@@ -16,7 +16,7 @@ test("automation monitor is no longer loaded on Jobs", () => {
 });
 test("historical snapshot is read only and existing backend API remains", () => {
  assert.match(src, /translation-automation-monitor/);
- assert.match(src, /Stato scheduler non verificato/);
+ assert.match(src, /Scheduler Shopify: non configurato/);
  assert.match(src, /automationMonitor\?\.events\.total/);
  assert.match(src, /automationMonitor\?\.automaticJobs\.total/);
 });

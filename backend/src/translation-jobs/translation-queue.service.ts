@@ -151,6 +151,17 @@ export class TranslationQueueService implements OnModuleInit, OnModuleDestroy {
     (this.recoveryTimer as unknown as { unref?: () => void }).unref?.();
   }
 
+  /** Local-process status only. Does not expose cross-shop queue totals or claim Redis health. */
+  workerRuntimeSnapshot() {
+    return {
+      state: !this.worker ? 'NOT_INITIALIZED' : this.worker.isRunning() ? 'RUNNING' : 'STOPPED',
+      queueInitialized: Boolean(this.queue),
+      recoveryConfigured: Boolean(this.recoveryTimer),
+      observedAt: new Date().toISOString(),
+      scope: 'LOCAL_BACKEND_PROCESS',
+    };
+  }
+
   async onModuleDestroy() {
     if (this.recoveryTimer) {
       clearInterval(this.recoveryTimer);

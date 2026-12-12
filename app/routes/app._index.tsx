@@ -168,6 +168,8 @@ type AutomationMonitor = {
   automaticJobs: { total: number; stages: Record<string, number>; statuses: Record<string, number> };
   pendingRetries: number;
   recentFailures: Array<{ id: string; topic: string; resourceType: string; attempts: number; createdAt: string }>;
+  worker?: { state: 'RUNNING' | 'STOPPED' | 'NOT_INITIALIZED'; queueInitialized: boolean; recoveryConfigured: boolean; observedAt: string; scope: string };
+  scheduler?: { state: 'NOT_IMPLEMENTED'; enabled: false; purpose: string; lastRunAt: null; nextRunAt: null };
   note: string;
 };
 
@@ -3126,8 +3128,8 @@ export default function Index() {
               <div><h1>{language === "it" ? "Automazioni Shopify" : "Shopify automations"}</h1>
                 <p>{language === "it" ? "Monitora le modifiche Shopify e prepara il flusso di traduzione, mantenendo approvazione e pubblicazione manuali." : "Monitor Shopify changes and plan translation workflows. Approval and publication remain manual."}</p>
               </div>
-              <div className="aca-automation-status"><strong>{language === "it" ? "Stato scheduler non verificato" : "Scheduler status unverified"}</strong>
-                <small>{language === "it" ? "Lo snapshot storico non conferma worker attivi. Nessuna automazione viene avviata da questa pagina." : "Historical snapshots do not establish worker availability. This page does not start automation."}</small></div>
+              <div className="aca-automation-status"><strong>{language === "it" ? "Scheduler Shopify: non configurato" : "Shopify scheduler: not configured"}</strong>
+                <small>{language === "it" ? "La riconciliazione periodica non è ancora implementata; nessuna automazione viene avviata da questa pagina." : "Periodic reconciliation is not yet implemented; no automation is started from this page."}</small></div>
             </div>
             <div className="aca-automation-nav" role="group" aria-label={language === "it" ? "Sezioni automazione" : "Automation sections"}>
               {([['overview','Panoramica','Overview'],['rules','Regole','Rules'],['schedule','Pianificazione','Scheduling'],['events','Eventi e log','Events and logs']] as const).map(([id,it,en]) => (
@@ -3136,6 +3138,11 @@ export default function Index() {
               <button type="button" className="aca-btn aca-automation-refresh" disabled={automationMonitorLoading} onClick={() => void loadAutomationMonitor()}>{automationMonitorLoading ? (language === 'it' ? 'Aggiornamento…' : 'Refreshing…') : (language === 'it' ? 'Aggiorna dati' : 'Refresh data')}</button>
             </div>
             {automationMonitorError ? <InfoCallout tone="orange">{automationMonitorError}</InfoCallout> : null}
+            <div className="aca-automation-metrics" aria-label={language === 'it' ? 'Stato operativo automazioni' : 'Automation runtime status'}>
+              <div className="aca-automation-metric"><span>{language === 'it' ? 'Worker BullMQ (processo locale)' : 'BullMQ worker (local process)'}</span><strong>{!automationMonitor?.worker ? '—' : automationMonitor.worker.state === 'RUNNING' ? (language === 'it' ? 'In esecuzione' : 'Running') : automationMonitor.worker.state === 'STOPPED' ? (language === 'it' ? 'Fermo' : 'Stopped') : (language === 'it' ? 'Non inizializzato' : 'Not initialized')}</strong></div>
+              <div className="aca-automation-metric"><span>{language === 'it' ? 'Scheduler riconciliazione Shopify' : 'Shopify reconciliation scheduler'}</span><strong>{language === 'it' ? 'Non configurato' : 'Not configured'}</strong></div>
+              <div className="aca-automation-metric"><span>{language === 'it' ? 'Recupero job worker' : 'Worker job recovery'}</span><strong>{automationMonitor?.worker ? automationMonitor.worker.recoveryConfigured ? (language === 'it' ? 'Configurato' : 'Configured') : (language === 'it' ? 'Non attivo' : 'Inactive') : '—'}</strong></div>
+            </div>
             <div className="aca-automation-metrics">
               {[
                 { label: language === 'it' ? 'Eventi ricevuti (30 giorni)' : 'Received events (30 days)', value: automationMonitor?.events.total },
@@ -3181,7 +3188,7 @@ export default function Index() {
                 </section>
               </div>
             </div>
-            <p className="aca-automation-disclaimer">{language === 'it' ? `Snapshot: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('it-IT') : 'non caricato'}. Le metriche sono storiche; non indicano che uno scheduler sia attivo.` : `Snapshot: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('en-US') : 'not loaded'}. These metrics are historical, not proof of an active scheduler.`}</p>
+            <p className="aca-automation-disclaimer">{language === 'it' ? `Snapshot: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('it-IT') : 'non caricato'}. Le metriche degli eventi sono storiche; lo stato del worker riguarda soltanto il processo backend che risponde.` : `Snapshot: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('en-US') : 'not loaded'}. Event metrics are historical; worker state applies only to the backend process answering the request.`}</p>
           </div>
         ) : null}
 
