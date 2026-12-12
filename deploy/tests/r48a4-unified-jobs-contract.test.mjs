@@ -10,8 +10,9 @@ const jobs = source.slice(start, end);
 
 test('Theme drafts and standard jobs share one displayed work list', () => {
   assert.match(jobs, /Tutti i lavori di traduzione/);
-  assert.match(jobs, /unifiedJobs\.map\(entry => entry\.kind === "STANDARD"/);
-  assert.match(jobs, /<JobListItem/);
+  assert.match(jobs, /visibleUnifiedJobs\.map\(entry => entry\.kind === "STANDARD"/);
+  assert.match(source, /const visibleUnifiedJobs = unifiedJobs\.slice/);
+  assert.match(jobs, /aca-guided-job-row/);
   assert.match(jobs, /aca-unified-theme-job/);
   assert.doesNotMatch(jobs, /<Card title=\{language === "it" \? "Lavori temi Shopify"/);
 });
