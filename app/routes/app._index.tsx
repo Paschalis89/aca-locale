@@ -993,6 +993,7 @@ export default function Index() {
     if (activeTab === "scanner" && !scannerLocales && !scannerLocalesLoading && !scannerLocalesError) {
       void loadScannerLocales();
     }
+    if (activeTab === "overview") { void loadThemeDrafts(); }
     if (activeTab === "jobs") { void loadAutomationMonitor(); void loadThemeDrafts(); }
     if (activeTab === "review") { void loadThemeDrafts(); }
     if (activeTab === "operations") void loadOperations();
@@ -2281,6 +2282,9 @@ export default function Index() {
           <OverviewTab
             jobs={jobs}
             reviewQueue={reviewQueue}
+            themeDrafts={themeDrafts}
+            totalReviewCount={(reviewPageData?.total ?? reviewQueue.length) + themeDrafts.reduce((sum, draft) => sum + draft.selectedFields.filter(field => field.itemStatus === "NEEDS_REVIEW").length, 0)}
+            publishedCount={dashboardStats.publishedItems + themeDrafts.reduce((sum, draft) => sum + draft.selectedFields.filter(field => field.itemStatus === "PUBLISHED").length, 0)}
             usageSummary={usageSummary}
             loadingUsage={loadingUsage}
             usageError={usageError}
@@ -2288,7 +2292,15 @@ export default function Index() {
             formatDateTime={formatDateTime}
             statusBadge={statusBadge}
             onGoToJobs={() => setActiveTab("jobs")}
-            onGoToReview={() => setActiveTab("review")}
+            onGoToReview={() => { setReviewStatus("ALL"); setActiveTab("review"); }}
+            onGoToPublish={() => { setReviewStatus("APPROVED"); setReviewOrigin("ALL"); setReviewPageNumber(1); setActiveTab("review"); }}
+            onSelectTheme={(draftId) => {
+              setSelectedThemeDraftId(draftId);
+              setSelectedThemeReviewKey(null);
+              setReviewStatus("ALL");
+              setReviewOrigin("THEME");
+              setActiveTab("review");
+            }}
             onGoToScanner={() => setActiveTab("scanner")}
             onSelectJob={(jobId) => {
               setSelectedJobId(jobId);
@@ -4694,6 +4706,9 @@ export default function Index() {
 function OverviewTab({
   jobs,
   reviewQueue,
+  themeDrafts,
+  totalReviewCount,
+  publishedCount,
   usageSummary,
   loadingUsage,
   usageError,
@@ -4702,12 +4717,17 @@ function OverviewTab({
   statusBadge,
   onGoToJobs,
   onGoToReview,
+  onGoToPublish,
   onGoToScanner,
   onSelectJob,
   onSelectReview,
+  onSelectTheme,
 }: {
   jobs: TranslationJob[];
   reviewQueue: Array<{ job: TranslationJob; item: JobItem }>;
+  themeDrafts: Array<{ id: string; resourceGid: string; themeId: string; targetLocale: string; status: string; createdAt: string; selectedFields: Array<{ key: string; itemStatus?: string }> }>;
+  totalReviewCount: number;
+  publishedCount: number;
   usageSummary: UsageSummary | null;
   loadingUsage: boolean;
   usageError: string | null;
@@ -4716,96 +4736,128 @@ function OverviewTab({
   statusBadge: (status?: string) => ReactNode;
   onGoToJobs: () => void;
   onGoToReview: () => void;
+  onGoToPublish: () => void;
   onGoToScanner: () => void;
   onSelectJob: (jobId: string) => void;
   onSelectReview: (jobId: string, itemId: string) => void;
+  onSelectTheme: (draftId: string) => void;
 }) {
   const language = useContext(UiLanguageContext);
-  const active = jobs.filter(
-    (job) => job.status === "QUEUED" || job.status === "RUNNING",
-  );
+  const it = language === "it";
+  const [activityFilter, setActivityFilter] = useState<"ALL" | "JOB" | "THEME" | "REVIEW">("ALL");
+  const activeJobs = jobs.filter(job => job.status === "QUEUED" || job.status === "RUNNING");
+  const approvedStandard = jobs.flatMap(job => job.items ?? []).filter(item => item.status === "APPROVED").length;
+  const approvedThemes = themeDrafts.reduce((sum, draft) => sum + draft.selectedFields.filter(field => field.itemStatus === "APPROVED").length, 0);
+  const readyToPublish = approvedStandard + approvedThemes;
+  const attentionJobs = jobs.filter(job => job.status === "FAILED" || job.status === "PARTIAL");
+  const attentionItems = reviewQueue.slice(0, 3);
+  const activities = [
+    ...jobs.map(job => ({
+      id: `job:${job.id}`, type: "JOB" as const, date: job.createdAt,
+      title: it ? "Lavoro di traduzione" : "Translation job",
+      description: `${job.sourceLocale.toUpperCase()} → ${job.targetLocale.toUpperCase()} · ${job.completedItems}/${job.totalItems} ${it ? "elementi" : "items"}`,
+      status: job.status, action: () => onSelectJob(job.id),
+    })),
+    ...themeDrafts.map(draft => ({
+      id: `theme:${draft.id}`, type: "THEME" as const, date: draft.createdAt,
+      title: it ? "Bozza tema Shopify" : "Shopify theme draft",
+      description: `${draft.targetLocale.toUpperCase()} · ${draft.selectedFields.length} ${it ? "campi" : "fields"} · ${draft.resourceGid.split("/").pop() ?? draft.themeId}`,
+      status: draft.status, action: () => onSelectTheme(draft.id),
+    })),
+    ...reviewQueue.slice(0, 5).map(({ job, item }) => ({
+      id: `review:${item.id}`, type: "REVIEW" as const, date: job.createdAt,
+      title: item.field?.key ?? (it ? "Campo da revisionare" : "Field to review"),
+      description: `${job.sourceLocale.toUpperCase()} → ${job.targetLocale.toUpperCase()} · ${it ? "Revisione" : "Review"}`,
+      status: item.status, action: () => onSelectReview(job.id, item.id),
+    })),
+  ].filter(item => activityFilter === "ALL" || item.type === activityFilter)
+    .sort((a, b) => Date.parse(b.date) - Date.parse(a.date))
+    .slice(0, 7);
+
+  const workflow = [
+    { number: "01", name: it ? "Scansione" : "Scan", detail: it ? "Individua contenuti mancanti o da aggiornare." : "Find missing or outdated content.", count: it ? "Controlla Shopify" : "Inspect Shopify", action: it ? "Apri scanner" : "Open scanner", color: "green", onClick: onGoToScanner },
+    { number: "02", name: it ? "Lavori" : "Jobs", detail: it ? "Organizza e gestisci le traduzioni." : "Organize and manage translations.", count: `${jobs.length} ${it ? "lavori caricati" : "loaded jobs"}`, action: it ? "Gestisci lavori" : "Manage jobs", color: "blue", onClick: onGoToJobs },
+    { number: "03", name: it ? "Revisione" : "Review", detail: it ? "Verifica e approva i contenuti tradotti." : "Check and approve translations.", count: `${totalReviewCount} ${it ? "da esaminare" : "to review"}`, action: it ? "Apri revisione" : "Open review", color: "orange", onClick: onGoToReview },
+    { number: "04", name: it ? "Pubblicazione" : "Publishing", detail: it ? "Pubblica singolarmente i campi approvati." : "Publish approved fields individually.", count: `${readyToPublish} ${it ? "approvati caricati" : "loaded approved"}`, action: it ? "Vai ai contenuti approvati" : "View approved fields", color: "green", onClick: onGoToPublish },
+  ];
 
   return (
-    <div className="aca-overview-grid">
-      <div className="aca-column-stack">
-        <Card title={uiTranslate("Quick Actions", language)} subtitle={uiTranslate("Start from the most common operational tasks.", language)}>
-          <div className="aca-quick-grid">
-            <QuickAction title={uiTranslate("Scan Store", language)} text="Refresh Shopify translation state before creating jobs." color={ACA.green} onClick={onGoToScanner} />
-            <QuickAction title={uiTranslate("Create / Manage Jobs", language)} text="Translate missing or outdated fields in the background." color={ACA.blue} onClick={onGoToJobs} />
-            <QuickAction title={uiTranslate("Review Queue", language)} text={`${reviewQueue.length} ${uiTranslate("items currently waiting for a decision.", language)}`} color={ACA.orange} onClick={onGoToReview} />
+    <div className="aca-home-dashboard">
+      <section className="aca-home-panel aca-home-workflow" aria-label={it ? "Workflow guidato" : "Guided workflow"}>
+        <div className="aca-home-section-head">
+          <span className="aca-home-section-symbol" aria-hidden="true">◈</span>
+          <div>
+            <h2>{it ? "Workflow guidato" : "Guided workflow"}</h2>
+            <p>{it ? "Dalla scansione alla pubblicazione: quattro passaggi, un solo percorso." : "From scanning to publishing: four steps, one clear path."}</p>
           </div>
-        </Card>
-
-        <Card title={uiTranslate("Recent Jobs", language)} subtitle={uiTranslate("Latest translation activity.", language)}>
-          {jobs.length === 0 ? (
-            <EmptyState title={uiTranslate("No jobs yet", language)} text={uiTranslate("Scan Shopify and create your first translation job.", language)} />
-          ) : (
-            <div className="aca-overview-job-list">
-              {jobs.slice(0, 6).map((job) => (
-                <button key={job.id} type="button" className="aca-overview-job" onClick={() => onSelectJob(job.id)}>
-                  <div>
-                    <strong>{job.sourceLocale} → {job.targetLocale}</strong>
-                    <div className="aca-muted-small">{job.provider ?? "—"} · {formatDateTime(job.createdAt)}</div>
-                  </div>
-                  <div style={{ textAlign: "right" }}>
-                    {statusBadge(job.status)}
-                    <div className="aca-muted-small" style={{ marginTop: 6 }}>{job.completedItems}/{job.totalItems}</div>
-                  </div>
-                </button>
-              ))}
+        </div>
+        <div className="aca-home-steps">
+          {workflow.map(step => (
+            <div className={`aca-home-step aca-home-step--${step.color}`} key={step.number}>
+              <div className="aca-home-step-top"><span className="aca-home-step-number">{step.number}</span><span className="aca-home-step-count">{step.count}</span></div>
+              <h3>{step.name}</h3>
+              <p>{step.detail}</p>
+              <button type="button" className="aca-home-step-action" onClick={step.onClick}>{step.action}<span aria-hidden="true"> →</span></button>
             </div>
-          )}
-        </Card>
-      </div>
+          ))}
+        </div>
+        <p className="aca-home-footnote">{it ? "Le azioni aprono gli strumenti esistenti. Nessuna traduzione viene pubblicata automaticamente." : "Actions open existing tools. No translation is published automatically."}</p>
+      </section>
 
-      <div className="aca-column-stack">
-        <Card title={uiTranslate("Operations", language)} subtitle={uiTranslate("Current queue and review workload.", language)}>
-          <div className="aca-stat-grid-3">
-            <MiniStat label={uiTranslate("Active jobs", language)} value={String(active.length)} />
-            <MiniStat label={uiTranslate("Review items", language)} value={String(reviewQueue.length)} />
-            <MiniStat label={uiTranslate("Recent jobs", language)} value={String(jobs.length)} />
+      <div className="aca-home-body">
+        <section className="aca-home-panel aca-home-feed" aria-label={it ? "Attività recenti" : "Recent activity"}>
+          <div className="aca-home-section-head aca-home-feed-head">
+            <span className="aca-home-section-symbol aca-home-symbol-blue" aria-hidden="true">▤</span>
+            <div className="aca-home-heading-flex"><h2>{it ? "Attività recenti" : "Recent activity"}</h2><p>{it ? "Lavori, bozze tema e revisioni, tutti nello stesso elenco." : "Jobs, theme drafts and reviews in one list."}</p></div>
+            <select className="aca-home-filter" aria-label={it ? "Filtra attività" : "Filter activity"} value={activityFilter} onChange={event => setActivityFilter(event.target.value as typeof activityFilter)}>
+              <option value="ALL">{it ? "Tutte le attività" : "All activity"}</option>
+              <option value="JOB">{it ? "Lavori" : "Jobs"}</option>
+              <option value="THEME">{it ? "Bozze tema" : "Theme drafts"}</option>
+              <option value="REVIEW">{it ? "Revisioni" : "Reviews"}</option>
+            </select>
           </div>
+          {activities.length ? <div className="aca-home-activity-list">
+            {activities.map(item => (
+              <button type="button" key={item.id} className="aca-home-activity" onClick={item.action}>
+                <span className={`aca-home-activity-icon aca-home-activity-icon--${item.type.toLowerCase()}`} aria-hidden="true">{item.type === "THEME" ? "◈" : item.type === "REVIEW" ? "✎" : "▤"}</span>
+                <span className="aca-home-activity-info"><strong>{item.title}</strong><small>{item.description}</small><small>{formatDateTime(item.date)}</small></span>
+                <span className="aca-home-activity-status">{statusBadge(item.status)}</span>
+                <span className="aca-home-chevron" aria-hidden="true">›</span>
+              </button>
+            ))}
+          </div> : <div className="aca-home-empty">{it ? "Nessuna attività per questo filtro." : "No activity for this filter."}</div>}
+          <button type="button" className="aca-home-text-link" onClick={onGoToJobs}>{it ? "Apri tutti i lavori" : "Open all jobs"} →</button>
+        </section>
 
-          {reviewQueue.length > 0 ? (
-            <div style={{ marginTop: 18 }}>
-              <h3 style={sectionHeadingStyle}><UiText value="Needs attention" /></h3>
-              <div className="aca-review-list">
-                {reviewQueue.slice(0, 4).map(({ job, item }) => (
-                  <button key={item.id} type="button" className="aca-review-row" onClick={() => onSelectReview(job.id, item.id)}>
-                    <div>
-                      <strong>{item.field?.key ?? "Translation"}</strong>
-                      <div className="aca-muted-small">{job.sourceLocale} → {job.targetLocale}</div>
-                    </div>
-                    <div>{statusBadge(item.status)}</div>
-                  </button>
-                ))}
+        <div className="aca-home-side">
+          <section className="aca-home-panel" aria-label={it ? "Centro di controllo" : "Control center"}>
+            <div className="aca-home-section-head"><span className="aca-home-section-symbol aca-home-symbol-blue" aria-hidden="true">▥</span><div><h2>{it ? "Centro di controllo" : "Control center"}</h2><p>{it ? "Numeri della vista attualmente caricata." : "Numbers from currently loaded data."}</p></div></div>
+            <div className="aca-home-metrics">
+              <div><small>{it ? "Lavori attivi" : "Active jobs"}</small><strong>{activeJobs.length}</strong></div>
+              <div><small>{it ? "Da revisionare" : "To review"}</small><strong>{totalReviewCount}</strong></div>
+              <div><small>{it ? "Pubblicati (caricati)" : "Published (loaded)"}</small><strong>{publishedCount}</strong></div>
+              <div><small>{it ? "Lavori con problemi" : "Jobs with issues"}</small><strong>{attentionJobs.length}</strong></div>
+            </div>
+            <div className="aca-home-usage-heading">{it ? "Consumi · ultimi 30 giorni" : "Usage · last 30 days"}</div>
+            {loadingUsage ? <p className="aca-home-inline-note">{it ? "Caricamento consumi..." : "Loading usage..."}</p> : usageError ? <p className="aca-home-inline-note" role="alert">{usageError}</p> : usageSummary ? <>
+              <div className="aca-home-usage-metrics">
+                <div><small>{it ? "Costo stimato" : "Estimated cost"}</small><strong>{formatUsd(usageSummary.totals?.estimatedCostMicrousd)}</strong></div>
+                <div><small>{it ? "Caratteri" : "Characters"}</small><strong>{(usageSummary.totals?.billedCharacters ?? 0).toLocaleString(language)}</strong></div>
+                <div><small>{it ? "Token LLM" : "LLM tokens"}</small><strong>{((usageSummary.totals?.inputTokens ?? 0) + (usageSummary.totals?.outputTokens ?? 0)).toLocaleString(language)}</strong></div>
               </div>
-            </div>
-          ) : null}
-        </Card>
+              {usageHasUnpricedCosts(usageSummary.totals) ? <p className="aca-home-inline-note aca-home-warning">{it ? "Stima incompleta: alcune operazioni non hanno ancora un prezzo configurato." : "Incomplete estimate: some operations have no configured price."}</p> : null}
+            </> : <p className="aca-home-inline-note">{it ? "Nessun consumo disponibile." : "No usage data available."}</p>}
+          </section>
 
-        <Card title={uiTranslate("30-day Usage", language)} subtitle={uiTranslate("Provider consumption and estimated spend.", language)}>
-          {loadingUsage ? (
-            <p style={mutedTextStyle}><UiText value="Loading usage…" /></p>
-          ) : usageError ? (
-            <p style={{ ...mutedTextStyle, color: ACA.danger }}>{usageError}</p>
-          ) : usageSummary ? (
-            <>
-            <div className="aca-stat-grid-3">
-              <MiniStat label={uiTranslate("Estimated cost", language)} value={formatUsd(usageSummary.totals?.estimatedCostMicrousd)} />
-              <MiniStat label={uiTranslate("Characters", language)} value={String(usageSummary.totals?.billedCharacters ?? 0)} />
-              <MiniStat label={uiTranslate("LLM tokens", language)} value={String((usageSummary.totals?.inputTokens ?? 0) + (usageSummary.totals?.outputTokens ?? 0))} />
-            </div>
-            {usageHasUnpricedCosts(usageSummary.totals) ? (
-              <p className="aca-muted-small" style={{ marginTop: 10, color: ACA.warning }}>
-                <UiText value="Cost estimate is incomplete:" /> {usageSummary.totals.unpricedEvents} <UiText value="unpriced events. Open Usage for details." />
-              </p>
-            ) : null}
-            </>
-          ) : (
-            <EmptyState title={uiTranslate("No usage data", language)} text={uiTranslate("Usage appears after translation or AI review calls.", language)} />
-          )}
-        </Card>
+          <section className="aca-home-panel" aria-label={it ? "Richiede attenzione" : "Needs attention"}>
+            <div className="aca-home-section-head"><span className="aca-home-section-symbol aca-home-symbol-orange" aria-hidden="true">!</span><div><h2>{it ? "Richiede attenzione" : "Needs attention"}</h2><p>{it ? "Elementi su cui puoi intervenire subito." : "Items you can act on now."}</p></div></div>
+            {attentionJobs.length === 0 && attentionItems.length === 0 ? <p className="aca-home-inline-note">{it ? "Nessuna criticità nella vista caricata." : "No issues in the loaded view."}</p> : <div className="aca-home-attention-list">
+              {attentionJobs.slice(0, 2).map(job => <button key={job.id} type="button" onClick={() => onSelectJob(job.id)}><span className="aca-home-alert-dot" aria-hidden="true">!</span><span><strong>{it ? "Lavoro da controllare" : "Job needs attention"}</strong><small>{job.sourceLocale.toUpperCase()} → {job.targetLocale.toUpperCase()} · {job.status}</small></span><span aria-hidden="true">›</span></button>)}
+              {attentionItems.map(({ job, item }) => <button key={item.id} type="button" onClick={() => onSelectReview(job.id, item.id)}><span className="aca-home-alert-dot aca-home-alert-dot--info" aria-hidden="true">i</span><span><strong>{item.field?.key ?? (it ? "Traduzione da revisionare" : "Translation to review")}</strong><small>{job.sourceLocale.toUpperCase()} → {job.targetLocale.toUpperCase()} · {it ? "Da revisionare" : "Needs review"}</small></span><span aria-hidden="true">›</span></button>)}
+            </div>}
+            {totalReviewCount > 0 ? <button className="aca-home-text-link" type="button" onClick={onGoToReview}>{it ? "Apri la coda di revisione" : "Open review queue"} →</button> : null}
+          </section>
+        </div>
       </div>
     </div>
   );
@@ -5699,6 +5751,69 @@ const responsiveCss = `
   }
 
   .aca-published-note { display: inline-flex; align-items: center; padding: 8px 11px; border-radius: 999px; background: ${ACA.greenSoft}; color: ${ACA.success}; font-size: 11px; font-weight: 800; }
+
+
+  /* R4.8A.7: guided overview. Scoped to the homepage; other tabs retain their styles. */
+  .aca-home-dashboard { display: grid; gap: 18px; min-width: 0; }
+  .aca-home-panel { min-width: 0; padding: 20px; border: 1px solid ${ACA.line}; border-radius: 18px; background: ${ACA.white}; box-shadow: ${ACA.shadow}; }
+  .aca-home-section-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 17px; min-width: 0; }
+  .aca-home-section-head h2 { margin: 0; font-size: 19px; line-height: 1.3; color: ${ACA.blue}; font-weight: 800; }
+  .aca-home-section-head p { margin: 4px 0 0; color: ${ACA.textSoft}; font-size: 12px; line-height: 1.5; }
+  .aca-home-section-symbol { flex: 0 0 39px; display: grid; place-items: center; width: 39px; height: 39px; border-radius: 12px; background: ${ACA.greenSoft}; color: ${ACA.success}; font-size: 23px; font-weight: 800; }
+  .aca-home-symbol-blue { background: ${ACA.blueSoft}; color: ${ACA.blue}; }
+  .aca-home-symbol-orange { background: ${ACA.orangeSoft}; color: ${ACA.warning}; }
+  .aca-home-steps { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 14px; }
+  .aca-home-step { min-width: 0; display: flex; flex-direction: column; min-height: 204px; padding: 16px; border: 1px solid ${ACA.line}; border-radius: 15px; background: #FBFAF7; }
+  .aca-home-step--green { --step-color: ${ACA.green}; --step-soft: ${ACA.greenSoft}; }
+  .aca-home-step--blue { --step-color: ${ACA.blue}; --step-soft: ${ACA.blueSoft}; }
+  .aca-home-step--orange { --step-color: ${ACA.orange}; --step-soft: ${ACA.orangeSoft}; }
+  .aca-home-step-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 7px; }
+  .aca-home-step-number { display: grid; place-items: center; flex: 0 0 33px; width: 33px; height: 33px; background: var(--step-soft); color: var(--step-color); border-radius: 10px; font-size: 12px; font-weight: 900; }
+  .aca-home-step-count { font-size: 10px; color: ${ACA.ink}; text-align: right; background: var(--step-soft); padding: 6px 8px; border-radius: 999px; overflow-wrap: anywhere; }
+  .aca-home-step h3 { margin: 15px 0 5px; font-size: 16px; color: ${ACA.ink}; }
+  .aca-home-step p { margin: 0 0 16px; color: ${ACA.textSoft}; font-size: 12px; line-height: 1.5; }
+  .aca-home-step-action { display: block; width: 100%; margin-top: auto; min-height: 39px; padding: 8px 10px; border: 0; border-radius: 9px; background: var(--step-color); color: #fff; font: inherit; font-size: 11px; font-weight: 800; cursor: pointer; }
+  .aca-home-step-action:hover { filter: brightness(0.9); }
+  .aca-home-dashboard button:focus-visible, .aca-home-dashboard select:focus-visible { outline: 3px solid ${ACA.orange}; outline-offset: 3px; }
+  .aca-home-footnote { margin: 13px 0 0; color: ${ACA.textSoft}; font-size: 10.5px; }
+  .aca-home-body { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+  .aca-home-side { display: grid; gap: 18px; min-width: 0; }
+  .aca-home-heading-flex { min-width: 0; flex: 1; }
+  .aca-home-feed-head { align-items: center; }
+  .aca-home-filter { min-width: 135px; max-width: 170px; padding: 9px; border: 1px solid ${ACA.line}; border-radius: 10px; color: ${ACA.ink}; font: inherit; font-size: 11px; background: #fff; }
+  .aca-home-activity-list { display: grid; }
+  .aca-home-activity { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 3px; border: 0; border-bottom: 1px solid ${ACA.line}; text-align: left; background: transparent; color: ${ACA.ink}; font: inherit; cursor: pointer; }
+  .aca-home-activity:hover, .aca-home-attention-list button:hover { background: ${ACA.blueSoft}; }
+  .aca-home-activity-icon { display: grid; flex: 0 0 35px; place-items: center; width: 35px; height: 35px; border-radius: 10px; color: ${ACA.blue}; background: ${ACA.blueSoft}; font-size: 18px; }
+  .aca-home-activity-icon--theme { color: #7555A5; background: #F2ECFC; }
+  .aca-home-activity-icon--review { color: ${ACA.warning}; background: ${ACA.orangeSoft}; }
+  .aca-home-activity-info { flex: 1; min-width: 0; display: grid; gap: 4px; }
+  .aca-home-activity-info strong { overflow-wrap: anywhere; font-size: 12px; line-height: 1.35; }
+  .aca-home-activity-info small { overflow-wrap: anywhere; font-size: 10.5px; color: ${ACA.textSoft}; }
+  .aca-home-activity-status { flex: 0 0 auto; }
+  .aca-home-chevron { color: ${ACA.blue}; font-size: 22px; }
+  .aca-home-empty { padding: 25px 10px; color: ${ACA.textSoft}; font-size: 12px; }
+  .aca-home-text-link { border: 0; background: transparent; padding: 14px 0 0; color: ${ACA.blue}; font: inherit; font-weight: 800; font-size: 11px; cursor: pointer; text-align: left; }
+  .aca-home-metrics { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 8px; }
+  .aca-home-metrics > div, .aca-home-usage-metrics > div { min-width: 0; border-radius: 11px; padding: 12px; background: ${ACA.cream}; }
+  .aca-home-metrics small, .aca-home-usage-metrics small { display: block; font-size: 10px; line-height: 1.45; color: ${ACA.textSoft}; }
+  .aca-home-metrics strong { display: block; margin-top: 6px; color: ${ACA.blue}; font-size: 23px; font-weight: 800; }
+  .aca-home-metrics > div:nth-child(2) strong { color: ${ACA.success}; }
+  .aca-home-metrics > div:nth-child(4) strong { color: ${ACA.warning}; }
+  .aca-home-usage-heading { margin: 18px 0 8px; font-size: 12px; font-weight: 800; color: ${ACA.ink}; }
+  .aca-home-usage-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+  .aca-home-usage-metrics strong { display: block; margin-top: 5px; color: ${ACA.ink}; font-size: 14px; overflow-wrap: anywhere; }
+  .aca-home-inline-note { margin: 10px 0 0; font-size: 11px; color: ${ACA.textSoft}; line-height: 1.5; }
+  .aca-home-warning { color: ${ACA.warning}; }
+  .aca-home-attention-list { display: grid; }
+  .aca-home-attention-list button { display: flex; width: 100%; align-items: center; gap: 10px; text-align: left; padding: 11px 2px; border: 0; border-bottom: 1px solid ${ACA.line}; background: transparent; color: ${ACA.ink}; cursor: pointer; font: inherit; }
+  .aca-home-attention-list button > span:nth-child(2) { flex: 1; min-width: 0; display: grid; gap: 4px; }
+  .aca-home-attention-list strong { font-size: 11px; overflow-wrap: anywhere; }
+  .aca-home-attention-list small { font-size: 10px; color: ${ACA.textSoft}; }
+  .aca-home-alert-dot { display: grid; place-items: center; flex: 0 0 27px; height: 27px; border-radius: 9px; color: ${ACA.danger}; background: #FEF0EF; font-size: 14px; font-weight: 900; }
+  .aca-home-alert-dot--info { color: ${ACA.blue}; background: ${ACA.blueSoft}; }
+  @media(max-width: 1220px) { .aca-home-steps { grid-template-columns: repeat(2,minmax(0,1fr)); } .aca-home-body { grid-template-columns: 1fr; } }
+  @media(max-width: 700px) { .aca-home-steps { grid-template-columns: 1fr; } .aca-home-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); } .aca-home-feed-head { flex-wrap: wrap; } .aca-home-filter { width: 100%; max-width: none; } .aca-home-usage-metrics { grid-template-columns: 1fr; } .aca-home-activity-status { max-width: 32%; } }
 
   .aca-quick-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .aca-quick-action {
