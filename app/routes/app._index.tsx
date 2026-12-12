@@ -38,7 +38,8 @@ type AppTab =
   | "glossary"
   | "usage"
   | "settings"
-  | "operations";
+  | "operations"
+  | "automations";
 
 type JobStatus =
   | "QUEUED"
@@ -413,6 +414,7 @@ const tabs: Array<{ id: AppTab; label: string; short: string }> = [
   { id: "glossary", label: "Glossary", short: "Terms" },
   { id: "usage", label: "Usage", short: "Usage" },
   { id: "operations", label: "Operations", short: "Ops" },
+  { id: "automations", label: "Automazioni", short: "Automazioni" },
   { id: "settings", label: "Settings", short: "Settings" },
 ];
 
@@ -447,6 +449,12 @@ export default function Index() {
   const [automationMonitor, setAutomationMonitor] = useState<AutomationMonitor | null>(null);
   const [automationMonitorError, setAutomationMonitorError] = useState<string | null>(null);
   const [automationMonitorLoading, setAutomationMonitorLoading] = useState(false);
+  // Preview-only controls. No persisted scheduler/translation-policy endpoint exists in R4.8A.10.
+  const [automationView, setAutomationView] = useState<"overview" | "rules" | "schedule" | "events">("overview");
+  const [automationScope, setAutomationScope] = useState<"ALL" | "SELECTED">("SELECTED");
+  const [automationTypes, setAutomationTypes] = useState<string[]>(["PRODUCT", "COLLECTION"]);
+  const [automationMode, setAutomationMode] = useState<"DETECT" | "DEEPL">("DETECT");
+  const [automationInterval, setAutomationInterval] = useState("6h");
   const [selectedJobId, setSelectedJobId] = useState("");
   const [selectedItemId, setSelectedItemId] = useState("");
   const [usageSummary, setUsageSummary] = useState<UsageSummary | null>(null);
@@ -995,7 +1003,8 @@ export default function Index() {
       void loadScannerLocales();
     }
     if (activeTab === "overview") { void loadThemeDrafts(); }
-    if (activeTab === "jobs") { void loadAutomationMonitor(); void loadThemeDrafts(); }
+    if (activeTab === "jobs") { void loadThemeDrafts(); }
+    if (activeTab === "automations") { void loadAutomationMonitor(); }
     if (activeTab === "review") { void loadThemeDrafts(); }
     if (activeTab === "operations") void loadOperations();
     if (activeTab === "markets") void loadMarketSnapshot();
@@ -2275,7 +2284,7 @@ export default function Index() {
         {([
           { title: language === "it" ? "Flusso traduzioni" : "Translation workflow", ids: ["overview", "scanner", "jobs", "review"] },
           { title: language === "it" ? "Ottimizzazione" : "Optimization", ids: ["seo", "markets"] },
-          { title: language === "it" ? "Sistema" : "System", ids: ["ai-core", "glossary", "usage", "operations", "settings"] },
+          { title: language === "it" ? "Sistema" : "System", ids: ["automations", "ai-core", "glossary", "usage", "operations", "settings"] },
         ] as Array<{ title: string; ids: AppTab[] }>).map((group) => (
           <div className="aca-nav-group" key={group.title}>
             <span className="aca-nav-group-title">{group.title}</span>
@@ -2291,8 +2300,8 @@ export default function Index() {
                     onClick={() => setActiveTab(tab.id)}
                     aria-current={activeTab === tab.id ? "page" : undefined}
                   >
-                    <span className="aca-tab-label">{uiTranslate(tab.label, language)}</span>
-                    <span className="aca-tab-short">{uiTranslate(tab.short, language)}</span>
+                    <span className="aca-tab-label">{tab.id === "automations" ? (language === "it" ? "Automazioni" : "Automations") : uiTranslate(tab.label, language)}</span>
+                    <span className="aca-tab-short">{tab.id === "automations" ? (language === "it" ? "Automazioni" : "Auto") : uiTranslate(tab.short, language)}</span>
                     {tab.id === "review" && ((reviewPageData?.total ?? reviewQueue.length) + themeDrafts.reduce((sum, draft) => sum + draft.selectedFields.filter(field => field.itemStatus === "NEEDS_REVIEW").length, 0)) > 0 ? (
                       <span className="aca-tab-count">{(reviewPageData?.total ?? reviewQueue.length) + themeDrafts.reduce((sum, draft) => sum + draft.selectedFields.filter(field => field.itemStatus === "NEEDS_REVIEW").length, 0)}</span>
                     ) : null}
@@ -3111,6 +3120,71 @@ export default function Index() {
           </div>
         ) : null}
 
+        {activeTab === "automations" ? (
+          <div className="aca-automation-center">
+            <div className="aca-automation-header">
+              <div><h1>{language === "it" ? "Automazioni Shopify" : "Shopify automations"}</h1>
+                <p>{language === "it" ? "Monitora le modifiche Shopify e prepara il flusso di traduzione, mantenendo approvazione e pubblicazione manuali." : "Monitor Shopify changes and plan translation workflows. Approval and publication remain manual."}</p>
+              </div>
+              <div className="aca-automation-status"><strong>{language === "it" ? "Stato scheduler non verificato" : "Scheduler status unverified"}</strong>
+                <small>{language === "it" ? "Lo snapshot storico non conferma worker attivi. Nessuna automazione viene avviata da questa pagina." : "Historical snapshots do not establish worker availability. This page does not start automation."}</small></div>
+            </div>
+            <div className="aca-automation-nav" role="group" aria-label={language === "it" ? "Sezioni automazione" : "Automation sections"}>
+              {([['overview','Panoramica','Overview'],['rules','Regole','Rules'],['schedule','Pianificazione','Scheduling'],['events','Eventi e log','Events and logs']] as const).map(([id,it,en]) => (
+                <button key={id} type="button" className={`aca-btn ${automationView === id ? 'aca-btn-primary' : ''}`} aria-pressed={automationView === id} onClick={() => setAutomationView(id)}>{language === 'it' ? it : en}</button>
+              ))}
+              <button type="button" className="aca-btn aca-automation-refresh" disabled={automationMonitorLoading} onClick={() => void loadAutomationMonitor()}>{automationMonitorLoading ? (language === 'it' ? 'Aggiornamento…' : 'Refreshing…') : (language === 'it' ? 'Aggiorna dati' : 'Refresh data')}</button>
+            </div>
+            {automationMonitorError ? <InfoCallout tone="orange">{automationMonitorError}</InfoCallout> : null}
+            <div className="aca-automation-metrics">
+              {[
+                { label: language === 'it' ? 'Eventi ricevuti (30 giorni)' : 'Received events (30 days)', value: automationMonitor?.events.total },
+                { label: language === 'it' ? 'Eventi falliti' : 'Failed events', value: automationMonitor?.events.FAILED },
+                { label: language === 'it' ? 'Lavori automatici' : 'Automatic jobs', value: automationMonitor?.automaticJobs.total },
+                { label: language === 'it' ? 'Retry programmati' : 'Scheduled retries', value: automationMonitor?.pendingRetries },
+              ].map(metric => <div key={metric.label} className="aca-automation-metric"><span>{metric.label}</span><strong>{metric.value ?? '—'}</strong></div>)}
+            </div>
+            <div className="aca-automation-main">
+              <section className="aca-automation-panel">
+                <h2>{automationView === 'events' ? (language === 'it' ? 'Riepilogo eventi' : 'Event summary') : automationView === 'schedule' ? (language === 'it' ? 'Pianificazione proposta' : 'Proposed schedule') : automationView === 'rules' ? (language === 'it' ? 'Regole proposte' : 'Proposed rules') : (language === 'it' ? 'Configurazione rapida' : 'Quick configuration')}</h2>
+                <p className="aca-automation-sub">{language === 'it' ? 'Anteprima locale, non salvata e non applicata. Nessuna modifica alle impostazioni Shopify o ai worker.' : 'Local preview only: not saved or applied. No Shopify or worker settings are changed.'}</p>
+                {automationView === 'events' ? <div className="aca-automation-event-summary">
+                  <div>{language === 'it' ? 'Eventi completati' : 'Completed events'}: <strong>{automationMonitor?.events.COMPLETED ?? '—'}</strong></div>
+                  <div>{language === 'it' ? 'In elaborazione' : 'Processing'}: <strong>{automationMonitor?.events.PROCESSING ?? '—'}</strong></div>
+                  <div>{language === 'it' ? 'Eventi falliti' : 'Failed events'}: <strong>{automationMonitor?.events.FAILED ?? '—'}</strong></div>
+                  <p>{automationMonitor?.note ?? (language === 'it' ? 'Aggiorna i dati per visualizzare lo storico.' : 'Refresh to load history.')}</p>
+                </div> : <>
+                  <fieldset className="aca-automation-fieldset"><legend>{language === 'it' ? 'Ambito di monitoraggio (proposta)' : 'Monitoring scope (proposal)'}</legend>
+                    <label className="aca-automation-choice"><input type="radio" name="automationScope" checked={automationScope === 'ALL'} onChange={() => setAutomationScope('ALL')} />{language === 'it' ? 'Tutto il negozio' : 'Entire store'}</label>
+                    <label className="aca-automation-choice"><input type="radio" name="automationScope" checked={automationScope === 'SELECTED'} onChange={() => setAutomationScope('SELECTED')} />{language === 'it' ? 'Solo tipi selezionati' : 'Selected types only'}</label>
+                    {automationScope === 'SELECTED' ? <div className="aca-automation-types">{([['PRODUCT','Prodotti','Products'],['COLLECTION','Collezioni','Collections'],['PAGE','Pagine','Pages'],['BLOG','Blog','Blogs'],['ARTICLE','Articoli','Articles'],['THEME','Temi','Themes']] as const).map(([type,it,en]) => <label key={type}><input type="checkbox" checked={automationTypes.includes(type)} onChange={(event) => setAutomationTypes(prev => event.target.checked ? [...prev,type] : prev.filter(entry => entry !== type))}/>{language === 'it' ? it : en}</label>)}</div> : null}
+                  </fieldset>
+                  <fieldset className="aca-automation-fieldset"><legend>{language === 'it' ? 'Livello di automazione (proposta)' : 'Automation level (proposal)'}</legend>
+                    <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'DETECT'} onChange={() => setAutomationMode('DETECT')} />{language === 'it' ? 'Rileva modifiche e prepara i lavori' : 'Detect changes and prepare jobs'}</label>
+                    <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'DEEPL'} onChange={() => setAutomationMode('DEEPL')} />{language === 'it' ? 'Genera anche proposte DeepL (solo progetto)' : 'Also generate DeepL proposals (design only)'}</label>
+                  </fieldset>
+                  <label className="aca-automation-field"><strong>{language === 'it' ? 'Riconciliazione proposta' : 'Proposed reconciliation'}</strong>
+                    <select className="aca-automation-select" value={automationInterval} onChange={(event) => setAutomationInterval(event.target.value)}><option value="6h">{language === 'it' ? 'Ogni 6 ore' : 'Every 6 hours'}</option><option value="12h">{language === 'it' ? 'Ogni 12 ore' : 'Every 12 hours'}</option><option value="24h">{language === 'it' ? 'Ogni 24 ore' : 'Every 24 hours'}</option></select>
+                  </label>
+                  <div className="aca-automation-safety"><strong>{language === 'it' ? 'Approvazione automatica: disattivata' : 'Automatic approval: off'}</strong><strong>{language === 'it' ? 'Pubblicazione automatica: disattivata' : 'Automatic publishing: off'}</strong></div>
+                  <div className="aca-automation-save"><button className="aca-btn aca-btn-primary" type="button" disabled title={language === 'it' ? 'Richiede API di configurazione backend' : 'Requires backend configuration API'}>{language === 'it' ? 'Salva configurazione (non disponibile)' : 'Save configuration (unavailable)'}</button><span>{language === 'it' ? 'L’applicazione delle regole richiede la prossima release backend.' : 'Applying rules requires a future backend release.'}</span></div>
+                </>}
+              </section>
+              <div className="aca-automation-right">
+                <section className="aca-automation-panel"><div className="aca-automation-panel-head"><div><h2>{language === 'it' ? 'Eventi e attività recenti' : 'Recent events and activity'}</h2><p className="aca-automation-sub">{language === 'it' ? 'Solo gli eventi falliti sono disponibili nel dettaglio dello snapshot attuale.' : 'The current snapshot provides detailed records only for failed events.'}</p></div><button className="aca-btn" type="button" onClick={() => setAutomationView('events')}>{language === 'it' ? 'Vedi dettagli' : 'See details'}</button></div>
+                  {automationMonitor?.recentFailures.length ? <div className="aca-automation-failures">{automationMonitor.recentFailures.map(event => <div key={event.id}><strong>{event.resourceType}</strong><span>{event.topic}</span><span>{event.attempts} {language === 'it' ? 'tentativi' : 'attempts'}</span><small>{new Date(event.createdAt).toLocaleString(language === 'it' ? 'it-IT' : 'en-US')}</small></div>)}</div> : <div className="aca-automation-empty">{automationMonitor ? (language === 'it' ? 'Nessun evento fallito nello storico disponibile. Il dettaglio degli eventi riusciti non è esposto dall’API attuale.' : 'No failed events in the available history. Successful event details are not exposed by the current API.') : (language === 'it' ? 'Aggiorna per caricare gli eventi.' : 'Refresh to load events.')}</div>}
+                  <button type="button" className="aca-btn" onClick={() => setActiveTab('jobs')}>{language === 'it' ? 'Apri tutti i lavori →' : 'Open all jobs →'}</button>
+                </section>
+                <section className="aca-automation-panel aca-automation-flow"><h2>{language === 'it' ? 'Come funzionerà l’automazione' : 'How automation will work'}</h2>
+                  <div>{(language === 'it' ? ['1. Modifica Shopify','2. Rilevazione e lavoro','3. Proposta DeepL opzionale','4. Revisione e pubblicazione manuale'] : ['1. Shopify change','2. Detection and job','3. Optional DeepL proposal','4. Manual review and publication']).map(step => <span key={step}>{step}</span>)}</div>
+                  <p className="aca-automation-sub">{language === 'it' ? 'Flusso previsto: i lavori incompleti compariranno in Lavori, non in una seconda coda.' : 'Planned workflow: incomplete jobs will appear in Jobs, never in a separate queue.'}</p>
+                </section>
+              </div>
+            </div>
+            <p className="aca-automation-disclaimer">{language === 'it' ? `Snapshot: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('it-IT') : 'non caricato'}. Le metriche sono storiche; non indicano che uno scheduler sia attivo.` : `Snapshot: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('en-US') : 'not loaded'}. These metrics are historical, not proof of an active scheduler.`}</p>
+          </div>
+        ) : null}
+
         {activeTab === "jobs" ? (
           <div className="aca-guided-jobs">
             <div className="aca-guided-jobs-stepper" aria-label={language === "it" ? "Fasi del flusso traduzioni" : "Translation workflow stages"}>
@@ -3329,33 +3403,7 @@ export default function Index() {
                   <button type="button" className="aca-btn" disabled={jobsCurrentPage >= jobsTotalPages} onClick={() => setJobsPage(page => Math.min(jobsTotalPages, page + 1))}>{language === "it" ? "Successiva" : "Next"}</button>
                 </div>
               </Card>
-              <details className="aca-guided-jobs-automation"><summary>{language === "it" ? "Monitor automazione Shopify · ultimi 30 giorni" : "Shopify automation monitor · last 30 days"}<span>{language === "it" ? "Solo lettura · Espandi" : "Read only · Expand"}</span></summary>
-<Card title={uiTranslate("Translation Automation Monitor", language)} subtitle={uiTranslate("Read-only 30-day Shopify change and automatic job recovery snapshot. No jobs or retries are triggered.", language)}>
-                <div className="aca-actions">
-                  <button type="button" className="aca-btn" onClick={() => void loadAutomationMonitor()} disabled={automationMonitorLoading}>
-                    {uiTranslate(automationMonitorLoading ? 'Refreshing...' : 'Refresh automation status', language)}
-                  </button>
-                </div>
-                {automationMonitorError ? <p style={{ color: ACA.danger }}>{automationMonitorError}</p> : null}
-                {automationMonitor ? <>
-                  <div className="aca-stat-grid-4" style={{ marginTop: 12 }}>
-                    <MiniStat label={uiTranslate("Change events (30d)", language)} value={String(automationMonitor.events.total)} />
-                    <MiniStat label={uiTranslate("Failed events", language)} value={String(automationMonitor.events.FAILED)} />
-                    <MiniStat label={uiTranslate("Automatic jobs", language)} value={String(automationMonitor.automaticJobs.total)} />
-                    <MiniStat label={uiTranslate("Jobs with retry scheduled", language)} value={String(automationMonitor.pendingRetries)} />
-                  </div>
-                  <p style={mutedTextStyle}><UiText value="Webhook events:" /> {automationMonitor.events.COMPLETED} <UiText value="completed," /> {automationMonitor.events.PROCESSING} <UiText value="processing," /> {automationMonitor.events.FAILED} <UiText value="failed." /></p>
-                  <p style={mutedTextStyle}><UiText value="Automation stages:" /> {Object.entries(automationMonitor.automaticJobs.stages).map(([stage, count]) => `${stage}: ${count}`).join(' · ') || uiTranslate('No automatic jobs in the last 30 days.', language)}.</p>
-                  {automationMonitor.recentFailures.length > 0 ? <div>
-                    <strong><UiText value="Recent failed changes (max 10)" /></strong>
-                    {automationMonitor.recentFailures.map(event => <p key={event.id} style={mutedTextStyle}>
-                      {event.resourceType} · {event.topic} · {event.attempts} <UiText value="attempts ·" /> {new Date(event.createdAt).toLocaleString()}
-                    </p>)}
-                  </div> : null}
-                  <p style={mutedTextStyle}>{automationMonitor.note}</p>
-                </> : !automationMonitorLoading ? <p style={mutedTextStyle}><UiText value="Open this tab to load a shop-scoped snapshot." /></p> : null}
-              </Card>
-              </details>
+
             </div>
 
             <Card
@@ -5352,6 +5400,48 @@ const debugStyle: CSSProperties = {
 };
 
 const responsiveCss = `
+  /* R4.8A.10 Automation Center: dedicated screen, no background operations. */
+  .aca-automation-center { display: flex; flex-direction: column; gap: 15px; }
+  .aca-automation-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
+  .aca-automation-header h1 { margin: 0 0 5px; font-size: clamp(20px,2.1vw,28px); color: ${ACA.blue}; }
+  .aca-automation-header p, .aca-automation-sub { margin: 0; color: ${ACA.textSoft}; font-size: 12px; line-height: 1.6; }
+  .aca-automation-status { display: flex; flex-direction: column; gap: 6px; min-width: 235px; max-width: 360px; border: 1px solid #f1d5a9; border-radius: 14px; padding: 14px; background: ${ACA.orangeSoft}; }
+  .aca-automation-status strong { color: #854e11; font-size: 13px; }
+  .aca-automation-status small { font-size: 11px; line-height: 1.45; color: #80674d; }
+  .aca-automation-nav { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+  .aca-automation-refresh { margin-left: auto; }
+  .aca-automation-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
+  .aca-automation-metric { display: flex; flex-direction: column; gap: 11px; background: white; border: 1px solid ${ACA.line}; border-radius: 14px; padding: 16px; }
+  .aca-automation-metric span { color: ${ACA.textSoft}; font-size: 12px; }
+  .aca-automation-metric strong { font-size: 27px; color: ${ACA.blue}; }
+  .aca-automation-main { display: grid; grid-template-columns: minmax(0, 0.96fr) minmax(0,1.2fr); gap: 15px; align-items: start; }
+  .aca-automation-panel { display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: 16px; border: 1px solid ${ACA.line}; background: #fff; box-shadow: ${ACA.shadow}; min-width: 0; }
+  .aca-automation-panel h2 { margin: 0; font-size: 17px; color: ${ACA.blue}; }
+  .aca-automation-right { display: flex; flex-direction: column; gap: 15px; min-width: 0; }
+  .aca-automation-fieldset { display: flex; flex-direction: column; gap: 9px; margin: 0; padding: 10px 0; border: 0; border-bottom: 1px solid ${ACA.line}; }
+  .aca-automation-fieldset legend { font-weight: 800; font-size: 12px; color: ${ACA.ink}; padding: 0 0 5px; }
+  .aca-automation-choice { display: flex; gap: 9px; align-items: center; padding: 9px; border: 1px solid ${ACA.line}; border-radius: 9px; font-size: 12px; cursor: pointer; }
+  .aca-automation-types { display: flex; flex-wrap: wrap; gap: 8px; padding: 5px 0; }
+  .aca-automation-types label { display: inline-flex; gap: 5px; align-items: center; padding: 7px 9px; background: ${ACA.cream}; border: 1px solid ${ACA.line}; border-radius: 9px; font-size: 11px; }
+  .aca-automation-field { display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
+  .aca-automation-select { padding: 11px; border-radius: 10px; background: white; border: 1px solid ${ACA.line}; color: ${ACA.ink}; }
+  .aca-automation-safety { display: flex; flex-wrap: wrap; gap: 8px; }
+  .aca-automation-safety strong { background: ${ACA.greenSoft}; color: #196c4c; font-size: 11px; border-radius: 9px; padding: 9px; }
+  .aca-automation-save { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; font-size: 11px; color: ${ACA.textSoft}; }
+  .aca-automation-save button:disabled { opacity: .6; cursor: not-allowed; }
+  .aca-automation-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .aca-automation-empty { padding: 25px 15px; text-align: center; border: 1px dashed ${ACA.line}; background: ${ACA.cream}; border-radius: 12px; color: ${ACA.textSoft}; font-size: 12px; line-height: 1.5; }
+  .aca-automation-failures { display: flex; flex-direction: column; gap: 7px; }
+  .aca-automation-failures > div { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid ${ACA.line}; padding: 8px 0; font-size: 11px; }
+  .aca-automation-failures span { overflow-wrap: anywhere; }
+  .aca-automation-failures small { color: ${ACA.textSoft}; margin-left: auto; }
+  .aca-automation-flow { background: ${ACA.blueSoft}; }
+  .aca-automation-flow > div { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 7px; }
+  .aca-automation-flow > div span { text-align: center; display: flex; justify-content: center; align-items: center; min-height: 68px; background: white; border: 1px solid ${ACA.line}; border-radius: 11px; padding: 8px; font-weight: 800; font-size: 11px; }
+  .aca-automation-disclaimer { margin: 0; color: ${ACA.textSoft}; font-size: 11px; }
+  @media (max-width: 1100px) { .aca-automation-main { grid-template-columns: 1fr; } }
+  @media (max-width: 750px) { .aca-automation-header { flex-direction: column; } .aca-automation-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); } .aca-automation-refresh { margin-left: 0; } .aca-automation-flow > div { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+
   .aca-app-shell {
     min-height: 100vh;
     width: 100%;

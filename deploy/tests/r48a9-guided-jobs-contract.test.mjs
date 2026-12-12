@@ -35,10 +35,11 @@ test('theme drafts show their own detail in right pane with next action',()=>{
  assert.match(jobs,/selectedThemeJob.selectedFields.map/);
  assert.match(jobs,/setSelectedThemeDraftId\(isSelected \? null : draft.id\)/);
 });
-test('monitor automation remains available as read-only expandable detail',()=>{
- assert.match(jobs,/<details className="aca-guided-jobs-automation">/);
- assert.match(jobs,/loadAutomationMonitor\(\)/);
- assert.match(jobs,/automationMonitor.events.total/);
+test('automation monitor moved from Jobs to the dedicated System workspace',()=>{
+ assert.doesNotMatch(jobs,/<details className="aca-guided-jobs-automation">/);
+ assert.match(src,/activeTab === "automations"/);
+ assert.match(src,/loadAutomationMonitor\(\)/);
+ assert.match(src,/automationMonitor\?\.events\.total/);
 });
 test('dangerous actions remain on explicit existing buttons',()=>{
  assert.match(jobs,/translateThemeDraftNext\(draft.id\)/);
