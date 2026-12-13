@@ -181,8 +181,9 @@ export class TranslationQueueService implements OnModuleInit, OnModuleDestroy {
     jobId: string,
     shopifyDomain: string,
     shopifyGatewayUrl?: string,
+    maxAttemptsOverride?: 1,
   ) {
-    const attempts = this.configBoundedInteger(
+    const attempts = maxAttemptsOverride ?? this.configBoundedInteger(
       'TRANSLATION_QUEUE_ATTEMPTS',
       5,
       1,

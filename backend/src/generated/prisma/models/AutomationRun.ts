@@ -28,10 +28,12 @@ export type AggregateAutomationRun = {
 
 export type AutomationRunAvgAggregateOutputType = {
   scannedResources: number | null
+  deeplItems: number | null
 }
 
 export type AutomationRunSumAggregateOutputType = {
   scannedResources: number | null
+  deeplItems: number | null
 }
 
 export type AutomationRunMinAggregateOutputType = {
@@ -43,6 +45,9 @@ export type AutomationRunMinAggregateOutputType = {
   startedAt: Date | null
   finishedAt: Date | null
   scannedResources: number | null
+  deeplJobId: string | null
+  deeplResult: string | null
+  deeplItems: number | null
   errorMessage: string | null
 }
 
@@ -55,6 +60,9 @@ export type AutomationRunMaxAggregateOutputType = {
   startedAt: Date | null
   finishedAt: Date | null
   scannedResources: number | null
+  deeplJobId: string | null
+  deeplResult: string | null
+  deeplItems: number | null
   errorMessage: string | null
 }
 
@@ -68,6 +76,9 @@ export type AutomationRunCountAggregateOutputType = {
   startedAt: number
   finishedAt: number
   scannedResources: number
+  deeplJobId: number
+  deeplResult: number
+  deeplItems: number
   errorMessage: number
   _all: number
 }
@@ -75,10 +86,12 @@ export type AutomationRunCountAggregateOutputType = {
 
 export type AutomationRunAvgAggregateInputType = {
   scannedResources?: true
+  deeplItems?: true
 }
 
 export type AutomationRunSumAggregateInputType = {
   scannedResources?: true
+  deeplItems?: true
 }
 
 export type AutomationRunMinAggregateInputType = {
@@ -90,6 +103,9 @@ export type AutomationRunMinAggregateInputType = {
   startedAt?: true
   finishedAt?: true
   scannedResources?: true
+  deeplJobId?: true
+  deeplResult?: true
+  deeplItems?: true
   errorMessage?: true
 }
 
@@ -102,6 +118,9 @@ export type AutomationRunMaxAggregateInputType = {
   startedAt?: true
   finishedAt?: true
   scannedResources?: true
+  deeplJobId?: true
+  deeplResult?: true
+  deeplItems?: true
   errorMessage?: true
 }
 
@@ -115,6 +134,9 @@ export type AutomationRunCountAggregateInputType = {
   startedAt?: true
   finishedAt?: true
   scannedResources?: true
+  deeplJobId?: true
+  deeplResult?: true
+  deeplItems?: true
   errorMessage?: true
   _all?: true
 }
@@ -215,6 +237,9 @@ export type AutomationRunGroupByOutputType = {
   startedAt: Date
   finishedAt: Date | null
   scannedResources: number
+  deeplJobId: string | null
+  deeplResult: string | null
+  deeplItems: number
   errorMessage: string | null
   _count: AutomationRunCountAggregateOutputType | null
   _avg: AutomationRunAvgAggregateOutputType | null
@@ -251,6 +276,9 @@ export type AutomationRunWhereInput = {
   startedAt?: Prisma.DateTimeFilter<"AutomationRun"> | Date | string
   finishedAt?: Prisma.DateTimeNullableFilter<"AutomationRun"> | Date | string | null
   scannedResources?: Prisma.IntFilter<"AutomationRun"> | number
+  deeplJobId?: Prisma.StringNullableFilter<"AutomationRun"> | string | null
+  deeplResult?: Prisma.StringNullableFilter<"AutomationRun"> | string | null
+  deeplItems?: Prisma.IntFilter<"AutomationRun"> | number
   errorMessage?: Prisma.StringNullableFilter<"AutomationRun"> | string | null
   shop?: Prisma.XOR<Prisma.ShopScalarRelationFilter, Prisma.ShopWhereInput>
 }
@@ -265,6 +293,9 @@ export type AutomationRunOrderByWithRelationInput = {
   startedAt?: Prisma.SortOrder
   finishedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   scannedResources?: Prisma.SortOrder
+  deeplJobId?: Prisma.SortOrderInput | Prisma.SortOrder
+  deeplResult?: Prisma.SortOrderInput | Prisma.SortOrder
+  deeplItems?: Prisma.SortOrder
   errorMessage?: Prisma.SortOrderInput | Prisma.SortOrder
   shop?: Prisma.ShopOrderByWithRelationInput
 }
@@ -282,6 +313,9 @@ export type AutomationRunWhereUniqueInput = Prisma.AtLeast<{
   startedAt?: Prisma.DateTimeFilter<"AutomationRun"> | Date | string
   finishedAt?: Prisma.DateTimeNullableFilter<"AutomationRun"> | Date | string | null
   scannedResources?: Prisma.IntFilter<"AutomationRun"> | number
+  deeplJobId?: Prisma.StringNullableFilter<"AutomationRun"> | string | null
+  deeplResult?: Prisma.StringNullableFilter<"AutomationRun"> | string | null
+  deeplItems?: Prisma.IntFilter<"AutomationRun"> | number
   errorMessage?: Prisma.StringNullableFilter<"AutomationRun"> | string | null
   shop?: Prisma.XOR<Prisma.ShopScalarRelationFilter, Prisma.ShopWhereInput>
 }, "id">
@@ -296,6 +330,9 @@ export type AutomationRunOrderByWithAggregationInput = {
   startedAt?: Prisma.SortOrder
   finishedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   scannedResources?: Prisma.SortOrder
+  deeplJobId?: Prisma.SortOrderInput | Prisma.SortOrder
+  deeplResult?: Prisma.SortOrderInput | Prisma.SortOrder
+  deeplItems?: Prisma.SortOrder
   errorMessage?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.AutomationRunCountOrderByAggregateInput
   _avg?: Prisma.AutomationRunAvgOrderByAggregateInput
@@ -317,6 +354,9 @@ export type AutomationRunScalarWhereWithAggregatesInput = {
   startedAt?: Prisma.DateTimeWithAggregatesFilter<"AutomationRun"> | Date | string
   finishedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"AutomationRun"> | Date | string | null
   scannedResources?: Prisma.IntWithAggregatesFilter<"AutomationRun"> | number
+  deeplJobId?: Prisma.StringNullableWithAggregatesFilter<"AutomationRun"> | string | null
+  deeplResult?: Prisma.StringNullableWithAggregatesFilter<"AutomationRun"> | string | null
+  deeplItems?: Prisma.IntWithAggregatesFilter<"AutomationRun"> | number
   errorMessage?: Prisma.StringNullableWithAggregatesFilter<"AutomationRun"> | string | null
 }
 
@@ -329,6 +369,9 @@ export type AutomationRunCreateInput = {
   startedAt?: Date | string
   finishedAt?: Date | string | null
   scannedResources?: number
+  deeplJobId?: string | null
+  deeplResult?: string | null
+  deeplItems?: number
   errorMessage?: string | null
   shop: Prisma.ShopCreateNestedOneWithoutAutomationRunsInput
 }
@@ -343,6 +386,9 @@ export type AutomationRunUncheckedCreateInput = {
   startedAt?: Date | string
   finishedAt?: Date | string | null
   scannedResources?: number
+  deeplJobId?: string | null
+  deeplResult?: string | null
+  deeplItems?: number
   errorMessage?: string | null
 }
 
@@ -355,6 +401,9 @@ export type AutomationRunUpdateInput = {
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   finishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scannedResources?: Prisma.IntFieldUpdateOperationsInput | number
+  deeplJobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  deeplResult?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  deeplItems?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   shop?: Prisma.ShopUpdateOneRequiredWithoutAutomationRunsNestedInput
 }
@@ -369,6 +418,9 @@ export type AutomationRunUncheckedUpdateInput = {
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   finishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scannedResources?: Prisma.IntFieldUpdateOperationsInput | number
+  deeplJobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  deeplResult?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  deeplItems?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
@@ -382,6 +434,9 @@ export type AutomationRunCreateManyInput = {
   startedAt?: Date | string
   finishedAt?: Date | string | null
   scannedResources?: number
+  deeplJobId?: string | null
+  deeplResult?: string | null
+  deeplItems?: number
   errorMessage?: string | null
 }
 
@@ -394,6 +449,9 @@ export type AutomationRunUpdateManyMutationInput = {
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   finishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scannedResources?: Prisma.IntFieldUpdateOperationsInput | number
+  deeplJobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  deeplResult?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  deeplItems?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
@@ -407,6 +465,9 @@ export type AutomationRunUncheckedUpdateManyInput = {
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   finishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scannedResources?: Prisma.IntFieldUpdateOperationsInput | number
+  deeplJobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  deeplResult?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  deeplItems?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
@@ -430,11 +491,15 @@ export type AutomationRunCountOrderByAggregateInput = {
   startedAt?: Prisma.SortOrder
   finishedAt?: Prisma.SortOrder
   scannedResources?: Prisma.SortOrder
+  deeplJobId?: Prisma.SortOrder
+  deeplResult?: Prisma.SortOrder
+  deeplItems?: Prisma.SortOrder
   errorMessage?: Prisma.SortOrder
 }
 
 export type AutomationRunAvgOrderByAggregateInput = {
   scannedResources?: Prisma.SortOrder
+  deeplItems?: Prisma.SortOrder
 }
 
 export type AutomationRunMaxOrderByAggregateInput = {
@@ -446,6 +511,9 @@ export type AutomationRunMaxOrderByAggregateInput = {
   startedAt?: Prisma.SortOrder
   finishedAt?: Prisma.SortOrder
   scannedResources?: Prisma.SortOrder
+  deeplJobId?: Prisma.SortOrder
+  deeplResult?: Prisma.SortOrder
+  deeplItems?: Prisma.SortOrder
   errorMessage?: Prisma.SortOrder
 }
 
@@ -458,11 +526,15 @@ export type AutomationRunMinOrderByAggregateInput = {
   startedAt?: Prisma.SortOrder
   finishedAt?: Prisma.SortOrder
   scannedResources?: Prisma.SortOrder
+  deeplJobId?: Prisma.SortOrder
+  deeplResult?: Prisma.SortOrder
+  deeplItems?: Prisma.SortOrder
   errorMessage?: Prisma.SortOrder
 }
 
 export type AutomationRunSumOrderByAggregateInput = {
   scannedResources?: Prisma.SortOrder
+  deeplItems?: Prisma.SortOrder
 }
 
 export type AutomationRunCreateNestedManyWithoutShopInput = {
@@ -516,6 +588,9 @@ export type AutomationRunCreateWithoutShopInput = {
   startedAt?: Date | string
   finishedAt?: Date | string | null
   scannedResources?: number
+  deeplJobId?: string | null
+  deeplResult?: string | null
+  deeplItems?: number
   errorMessage?: string | null
 }
 
@@ -528,6 +603,9 @@ export type AutomationRunUncheckedCreateWithoutShopInput = {
   startedAt?: Date | string
   finishedAt?: Date | string | null
   scannedResources?: number
+  deeplJobId?: string | null
+  deeplResult?: string | null
+  deeplItems?: number
   errorMessage?: string | null
 }
 
@@ -570,6 +648,9 @@ export type AutomationRunScalarWhereInput = {
   startedAt?: Prisma.DateTimeFilter<"AutomationRun"> | Date | string
   finishedAt?: Prisma.DateTimeNullableFilter<"AutomationRun"> | Date | string | null
   scannedResources?: Prisma.IntFilter<"AutomationRun"> | number
+  deeplJobId?: Prisma.StringNullableFilter<"AutomationRun"> | string | null
+  deeplResult?: Prisma.StringNullableFilter<"AutomationRun"> | string | null
+  deeplItems?: Prisma.IntFilter<"AutomationRun"> | number
   errorMessage?: Prisma.StringNullableFilter<"AutomationRun"> | string | null
 }
 
@@ -582,6 +663,9 @@ export type AutomationRunCreateManyShopInput = {
   startedAt?: Date | string
   finishedAt?: Date | string | null
   scannedResources?: number
+  deeplJobId?: string | null
+  deeplResult?: string | null
+  deeplItems?: number
   errorMessage?: string | null
 }
 
@@ -594,6 +678,9 @@ export type AutomationRunUpdateWithoutShopInput = {
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   finishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scannedResources?: Prisma.IntFieldUpdateOperationsInput | number
+  deeplJobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  deeplResult?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  deeplItems?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
@@ -606,6 +693,9 @@ export type AutomationRunUncheckedUpdateWithoutShopInput = {
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   finishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scannedResources?: Prisma.IntFieldUpdateOperationsInput | number
+  deeplJobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  deeplResult?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  deeplItems?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
@@ -618,6 +708,9 @@ export type AutomationRunUncheckedUpdateManyWithoutShopInput = {
   startedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   finishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   scannedResources?: Prisma.IntFieldUpdateOperationsInput | number
+  deeplJobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  deeplResult?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  deeplItems?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
@@ -633,6 +726,9 @@ export type AutomationRunSelect<ExtArgs extends runtime.Types.Extensions.Interna
   startedAt?: boolean
   finishedAt?: boolean
   scannedResources?: boolean
+  deeplJobId?: boolean
+  deeplResult?: boolean
+  deeplItems?: boolean
   errorMessage?: boolean
   shop?: boolean | Prisma.ShopDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["automationRun"]>
@@ -647,6 +743,9 @@ export type AutomationRunSelectCreateManyAndReturn<ExtArgs extends runtime.Types
   startedAt?: boolean
   finishedAt?: boolean
   scannedResources?: boolean
+  deeplJobId?: boolean
+  deeplResult?: boolean
+  deeplItems?: boolean
   errorMessage?: boolean
   shop?: boolean | Prisma.ShopDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["automationRun"]>
@@ -661,6 +760,9 @@ export type AutomationRunSelectUpdateManyAndReturn<ExtArgs extends runtime.Types
   startedAt?: boolean
   finishedAt?: boolean
   scannedResources?: boolean
+  deeplJobId?: boolean
+  deeplResult?: boolean
+  deeplItems?: boolean
   errorMessage?: boolean
   shop?: boolean | Prisma.ShopDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["automationRun"]>
@@ -675,10 +777,13 @@ export type AutomationRunSelectScalar = {
   startedAt?: boolean
   finishedAt?: boolean
   scannedResources?: boolean
+  deeplJobId?: boolean
+  deeplResult?: boolean
+  deeplItems?: boolean
   errorMessage?: boolean
 }
 
-export type AutomationRunOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "shopId" | "reason" | "status" | "resourceTypes" | "targetLocale" | "startedAt" | "finishedAt" | "scannedResources" | "errorMessage", ExtArgs["result"]["automationRun"]>
+export type AutomationRunOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "shopId" | "reason" | "status" | "resourceTypes" | "targetLocale" | "startedAt" | "finishedAt" | "scannedResources" | "deeplJobId" | "deeplResult" | "deeplItems" | "errorMessage", ExtArgs["result"]["automationRun"]>
 export type AutomationRunInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   shop?: boolean | Prisma.ShopDefaultArgs<ExtArgs>
 }
@@ -704,6 +809,9 @@ export type $AutomationRunPayload<ExtArgs extends runtime.Types.Extensions.Inter
     startedAt: Date
     finishedAt: Date | null
     scannedResources: number
+    deeplJobId: string | null
+    deeplResult: string | null
+    deeplItems: number
     errorMessage: string | null
   }, ExtArgs["result"]["automationRun"]>
   composites: {}
@@ -1138,6 +1246,9 @@ export interface AutomationRunFieldRefs {
   readonly startedAt: Prisma.FieldRef<"AutomationRun", 'DateTime'>
   readonly finishedAt: Prisma.FieldRef<"AutomationRun", 'DateTime'>
   readonly scannedResources: Prisma.FieldRef<"AutomationRun", 'Int'>
+  readonly deeplJobId: Prisma.FieldRef<"AutomationRun", 'String'>
+  readonly deeplResult: Prisma.FieldRef<"AutomationRun", 'String'>
+  readonly deeplItems: Prisma.FieldRef<"AutomationRun", 'Int'>
   readonly errorMessage: Prisma.FieldRef<"AutomationRun", 'String'>
 }
     

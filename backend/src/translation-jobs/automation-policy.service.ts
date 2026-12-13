@@ -2,16 +2,18 @@ import { BadRequestException, Injectable, NotFoundException, Logger, OnModuleDes
 import { Prisma } from '../generated/prisma/client.js';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../database/prisma.service.js';
+import { TranslationJobsService } from './translation-jobs.service.js';
+import { TranslationQueueService } from './translation-queue.service.js';
 
 const ALLOWED = ['PRODUCT', 'COLLECTION', 'PAGE', 'BLOG', 'ARTICLE', 'THEME'] as const;
-const DEFAULTS = { scope: 'SELECTED', resourceTypes: ['PRODUCT', 'COLLECTION'], mode: 'DETECT', intervalHours: 6, enabled: false, autoApprove: false, autoPublish: false, targetLocale: 'en' };
+const DEFAULTS = { scope: 'SELECTED', resourceTypes: ['PRODUCT', 'COLLECTION'], mode: 'DETECT', deeplDailyCharacterLimit: 10000, deeplPerRunCharacterLimit: 2000, intervalHours: 6, enabled: false, autoApprove: false, autoPublish: false, targetLocale: 'en' };
 
 @Injectable()
 export class AutomationPolicyService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AutomationPolicyService.name);
   private timer?: ReturnType<typeof setInterval>;
   private polling = false;
-  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService) {}
+  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService, private readonly jobs: TranslationJobsService, private readonly queue: TranslationQueueService) {}
   onModuleInit() {
     // Initial run after startup: run time is allocated in DB, never derived from process uptime.
     this.timer = setInterval(() => void this.tick(), 60_000);
@@ -23,7 +25,7 @@ export class AutomationPolicyService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.prisma.automationRun.updateMany({where:{status:'RUNNING',startedAt:{lt:new Date(Date.now()-31*60_000)}},data:{status:'FAILED',finishedAt:new Date(),errorMessage:'Worker lease expired before completion.'}});
       const due = await this.prisma.automationPolicy.findMany({
-        where: { shop: {status:'ACTIVE'}, enabled: true, mode: 'DETECT', nextRunAt: { lte: new Date() }, OR: [{lockedUntil:null},{lockedUntil:{lt:new Date()}}] },
+        where: { shop: {status:'ACTIVE'}, enabled: true, mode: {in:['DETECT','DEEPL']}, nextRunAt: { lte: new Date() }, OR: [{lockedUntil:null},{lockedUntil:{lt:new Date()}}] },
         select: { shopId:true }, take: 10,
       });
       for (const p of due) { await this.start(p.shopId, 'SCHEDULED'); }
@@ -36,7 +38,7 @@ export class AutomationPolicyService implements OnModuleInit, OnModuleDestroy {
     const lease = new Date(now.getTime() + 30*60_000);
     // Atomic claim: only one worker is allowed to scan a shop at once.
     const claimed = await this.prisma.automationPolicy.updateMany({
-      where: { shopId, shop:{status:'ACTIVE'}, mode:'DETECT', ...(reason==='SCHEDULED' ? {enabled:true, nextRunAt:{lte:now}} : {}), OR:[{lockedUntil:null},{lockedUntil:{lt:now}}] },
+      where: { shopId, shop:{status:'ACTIVE'}, mode:{in:['DETECT','DEEPL']}, ...(reason==='SCHEDULED' ? {enabled:true, nextRunAt:{lte:now}} : {}), OR:[{lockedUntil:null},{lockedUntil:{lt:now}}] },
       data: {lockedUntil:lease, nextRunAt: new Date(now.getTime()+5*60_000)},
     });
     if (claimed.count !== 1) throw new BadRequestException('Shop scan already running or rules not configured.');
@@ -63,6 +65,26 @@ export class AutomationPolicyService implements OnModuleInit, OnModuleDestroy {
       if (!response.ok) throw new Error(`Gateway HTTP ${response.status}: ${(await response.text()).slice(0,200)}`);
       const data = await response.json() as {scannedResources?:number};
       count = data.scannedResources ?? 0;
+      // Never run DeepL on a partial or failed scan. The policy is re-read
+      // after scanning so switching DEEPL off immediately stops new jobs.
+      const current = await this.prisma.automationPolicy.findUnique({where:{shopId}});
+      if (current?.mode === 'DEEPL' && current.enabled && current.lockedUntil) {
+        const typesToTranslate = types.filter(t => t !== 'THEME');
+        try {
+          const job = await this.jobs.create(domain,
+            {targetLocale,resourceTypes:typesToTranslate,maxItems:10},
+            {key:`DEEPL_SCAN:${runId}`,dailyCharacterLimit:current.deeplDailyCharacterLimit,
+             perRunCharacterLimit:current.deeplPerRunCharacterLimit});
+          await this.prisma.automationRun.update({where:{id:runId},data:{deeplJobId:job.id,deeplResult:'QUEUED',deeplItems:job.totalItems}});
+          await this.queue.enqueue(job.id,domain,undefined,1);
+        } catch(e) {
+          const message=e instanceof Error?e.message:String(e);
+          // A no-work result does not make the successful Shopify scan fail.
+          const noWork = message.includes('No eligible') || message.includes('already assigned');
+          await this.prisma.automationRun.update({where:{id:runId},data:{deeplResult:noWork?'NO_ELIGIBLE_FIELDS':`FAILED: ${message.slice(0,160)}`}});
+          if (!noWork) this.logger.error(`DeepL admission for ${runId}: ${message}`);
+        }
+      }
     } catch(e) { error = (e instanceof Error ? e.message : String(e)).slice(0,400); this.logger.error(`Scan run ${runId}: ${error}`); }
     finally {
       const now = new Date();
@@ -97,14 +119,17 @@ export class AutomationPolicyService implements OnModuleInit, OnModuleDestroy {
       v.resourceTypes.some(x => typeof x !== 'string' || !ALLOWED.includes(x as typeof ALLOWED[number])) ||
       new Set(v.resourceTypes).size !== v.resourceTypes.length) throw new BadRequestException('Invalid resource types.');
     if (![6,12,24].includes(v.intervalHours as number)) throw new BadRequestException('Invalid interval.');
-    if (v.mode !== 'DETECT' || typeof v.enabled !== 'boolean' || v.autoApprove !== false || v.autoPublish !== false) {
-      throw new BadRequestException('Only detection automation is supported. DeepL, approval and publication remain locked.');
+    if (!['DETECT','DEEPL'].includes(v.mode as string) || typeof v.enabled !== 'boolean' || v.autoApprove !== false || v.autoPublish !== false) {
+      throw new BadRequestException('Only DETECT or DEEPL is supported; approval and publication remain locked.');
     }
     if (v.enabled && v.scope==='SELECTED' && (v.resourceTypes as string[]).every(t => t==='THEME')) throw new BadRequestException('Select a Shopify content type for the scheduler. Theme scanning is separate.');
+    const previousPolicy = await this.prisma.automationPolicy.findUnique({where:{shopId},select:{mode:true}});
+    if (v.mode === 'DEEPL' && v.enabled === true && previousPolicy?.mode !== 'DEEPL') throw new BadRequestException('Disable the scheduler, save DeepL mode, then explicitly enable the scheduler in a second action.');
+    if (v.mode === 'DEEPL' && (!Number.isInteger(v.deeplDailyCharacterLimit) || !Number.isInteger(v.deeplPerRunCharacterLimit) || (v.deeplDailyCharacterLimit as number)<1000 || (v.deeplDailyCharacterLimit as number)>20000 || (v.deeplPerRunCharacterLimit as number)<500 || (v.deeplPerRunCharacterLimit as number)>5000 || (v.deeplPerRunCharacterLimit as number)>(v.deeplDailyCharacterLimit as number))) throw new BadRequestException('Invalid DeepL character admission limits.');
     if (v.targetLocale !== 'en') throw new BadRequestException('Only en target locale is available in this release.');
     const data = {
       scope: v.scope, resourceTypes: v.resourceTypes as string[] as Prisma.InputJsonValue,
-      mode: 'DETECT', intervalHours: v.intervalHours as number, enabled: v.enabled,
+      mode: v.mode as 'DETECT'|'DEEPL', deeplDailyCharacterLimit: v.mode==='DEEPL' ? v.deeplDailyCharacterLimit as number : 10000, deeplPerRunCharacterLimit: v.mode==='DEEPL' ? v.deeplPerRunCharacterLimit as number : 2000, intervalHours: v.intervalHours as number, enabled: v.enabled,
       autoApprove: false, autoPublish: false, targetLocale: 'en',
     };
     await this.prisma.automationPolicy.upsert({ where: { shopId }, create: { shopId, ...data, nextRunAt: v.enabled ? new Date() : null }, update: { ...data, nextRunAt: v.enabled ? new Date() : null } });

@@ -2449,6 +2449,8 @@ export const AutomationPolicyScalarFieldEnum = {
   scope: 'scope',
   resourceTypes: 'resourceTypes',
   mode: 'mode',
+  deeplDailyCharacterLimit: 'deeplDailyCharacterLimit',
+  deeplPerRunCharacterLimit: 'deeplPerRunCharacterLimit',
   intervalHours: 'intervalHours',
   enabled: 'enabled',
   autoApprove: 'autoApprove',
@@ -2490,6 +2492,9 @@ export const AutomationRunScalarFieldEnum = {
   startedAt: 'startedAt',
   finishedAt: 'finishedAt',
   scannedResources: 'scannedResources',
+  deeplJobId: 'deeplJobId',
+  deeplResult: 'deeplResult',
+  deeplItems: 'deeplItems',
   errorMessage: 'errorMessage'
 } as const
 

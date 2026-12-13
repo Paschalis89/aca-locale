@@ -461,7 +461,9 @@ export default function Index() {
   const [automationInterval, setAutomationInterval] = useState("6h");
   const [automationSaved, setAutomationSaved] = useState(false);
   const [automationSchedulerEnabled, setAutomationSchedulerEnabled] = useState(false);
-  const [automationRuns, setAutomationRuns] = useState<Array<{id:string;status:string;reason:string;startedAt:string;scannedResources:number;errorMessage?:string}>>([]);
+  const [deeplDailyLimit, setDeeplDailyLimit] = useState(10000);
+  const [deeplRunLimit, setDeeplRunLimit] = useState(2000);
+  const [automationRuns, setAutomationRuns] = useState<Array<{id:string;status:string;reason:string;startedAt:string;scannedResources:number;errorMessage?:string;deeplResult?:string|null;deeplJobId?:string|null;deeplItems?:number}>>([]);
   const [automationBusy, setAutomationBusy] = useState(false);
   const [automationPolicyError, setAutomationPolicyError] = useState<string | null>(null);
   const [automationPolicyMessage, setAutomationPolicyMessage] = useState<string | null>(null);
@@ -743,7 +745,9 @@ export default function Index() {
       setAutomationRuns(Array.isArray(runs)?runs:[]);
       setAutomationScope(policy.scope === 'ALL' ? 'ALL' : 'SELECTED');
       setAutomationTypes(Array.isArray(policy.resourceTypes) ? policy.resourceTypes : ['PRODUCT','COLLECTION']);
-      setAutomationMode('DETECT');
+      setAutomationMode(policy.mode === 'DEEPL' ? 'DEEPL' : 'DETECT');
+      setDeeplDailyLimit(policy.deeplDailyCharacterLimit ?? 10000);
+      setDeeplRunLimit(policy.deeplPerRunCharacterLimit ?? 2000);
       setAutomationAutoApprove(false);
       setAutomationAutoPublish(false);
       setAutomationInterval([6,12,24].includes(policy.intervalHours) ? `${policy.intervalHours}h` : '6h');
@@ -763,11 +767,11 @@ export default function Index() {
     try {
       await apiCall('/api/backend/automation-policy', {
         method:'PUT', body:JSON.stringify({ scope:automationScope, resourceTypes:automationTypes,
-          mode:'DETECT', intervalHours:Number.parseInt(automationInterval,10),
+          mode:automationMode === 'DEEPL' ? 'DEEPL' : 'DETECT', deeplDailyCharacterLimit:deeplDailyLimit, deeplPerRunCharacterLimit:deeplRunLimit, intervalHours:Number.parseInt(automationInterval,10),
           enabled:automationSchedulerEnabled, autoApprove:false, autoPublish:false, targetLocale:'en' }),
       },false);
       setAutomationSaved(true);
-      setAutomationPolicyMessage(language === 'it' ? 'Regole e scheduler salvati. DeepL, approvazione e pubblicazione restano disattivati.' : 'Rules and scheduler saved. DeepL, approval and publication remain disabled.');
+      setAutomationPolicyMessage(language === 'it' ? 'Regole salvate. Modalità DeepL attiva solo se selezionata; approvazione e pubblicazione restano manuali.' : 'Rules saved. DeepL requires opt-in; approval and publishing remain manual.');
     } catch (error) { setAutomationPolicyError(error instanceof Error ? error.message : 'Save failed.'); }
     finally { setAutomationBusy(false); }
   };
@@ -3256,7 +3260,8 @@ export default function Index() {
                 <h2>{language === 'it' ? '2. Livello di automazione' : '2. Automation level'}</h2>
                 <fieldset className="aca-automation-fieldset"><legend>{language === 'it' ? 'Modalità selezionata' : 'Selected mode'}</legend>
                   <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'DETECT'} onChange={() => setAutomationMode('DETECT')}/>{language === 'it' ? 'Solo rilevamento' : 'Detection only'}</label>
-                  <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'DEEPL'} onChange={() => setAutomationMode('DEEPL')}/>{language === 'it' ? 'Proposte DeepL con revisione manuale' : 'DeepL drafts with manual review'}</label>
+                  <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'DEEPL'} onChange={() => setAutomationMode('DEEPL')}/>{language === 'it' ? 'Traduzione DeepL automatica con revisione manuale' : 'Automatic DeepL translation with manual review'}</label>
+                {automationMode === 'DEEPL' ? <div className="aca-automation-panel"><label>Limite giornaliero caratteri (1000–20000) <input type="number" min={1000} max={20000} value={deeplDailyLimit} onChange={e=>setDeeplDailyLimit(Number(e.target.value))}/></label><label>Limite caratteri per scansione (500–5000) <input type="number" min={500} max={5000} value={deeplRunLimit} onChange={e=>setDeeplRunLimit(Number(e.target.value))}/></label><p>Prima disattiva lo scheduler e salva la modalita DeepL, poi riattivalo con un secondo salvataggio. Le soglie limitano l'ammissione dei campi, non sono una garanzia sull'addebito DeepL. Approvazione e pubblicazione restano manuali.</p></div> : null}
                   <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'FULL'} onChange={() => setAutomationMode('FULL')}/>{language === 'it' ? 'Automazione completa (solo anteprima)' : 'Full automation (preview only)'}</label>
                 </fieldset>
               </section>
@@ -3266,7 +3271,7 @@ export default function Index() {
                 <label className="aca-automation-toggle-preview"><input type="checkbox" checked={false} disabled readOnly/><span><strong>{language === 'it' ? 'Approvazione automatica (proposta)' : 'Automatic approval (draft)'}</strong><small>{language === 'it' ? 'Richiederà un criterio di qualità verificabile e registro audit.' : 'Requires auditable quality criteria.'}</small></span></label>
                 <label className="aca-automation-toggle-preview"><input type="checkbox" checked={false} disabled readOnly/><span><strong>{language === 'it' ? 'Pubblicazione automatica (proposta)' : 'Automatic publishing (draft)'}</strong><small>{language === 'it' ? 'Richiederà digest Shopify, controllo versioni e blocco sovrascritture.' : 'Requires Shopify digest, freshness and overwrite protections.'}</small></span></label>
                 <div className="aca-automation-guide">{language === 'it' ? 'L’approvazione e la pubblicazione verranno collegate nelle release 11F e 11G.' : 'Approval and publication will be connected in releases 11F and 11G.'}</div>
-                <button type="button" className="aca-btn aca-btn-primary" disabled={automationBusy || automationMode !== 'DETECT' || automationAutoApprove || automationAutoPublish || (automationScope === 'SELECTED' && !automationTypes.length)} onClick={() => void saveAutomationPolicy()}>{automationBusy ? (language === 'it' ? 'Salvataggio…' : 'Saving…') : (language === 'it' ? 'Salva regole e pianificazione' : 'Save rules and schedule')}</button><button type="button" className="aca-btn" onClick={() => setAutomationView('schedule')}>{language === 'it' ? 'Continua alla pianificazione →' : 'Continue to scheduling →'}</button>
+                <button type="button" className="aca-btn aca-btn-primary" disabled={automationBusy || automationMode === 'FULL' || automationAutoApprove || automationAutoPublish || (automationScope === 'SELECTED' && !automationTypes.length)} onClick={() => void saveAutomationPolicy()}>{automationBusy ? (language === 'it' ? 'Salvataggio…' : 'Saving…') : (language === 'it' ? 'Salva regole e pianificazione' : 'Save rules and schedule')}</button><button type="button" className="aca-btn" onClick={() => setAutomationView('schedule')}>{language === 'it' ? 'Continua alla pianificazione →' : 'Continue to scheduling →'}</button>
               </section>
             </div> : null}
             {automationView === 'schedule' ? <div className="aca-automation-main">
@@ -3275,8 +3280,8 @@ export default function Index() {
                 <fieldset className="aca-automation-fieldset"><legend>{language === 'it' ? 'Frequenza proposta' : 'Draft frequency'}</legend>
                   {([['6h','6'],['12h','12'],['24h','24']] as const).map(([value,hours]) => <label key={value} className="aca-automation-choice"><input type="radio" name="automationInterval" checked={automationInterval === value} onChange={() => setAutomationInterval(value)}/>{language === 'it' ? `Ogni ${hours} ore` : `Every ${hours} hours`}</label>)}
                 </fieldset>
-                <label className="aca-automation-toggle-preview"><input type="checkbox" checked={automationSchedulerEnabled} onChange={(e)=>setAutomationSchedulerEnabled(e.target.checked)}/><span><strong>{language === 'it' ? 'Abilita scheduler Shopify' : 'Enable Shopify scheduler'}</strong><small>{language === 'it' ? 'La scansione periodica sincronizza lo stato dei contenuti senza creare traduzioni.' : 'Periodic scanning syncs content status without translating.'}</small></span></label>
-                <button type="button" className="aca-btn aca-btn-primary" disabled={automationBusy || automationMode !== 'DETECT' || automationAutoApprove || automationAutoPublish} onClick={()=>void saveAutomationPolicy()}>{language === 'it' ? 'Salva configurazione scheduler' : 'Save scheduler settings'}</button>
+                <label className="aca-automation-toggle-preview"><input type="checkbox" checked={automationSchedulerEnabled} onChange={(e)=>setAutomationSchedulerEnabled(e.target.checked)}/><span><strong>{language === 'it' ? 'Abilita scheduler Shopify' : 'Enable Shopify scheduler'}</strong><small>{language === 'it' ? 'La scansione periodica rileva le modifiche; in modalita DeepL crea traduzioni da revisionare.' : 'Scheduled scanning synchronizes content and, in DeepL mode, creates translations for manual review.'}</small></span></label>
+                <button type="button" className="aca-btn aca-btn-primary" disabled={automationBusy || automationMode === 'FULL' || automationAutoApprove || automationAutoPublish} onClick={()=>void saveAutomationPolicy()}>{language === 'it' ? 'Salva configurazione scheduler' : 'Save scheduler settings'}</button>
               </section>
               <section className="aca-automation-panel">
                 <h2>{language === 'it' ? 'Stato della pianificazione' : 'Scheduling status'}</h2>
@@ -3284,7 +3289,7 @@ export default function Index() {
                 <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Intervallo preferito' : 'Preferred interval'}</span><strong>{automationInterval} ({automationSaved ? (language === 'it' ? 'caricato / modificabile' : 'loaded / editable') : (language === 'it' ? 'non caricato' : 'not loaded')})</strong></div>
                 <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Ultima esecuzione scheduler' : 'Last scheduler run'}</span><strong>{automationMonitor?.scheduler?.lastRunAt ? new Date(automationMonitor.scheduler.lastRunAt).toLocaleString(language === 'it' ? 'it-IT' : 'en-US') : '—'}</strong></div>
                 <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Prossima esecuzione' : 'Next run'}</span><strong>{automationMonitor?.scheduler?.nextRunAt ? new Date(automationMonitor.scheduler.nextRunAt).toLocaleString(language === 'it' ? 'it-IT' : 'en-US') : '—'}</strong></div>
-                <div className="aca-automation-save"><button className="aca-btn aca-btn-primary" type="button" disabled={automationBusy} onClick={()=>void runShopifyAutomation()}>{language === 'it' ? 'Esegui ora scansione Shopify' : 'Run Shopify scan now'}</button></div>
+                <div className="aca-automation-save"><button className="aca-btn aca-btn-primary" type="button" disabled={automationBusy} onClick={()=>void runShopifyAutomation()}>{automationMode === 'DEEPL' ? (language === 'it' ? 'Esegui scansione + DeepL (a pagamento)' : 'Run scan + paid DeepL') : (language === 'it' ? 'Esegui ora scansione Shopify' : 'Run Shopify scan now')}</button></div>
                 <button type="button" className="aca-btn" disabled={automationBusy} onClick={() => void simulateAutomation()}>{language === 'it' ? 'Simula webhook storici (senza Shopify)' : 'Simulate stored webhooks (no Shopify)'}</button>
                 <button type="button" className="aca-btn" onClick={() => setActiveTab('scanner')}>{language === 'it' ? 'Apri scansione QA esistente →' : 'Open existing QA scanner →'}</button>
               </section>
@@ -3306,11 +3311,11 @@ export default function Index() {
                 <h3>{language === 'it' ? 'Simulazioni manuali recenti' : 'Recent manual simulations'}</h3>
                 {automationSimulationHistory.length ? automationSimulationHistory.map(run => <div className="aca-automation-summary-row" key={run.id}><span>{new Date(run.createdAt).toLocaleString(language === 'it' ? 'it-IT' : 'en-US')}</span><strong>{run.matchingEvents} / {run.inspectedEvents} {run.truncated ? '(limite 500)' : ''}</strong></div>) : <div className="aca-automation-empty">{language === 'it' ? 'Nessuna simulazione ancora registrata.' : 'No simulations recorded yet.'}</div>}
                 <h3>{language==='it'?'Scansioni Shopify reali':'Actual Shopify scans'}</h3>
-                {automationRuns.length ? automationRuns.map(r=><div key={r.id} className="aca-automation-summary-row"><span>{new Date(r.startedAt).toLocaleString(language==='it'?'it-IT':'en-US')} · {r.reason}</span><strong>{r.status} · {r.scannedResources} {language==='it'?'risorse':'resources'} {r.errorMessage?`· ${r.errorMessage}`:''}</strong></div>) : <div className="aca-automation-empty">{language==='it'?'Nessuna scansione Shopify eseguita':'No Shopify scans recorded'}</div>}
+                {automationRuns.length ? automationRuns.map(r=><div key={r.id} className="aca-automation-summary-row"><span>{new Date(r.startedAt).toLocaleString(language==='it'?'it-IT':'en-US')} · {r.reason}</span><strong>{r.status} · {r.scannedResources} {language==='it'?'risorse':'resources'} {r.deeplResult?` · DeepL ${r.deeplResult} (${r.deeplItems ?? 0} campi)`:''} {r.errorMessage?`· ${r.errorMessage}`:''}</strong></div>) : <div className="aca-automation-empty">{language==='it'?'Nessuna scansione Shopify eseguita':'No Shopify scans recorded'}</div>}
                 <button type="button" className="aca-btn" onClick={() => setActiveTab('jobs')}>{language === 'it' ? 'Apri tutti i lavori →' : 'Open all jobs →'}</button>
               </section>
             </div> : null}
-            <p className="aca-automation-disclaimer">{language === 'it' ? `Dati aggiornati: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('it-IT') : 'non caricati'}. Regole e scheduler possono essere salvati; DeepL e pubblicazione restano disattivati.` : `Snapshot: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('en-US') : 'not loaded'}. Rules and Scheduling controls are local previews and do not change the backend.`}</p>
+            <p className="aca-automation-disclaimer">{language === 'it' ? `Dati aggiornati: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('it-IT') : 'non caricati'}. Regole e scheduler possono essere salvati; L'uso DeepL richiede selezione esplicita; pubblicazione resta manuale.` : `Snapshot: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('en-US') : 'not loaded'}. Rules and Scheduling controls are local previews and do not change the backend.`}</p>
           </div>
         ) : null}
 

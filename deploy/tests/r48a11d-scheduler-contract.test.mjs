@@ -26,14 +26,14 @@ test('internal scan persistence is guarded and existing scanner service is reuse
  assert.match(c,/@Post\('automation-sync'\)/);
  assert.match(c,/this.scanner.sync\(/);
 });
-test('scheduler only activates detection; DeepL/approval/publication are locked',()=>{
+test('scheduler retains 11D detection baseline and keeps approval and publication locked',()=>{
  const m=read('backend/prisma/migrations/20261213150000_automation_scheduler/migration.sql');
  assert.match(m,/CHECK \("mode" = 'DETECT' AND "autoApprove" = false AND "autoPublish" = false\)/);
  const s=read('backend/src/translation-jobs/automation-policy.service.ts');
  assert.match(s,/v.autoApprove !== false/);
  assert.match(s,/v.autoPublish !== false/);
- assert.match(s,/v.mode !== 'DETECT'/);
- assert.doesNotMatch(s,/enqueue\(/);
+ assert.match(s,/v.autoApprove !== false/);
+ assert.match(s,/current\?\.mode === 'DEEPL'/);
 });
 test('real manual runs and audited scheduler API, no unauthenticated access',()=>{
  const c=read('backend/src/translation-jobs/translation-jobs.controller.ts');

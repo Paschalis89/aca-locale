@@ -27,10 +27,14 @@ export type AggregateAutomationPolicy = {
 }
 
 export type AutomationPolicyAvgAggregateOutputType = {
+  deeplDailyCharacterLimit: number | null
+  deeplPerRunCharacterLimit: number | null
   intervalHours: number | null
 }
 
 export type AutomationPolicySumAggregateOutputType = {
+  deeplDailyCharacterLimit: number | null
+  deeplPerRunCharacterLimit: number | null
   intervalHours: number | null
 }
 
@@ -39,6 +43,8 @@ export type AutomationPolicyMinAggregateOutputType = {
   shopId: string | null
   scope: string | null
   mode: string | null
+  deeplDailyCharacterLimit: number | null
+  deeplPerRunCharacterLimit: number | null
   intervalHours: number | null
   enabled: boolean | null
   autoApprove: boolean | null
@@ -57,6 +63,8 @@ export type AutomationPolicyMaxAggregateOutputType = {
   shopId: string | null
   scope: string | null
   mode: string | null
+  deeplDailyCharacterLimit: number | null
+  deeplPerRunCharacterLimit: number | null
   intervalHours: number | null
   enabled: boolean | null
   autoApprove: boolean | null
@@ -76,6 +84,8 @@ export type AutomationPolicyCountAggregateOutputType = {
   scope: number
   resourceTypes: number
   mode: number
+  deeplDailyCharacterLimit: number
+  deeplPerRunCharacterLimit: number
   intervalHours: number
   enabled: number
   autoApprove: number
@@ -92,10 +102,14 @@ export type AutomationPolicyCountAggregateOutputType = {
 
 
 export type AutomationPolicyAvgAggregateInputType = {
+  deeplDailyCharacterLimit?: true
+  deeplPerRunCharacterLimit?: true
   intervalHours?: true
 }
 
 export type AutomationPolicySumAggregateInputType = {
+  deeplDailyCharacterLimit?: true
+  deeplPerRunCharacterLimit?: true
   intervalHours?: true
 }
 
@@ -104,6 +118,8 @@ export type AutomationPolicyMinAggregateInputType = {
   shopId?: true
   scope?: true
   mode?: true
+  deeplDailyCharacterLimit?: true
+  deeplPerRunCharacterLimit?: true
   intervalHours?: true
   enabled?: true
   autoApprove?: true
@@ -122,6 +138,8 @@ export type AutomationPolicyMaxAggregateInputType = {
   shopId?: true
   scope?: true
   mode?: true
+  deeplDailyCharacterLimit?: true
+  deeplPerRunCharacterLimit?: true
   intervalHours?: true
   enabled?: true
   autoApprove?: true
@@ -141,6 +159,8 @@ export type AutomationPolicyCountAggregateInputType = {
   scope?: true
   resourceTypes?: true
   mode?: true
+  deeplDailyCharacterLimit?: true
+  deeplPerRunCharacterLimit?: true
   intervalHours?: true
   enabled?: true
   autoApprove?: true
@@ -247,6 +267,8 @@ export type AutomationPolicyGroupByOutputType = {
   scope: string
   resourceTypes: runtime.JsonValue
   mode: string
+  deeplDailyCharacterLimit: number
+  deeplPerRunCharacterLimit: number
   intervalHours: number
   enabled: boolean
   autoApprove: boolean
@@ -289,6 +311,8 @@ export type AutomationPolicyWhereInput = {
   scope?: Prisma.StringFilter<"AutomationPolicy"> | string
   resourceTypes?: Prisma.JsonFilter<"AutomationPolicy">
   mode?: Prisma.StringFilter<"AutomationPolicy"> | string
+  deeplDailyCharacterLimit?: Prisma.IntFilter<"AutomationPolicy"> | number
+  deeplPerRunCharacterLimit?: Prisma.IntFilter<"AutomationPolicy"> | number
   intervalHours?: Prisma.IntFilter<"AutomationPolicy"> | number
   enabled?: Prisma.BoolFilter<"AutomationPolicy"> | boolean
   autoApprove?: Prisma.BoolFilter<"AutomationPolicy"> | boolean
@@ -309,6 +333,8 @@ export type AutomationPolicyOrderByWithRelationInput = {
   scope?: Prisma.SortOrder
   resourceTypes?: Prisma.SortOrder
   mode?: Prisma.SortOrder
+  deeplDailyCharacterLimit?: Prisma.SortOrder
+  deeplPerRunCharacterLimit?: Prisma.SortOrder
   intervalHours?: Prisma.SortOrder
   enabled?: Prisma.SortOrder
   autoApprove?: Prisma.SortOrder
@@ -332,6 +358,8 @@ export type AutomationPolicyWhereUniqueInput = Prisma.AtLeast<{
   scope?: Prisma.StringFilter<"AutomationPolicy"> | string
   resourceTypes?: Prisma.JsonFilter<"AutomationPolicy">
   mode?: Prisma.StringFilter<"AutomationPolicy"> | string
+  deeplDailyCharacterLimit?: Prisma.IntFilter<"AutomationPolicy"> | number
+  deeplPerRunCharacterLimit?: Prisma.IntFilter<"AutomationPolicy"> | number
   intervalHours?: Prisma.IntFilter<"AutomationPolicy"> | number
   enabled?: Prisma.BoolFilter<"AutomationPolicy"> | boolean
   autoApprove?: Prisma.BoolFilter<"AutomationPolicy"> | boolean
@@ -352,6 +380,8 @@ export type AutomationPolicyOrderByWithAggregationInput = {
   scope?: Prisma.SortOrder
   resourceTypes?: Prisma.SortOrder
   mode?: Prisma.SortOrder
+  deeplDailyCharacterLimit?: Prisma.SortOrder
+  deeplPerRunCharacterLimit?: Prisma.SortOrder
   intervalHours?: Prisma.SortOrder
   enabled?: Prisma.SortOrder
   autoApprove?: Prisma.SortOrder
@@ -379,6 +409,8 @@ export type AutomationPolicyScalarWhereWithAggregatesInput = {
   scope?: Prisma.StringWithAggregatesFilter<"AutomationPolicy"> | string
   resourceTypes?: Prisma.JsonWithAggregatesFilter<"AutomationPolicy">
   mode?: Prisma.StringWithAggregatesFilter<"AutomationPolicy"> | string
+  deeplDailyCharacterLimit?: Prisma.IntWithAggregatesFilter<"AutomationPolicy"> | number
+  deeplPerRunCharacterLimit?: Prisma.IntWithAggregatesFilter<"AutomationPolicy"> | number
   intervalHours?: Prisma.IntWithAggregatesFilter<"AutomationPolicy"> | number
   enabled?: Prisma.BoolWithAggregatesFilter<"AutomationPolicy"> | boolean
   autoApprove?: Prisma.BoolWithAggregatesFilter<"AutomationPolicy"> | boolean
@@ -397,6 +429,8 @@ export type AutomationPolicyCreateInput = {
   scope?: string
   resourceTypes: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mode?: string
+  deeplDailyCharacterLimit?: number
+  deeplPerRunCharacterLimit?: number
   intervalHours?: number
   enabled?: boolean
   autoApprove?: boolean
@@ -417,6 +451,8 @@ export type AutomationPolicyUncheckedCreateInput = {
   scope?: string
   resourceTypes: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mode?: string
+  deeplDailyCharacterLimit?: number
+  deeplPerRunCharacterLimit?: number
   intervalHours?: number
   enabled?: boolean
   autoApprove?: boolean
@@ -435,6 +471,8 @@ export type AutomationPolicyUpdateInput = {
   scope?: Prisma.StringFieldUpdateOperationsInput | string
   resourceTypes?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mode?: Prisma.StringFieldUpdateOperationsInput | string
+  deeplDailyCharacterLimit?: Prisma.IntFieldUpdateOperationsInput | number
+  deeplPerRunCharacterLimit?: Prisma.IntFieldUpdateOperationsInput | number
   intervalHours?: Prisma.IntFieldUpdateOperationsInput | number
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoApprove?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -455,6 +493,8 @@ export type AutomationPolicyUncheckedUpdateInput = {
   scope?: Prisma.StringFieldUpdateOperationsInput | string
   resourceTypes?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mode?: Prisma.StringFieldUpdateOperationsInput | string
+  deeplDailyCharacterLimit?: Prisma.IntFieldUpdateOperationsInput | number
+  deeplPerRunCharacterLimit?: Prisma.IntFieldUpdateOperationsInput | number
   intervalHours?: Prisma.IntFieldUpdateOperationsInput | number
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoApprove?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -474,6 +514,8 @@ export type AutomationPolicyCreateManyInput = {
   scope?: string
   resourceTypes: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mode?: string
+  deeplDailyCharacterLimit?: number
+  deeplPerRunCharacterLimit?: number
   intervalHours?: number
   enabled?: boolean
   autoApprove?: boolean
@@ -492,6 +534,8 @@ export type AutomationPolicyUpdateManyMutationInput = {
   scope?: Prisma.StringFieldUpdateOperationsInput | string
   resourceTypes?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mode?: Prisma.StringFieldUpdateOperationsInput | string
+  deeplDailyCharacterLimit?: Prisma.IntFieldUpdateOperationsInput | number
+  deeplPerRunCharacterLimit?: Prisma.IntFieldUpdateOperationsInput | number
   intervalHours?: Prisma.IntFieldUpdateOperationsInput | number
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoApprove?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -511,6 +555,8 @@ export type AutomationPolicyUncheckedUpdateManyInput = {
   scope?: Prisma.StringFieldUpdateOperationsInput | string
   resourceTypes?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mode?: Prisma.StringFieldUpdateOperationsInput | string
+  deeplDailyCharacterLimit?: Prisma.IntFieldUpdateOperationsInput | number
+  deeplPerRunCharacterLimit?: Prisma.IntFieldUpdateOperationsInput | number
   intervalHours?: Prisma.IntFieldUpdateOperationsInput | number
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoApprove?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -535,6 +581,8 @@ export type AutomationPolicyCountOrderByAggregateInput = {
   scope?: Prisma.SortOrder
   resourceTypes?: Prisma.SortOrder
   mode?: Prisma.SortOrder
+  deeplDailyCharacterLimit?: Prisma.SortOrder
+  deeplPerRunCharacterLimit?: Prisma.SortOrder
   intervalHours?: Prisma.SortOrder
   enabled?: Prisma.SortOrder
   autoApprove?: Prisma.SortOrder
@@ -549,6 +597,8 @@ export type AutomationPolicyCountOrderByAggregateInput = {
 }
 
 export type AutomationPolicyAvgOrderByAggregateInput = {
+  deeplDailyCharacterLimit?: Prisma.SortOrder
+  deeplPerRunCharacterLimit?: Prisma.SortOrder
   intervalHours?: Prisma.SortOrder
 }
 
@@ -557,6 +607,8 @@ export type AutomationPolicyMaxOrderByAggregateInput = {
   shopId?: Prisma.SortOrder
   scope?: Prisma.SortOrder
   mode?: Prisma.SortOrder
+  deeplDailyCharacterLimit?: Prisma.SortOrder
+  deeplPerRunCharacterLimit?: Prisma.SortOrder
   intervalHours?: Prisma.SortOrder
   enabled?: Prisma.SortOrder
   autoApprove?: Prisma.SortOrder
@@ -575,6 +627,8 @@ export type AutomationPolicyMinOrderByAggregateInput = {
   shopId?: Prisma.SortOrder
   scope?: Prisma.SortOrder
   mode?: Prisma.SortOrder
+  deeplDailyCharacterLimit?: Prisma.SortOrder
+  deeplPerRunCharacterLimit?: Prisma.SortOrder
   intervalHours?: Prisma.SortOrder
   enabled?: Prisma.SortOrder
   autoApprove?: Prisma.SortOrder
@@ -589,6 +643,8 @@ export type AutomationPolicyMinOrderByAggregateInput = {
 }
 
 export type AutomationPolicySumOrderByAggregateInput = {
+  deeplDailyCharacterLimit?: Prisma.SortOrder
+  deeplPerRunCharacterLimit?: Prisma.SortOrder
   intervalHours?: Prisma.SortOrder
 }
 
@@ -629,6 +685,8 @@ export type AutomationPolicyCreateWithoutShopInput = {
   scope?: string
   resourceTypes: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mode?: string
+  deeplDailyCharacterLimit?: number
+  deeplPerRunCharacterLimit?: number
   intervalHours?: number
   enabled?: boolean
   autoApprove?: boolean
@@ -647,6 +705,8 @@ export type AutomationPolicyUncheckedCreateWithoutShopInput = {
   scope?: string
   resourceTypes: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mode?: string
+  deeplDailyCharacterLimit?: number
+  deeplPerRunCharacterLimit?: number
   intervalHours?: number
   enabled?: boolean
   autoApprove?: boolean
@@ -681,6 +741,8 @@ export type AutomationPolicyUpdateWithoutShopInput = {
   scope?: Prisma.StringFieldUpdateOperationsInput | string
   resourceTypes?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mode?: Prisma.StringFieldUpdateOperationsInput | string
+  deeplDailyCharacterLimit?: Prisma.IntFieldUpdateOperationsInput | number
+  deeplPerRunCharacterLimit?: Prisma.IntFieldUpdateOperationsInput | number
   intervalHours?: Prisma.IntFieldUpdateOperationsInput | number
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoApprove?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -699,6 +761,8 @@ export type AutomationPolicyUncheckedUpdateWithoutShopInput = {
   scope?: Prisma.StringFieldUpdateOperationsInput | string
   resourceTypes?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mode?: Prisma.StringFieldUpdateOperationsInput | string
+  deeplDailyCharacterLimit?: Prisma.IntFieldUpdateOperationsInput | number
+  deeplPerRunCharacterLimit?: Prisma.IntFieldUpdateOperationsInput | number
   intervalHours?: Prisma.IntFieldUpdateOperationsInput | number
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoApprove?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -720,6 +784,8 @@ export type AutomationPolicySelect<ExtArgs extends runtime.Types.Extensions.Inte
   scope?: boolean
   resourceTypes?: boolean
   mode?: boolean
+  deeplDailyCharacterLimit?: boolean
+  deeplPerRunCharacterLimit?: boolean
   intervalHours?: boolean
   enabled?: boolean
   autoApprove?: boolean
@@ -740,6 +806,8 @@ export type AutomationPolicySelectCreateManyAndReturn<ExtArgs extends runtime.Ty
   scope?: boolean
   resourceTypes?: boolean
   mode?: boolean
+  deeplDailyCharacterLimit?: boolean
+  deeplPerRunCharacterLimit?: boolean
   intervalHours?: boolean
   enabled?: boolean
   autoApprove?: boolean
@@ -760,6 +828,8 @@ export type AutomationPolicySelectUpdateManyAndReturn<ExtArgs extends runtime.Ty
   scope?: boolean
   resourceTypes?: boolean
   mode?: boolean
+  deeplDailyCharacterLimit?: boolean
+  deeplPerRunCharacterLimit?: boolean
   intervalHours?: boolean
   enabled?: boolean
   autoApprove?: boolean
@@ -780,6 +850,8 @@ export type AutomationPolicySelectScalar = {
   scope?: boolean
   resourceTypes?: boolean
   mode?: boolean
+  deeplDailyCharacterLimit?: boolean
+  deeplPerRunCharacterLimit?: boolean
   intervalHours?: boolean
   enabled?: boolean
   autoApprove?: boolean
@@ -793,7 +865,7 @@ export type AutomationPolicySelectScalar = {
   updatedAt?: boolean
 }
 
-export type AutomationPolicyOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "shopId" | "scope" | "resourceTypes" | "mode" | "intervalHours" | "enabled" | "autoApprove" | "autoPublish" | "targetLocale" | "nextRunAt" | "lockedUntil" | "lastRunAt" | "lastError" | "createdAt" | "updatedAt", ExtArgs["result"]["automationPolicy"]>
+export type AutomationPolicyOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "shopId" | "scope" | "resourceTypes" | "mode" | "deeplDailyCharacterLimit" | "deeplPerRunCharacterLimit" | "intervalHours" | "enabled" | "autoApprove" | "autoPublish" | "targetLocale" | "nextRunAt" | "lockedUntil" | "lastRunAt" | "lastError" | "createdAt" | "updatedAt", ExtArgs["result"]["automationPolicy"]>
 export type AutomationPolicyInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   shop?: boolean | Prisma.ShopDefaultArgs<ExtArgs>
 }
@@ -815,6 +887,8 @@ export type $AutomationPolicyPayload<ExtArgs extends runtime.Types.Extensions.In
     scope: string
     resourceTypes: runtime.JsonValue
     mode: string
+    deeplDailyCharacterLimit: number
+    deeplPerRunCharacterLimit: number
     intervalHours: number
     enabled: boolean
     autoApprove: boolean
@@ -1255,6 +1329,8 @@ export interface AutomationPolicyFieldRefs {
   readonly scope: Prisma.FieldRef<"AutomationPolicy", 'String'>
   readonly resourceTypes: Prisma.FieldRef<"AutomationPolicy", 'Json'>
   readonly mode: Prisma.FieldRef<"AutomationPolicy", 'String'>
+  readonly deeplDailyCharacterLimit: Prisma.FieldRef<"AutomationPolicy", 'Int'>
+  readonly deeplPerRunCharacterLimit: Prisma.FieldRef<"AutomationPolicy", 'Int'>
   readonly intervalHours: Prisma.FieldRef<"AutomationPolicy", 'Int'>
   readonly enabled: Prisma.FieldRef<"AutomationPolicy", 'Boolean'>
   readonly autoApprove: Prisma.FieldRef<"AutomationPolicy", 'Boolean'>

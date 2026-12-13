@@ -18,7 +18,7 @@ test('monitor is sourced from the existing read-only endpoint', () => {
   assert.match(source, /automationMonitor\?\.worker/);
   assert.match(source, /automationMonitor\?\.recentFailures/);
 });
-test('DeepL, approval and publication remain preview only in detection phase', () => {
+test('approval and publication remain preview-only in DeepL translation phase', () => {
   assert.match(source, /automationAutoApprove/);
   assert.match(source, /automationAutoPublish/);
   assert.match(source, /'FULL'/);

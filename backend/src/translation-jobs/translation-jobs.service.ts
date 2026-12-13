@@ -32,6 +32,7 @@ export class TranslationJobsService {
     shopifyDomain: string,
 
     body: CreateTranslationJobDto,
+    internalAutomation?: { key: string; dailyCharacterLimit: number; perRunCharacterLimit: number },
   ) {
     const shop = await this.prisma.shop.findUnique({
       where: {
@@ -183,12 +184,31 @@ export class TranslationJobsService {
 
       })) as TranslationCandidateState[];
 
-      const eligibleStates = await this.filterUnclaimedSnapshots(
+      let eligibleStates = await this.filterUnclaimedSnapshots(
         tx,
         shop.id,
         targetLocale,
         states,
       );
+      if (internalAutomation) {
+        // lockTranslationScope above serializes admissions for this shop/locale.
+        // Conservative source-character admission, not a DeepL billing guarantee.
+        const previous = await tx.translationJobItem.findMany({
+          where: { job: { shopId: shop.id, targetLocale, automationKey: { startsWith: 'DEEPL_SCAN:' },
+            createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } } },
+          select: { sourceValue: true },
+        });
+        const reserved = previous.reduce((total, item) => total + item.sourceValue.length, 0);
+        const available = Math.min(internalAutomation.perRunCharacterLimit,
+          Math.max(0, internalAutomation.dailyCharacterLimit - reserved));
+        let admitted = 0;
+        eligibleStates = eligibleStates.filter((state) => {
+          const characters = state.field.sourceValue.length;
+          if (characters === 0 || characters > 2000 || admitted + characters > available) return false;
+          admitted += characters;
+          return true;
+        });
+      }
 
       if (eligibleStates.length === 0) {
         // Read-only diagnostics for the selected shop/locale/resource scope.
@@ -223,20 +243,18 @@ export class TranslationJobsService {
         });
       }
 
-      const provider = shop.aiConfiguration?.translationProvider ?? null;
+      const provider = internalAutomation ? 'DEEPL' : (shop.aiConfiguration?.translationProvider ?? null);
 
-      const model = shop.aiConfiguration?.translationModel ?? null;
+      const model = internalAutomation ? null : (shop.aiConfiguration?.translationModel ?? null);
 
-      const fallbackProvider = shop.aiConfiguration?.fallbackProvider ?? null;
+      const fallbackProvider = internalAutomation ? null : (shop.aiConfiguration?.fallbackProvider ?? null);
 
-      const fallbackModel =
-        fallbackProvider === 'DEEPL'
-          ? null
-          : (shop.aiConfiguration?.fallbackModel ?? null);
+      const fallbackModel = internalAutomation ? null :
+        fallbackProvider === 'DEEPL' ? null : (shop.aiConfiguration?.fallbackModel ?? null);
 
-      const reviewProvider = shop.aiConfiguration?.reviewProvider ?? null;
+      const reviewProvider = internalAutomation ? null : (shop.aiConfiguration?.reviewProvider ?? null);
 
-      const reviewModel = shop.aiConfiguration?.reviewModel ?? null;
+      const reviewModel = internalAutomation ? null : (shop.aiConfiguration?.reviewModel ?? null);
 
       return tx.translationJob.create({
         data: {
@@ -249,6 +267,7 @@ export class TranslationJobsService {
           status: 'QUEUED',
 
           origin: 'MANUAL',
+          ...(internalAutomation ? { automationKey: internalAutomation.key } : {}),
 
           provider,
           model,

@@ -6,7 +6,7 @@ test('safe policy is tenant scoped and enforced before save', () => {
   const s = read('backend/src/translation-jobs/automation-policy.service.ts');
   assert.match(s, /where: \{ shopifyDomain: domain \}/);
   assert.match(s, /where: \{ shopId \}/);
-  assert.match(s, /v.mode !== 'DETECT'/);
+  assert.match(s, /\['DETECT','DEEPL'\]/);
   assert.match(s, /v.autoApprove !== false/);
   assert.match(s, /v.autoPublish !== false/);
   assert.match(s, /typeof v.enabled !== 'boolean'/);
@@ -16,7 +16,8 @@ test('simulation is bounded and does not enqueue jobs or Shopify requests', () =
   assert.match(s, /take: 501/);
   assert.match(s, /events.slice\(0, 500\)/);
   assert.match(s, /kind: 'STORED_WEBHOOK_EVENTS_ONLY'/);
-  assert.doesNotMatch(s, /enqueue\(|admin.graphql\(|translationsRegister\(/);
+  const preview = s.slice(s.indexOf('async simulate('), s.indexOf('async history('));
+  assert.doesNotMatch(preview, /enqueue\(|admin.graphql\(|translationsRegister\(/);
 });
 test('11C migration locks scheduler; 11D migration enables detection only', () => {
   const s = read('backend/prisma/migrations/20261212220000_automation_policy_preview/migration.sql');
@@ -36,7 +37,7 @@ test('UI has save, simulation, and explicitly opted in scheduler controls', () =
   const s = read('app/routes/app._index.tsx');
   assert.match(s, /void saveAutomationPolicy\(\)/);
   assert.match(s, /void simulateAutomation\(\)/);
-  assert.match(s, /automationMode !== 'DETECT'/);
+  assert.match(s, /automationMode === 'FULL'/);
   assert.match(s, /automationAutoApprove \|\| automationAutoPublish/);
   assert.match(s, /runShopifyAutomation/);
 });
