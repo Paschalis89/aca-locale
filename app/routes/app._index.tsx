@@ -429,6 +429,28 @@ const resourceTypes = [
   "METAOBJECT",
 ];
 
+// Localize operational errors at the UI boundary; backend safety checks remain authoritative.
+function localizeAutomationError(error: unknown, language: UiLanguage): string {
+  const raw = error instanceof Error ? error.message : String(error ?? '');
+  if (language !== 'it') return raw || 'Automation request failed.';
+  if (/Disable the scheduler, save DeepL mode/i.test(raw)) {
+    return 'Per salvare la modalità DeepL, disattiva prima lo scheduler dalla scheda Pianificazione e salva. Torna poi in Regole e salva DeepL. Potrai riattivare lo scheduler con un terzo salvataggio, dopo la verifica.';
+  }
+  if (/already running|already queued|concurrent|in progress/i.test(raw)) {
+    return 'È già presente una scansione in corso o in coda. Controlla Eventi e log prima di avviarne un’altra.';
+  }
+  if (/limit|quota|budget|character/i.test(raw)) {
+    return 'Il limite di caratteri o il budget configurato impedisce questa operazione. Controlla i limiti DeepL nelle Regole.';
+  }
+  if (/unauthori[sz]ed|forbidden|session|authentication|401|403/i.test(raw)) {
+    return 'La sessione non consente questa operazione. Riapri ACA Locale da Shopify e riprova.';
+  }
+  if (/resource.types|resourceTypes|selected resource/i.test(raw)) {
+    return 'Seleziona almeno un tipo di risorsa Shopify prima di salvare le Regole.';
+  }
+  return 'Operazione non completata. Ricarica i dati e controlla Eventi e log. Se il problema persiste, consulta la risposta sviluppatore.';
+}
+
 export default function Index() {
   const shopify = useAppBridge();
   const [language, setLanguage] = useState<UiLanguage>("it");
@@ -760,7 +782,7 @@ export default function Index() {
       setAutomationPolicyError(null);
     } catch (error) {
       setAutomationSaved(false);
-      setAutomationPolicyError(error instanceof Error ? error.message : 'Unable to load saved automation policy.');
+      setAutomationPolicyError(localizeAutomationError(error, language));
     }
   };
 
@@ -780,7 +802,7 @@ export default function Index() {
       setAutomationSavedSnapshot({mode:automationMode==='DEEPL'?'DEEPL':'DETECT',scope:automationScope,types:[...automationTypes],enabled:automationSchedulerEnabled,interval:automationInterval});
       setAutomationQueuedRunId(null);
       setAutomationPolicyMessage(language === 'it' ? 'Regole salvate. Modalità DeepL attiva solo se selezionata; approvazione e pubblicazione restano manuali.' : 'Rules saved. DeepL requires opt-in; approval and publishing remain manual.');
-    } catch (error) { setAutomationPolicyError(error instanceof Error ? error.message : 'Save failed.'); }
+    } catch (error) { setAutomationPolicyError(localizeAutomationError(error, language)); }
     finally { setAutomationBusy(false); }
   };
 
@@ -792,7 +814,7 @@ export default function Index() {
       setAutomationQueuedRunId(String(r.id ?? ''));
       setAutomationPolicyMessage(language === 'it' ? 'Scansione Shopify accodata. Puoi seguirla in Eventi e log.' : 'Shopify scan queued. Track it in Events & logs.');
       await loadAutomationPolicy();
-    } catch(e) {setAutomationPolicyError(e instanceof Error?e.message:'Scan could not be started');}
+    } catch(e) {setAutomationPolicyError(localizeAutomationError(e, language));}
     finally {setAutomationBusy(false);}
   };
 
@@ -809,7 +831,7 @@ export default function Index() {
         ? `Simulazione registrata: ${result.matchingEvents} eventi corrispondenti su ${result.inspectedEvents} webhook storici esaminati. Nessun lavoro creato.`
         : `Simulation recorded: ${result.matchingEvents} matching events among ${result.inspectedEvents} stored webhooks. No jobs created.`);
       await loadAutomationPolicy();
-    } catch (error) { setAutomationPolicyError(error instanceof Error ? error.message : 'Simulation failed.'); }
+    } catch (error) { setAutomationPolicyError(localizeAutomationError(error, language)); }
     finally { setAutomationBusy(false); }
   };
 
@@ -3296,6 +3318,11 @@ export default function Index() {
                 <fieldset className="aca-automation-fieldset"><legend>{language === 'it' ? 'Modalità selezionata' : 'Selected mode'}</legend>
                   <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'DETECT'} onChange={() => setAutomationMode('DETECT')}/>{language === 'it' ? 'Solo rilevamento' : 'Detection only'}</label>
                   <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'DEEPL'} onChange={() => setAutomationMode('DEEPL')}/>{language === 'it' ? 'Traduzione DeepL automatica con revisione manuale' : 'Automatic DeepL translation with manual review'}</label>
+                {automationMode === 'DEEPL' && automationSchedulerEnabled ? <div className="aca-automation-safety-warning" role="status">
+                  <strong>{language === 'it' ? 'Prima disattiva lo scheduler' : 'Disable the scheduler first'}</strong>
+                  <p>{language === 'it' ? 'La pianificazione è ancora selezionata. Per passare a DeepL senza avviare traduzioni a pagamento, apri Pianificazione, togli la spunta, salva, poi torna qui per salvare DeepL.' : 'Scheduling is still selected. Open Scheduling, disable it and save, then return to Rules to save DeepL.'}</p>
+                  <button type="button" className="aca-btn" onClick={() => setAutomationView('schedule')}>{language === 'it' ? 'Vai a Pianificazione →' : 'Go to Scheduling →'}</button>
+                </div> : null}
                 {automationMode === 'DEEPL' ? <div className="aca-automation-deepl-limits"><div className="aca-automation-limit-grid"><label><span>{language==='it'?'Limite giornaliero':'Daily character limit'}</span><small>1.000 – 20.000 {language==='it'?'caratteri':'characters'}</small><input type="number" min={1000} max={20000} value={deeplDailyLimit} onChange={e=>setDeeplDailyLimit(Number(e.target.value))}/></label><label><span>{language==='it'?'Limite per scansione':'Per-scan limit'}</span><small>500 – 5.000 {language==='it'?'caratteri':'characters'}</small><input type="number" min={500} max={5000} value={deeplRunLimit} onChange={e=>setDeeplRunLimit(Number(e.target.value))}/></label></div><p>{language==='it'?'Prima disattiva lo scheduler, salva la modalità DeepL e poi riattivalo con un secondo salvataggio. Queste soglie limitano l’ammissione dei campi, non garantiscono un importo massimo fatturato. Approvazione e pubblicazione restano manuali.':'Disable the scheduler, save DeepL mode, then re-enable it with a second save. Admission limits do not guarantee a maximum bill. Approval and publishing stay manual.'}</p></div> : null}
                   <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'FULL'} onChange={() => setAutomationMode('FULL')}/>{language === 'it' ? 'Automazione completa (solo anteprima)' : 'Full automation (preview only)'}</label>
                 </fieldset>
@@ -3306,7 +3333,7 @@ export default function Index() {
                 <label className="aca-automation-toggle-preview"><input type="checkbox" checked={false} disabled readOnly/><span><strong>{language === 'it' ? 'Approvazione automatica (proposta)' : 'Automatic approval (draft)'}</strong><small>{language === 'it' ? 'Richiederà un criterio di qualità verificabile e registro audit.' : 'Requires auditable quality criteria.'}</small></span></label>
                 <label className="aca-automation-toggle-preview"><input type="checkbox" checked={false} disabled readOnly/><span><strong>{language === 'it' ? 'Pubblicazione automatica (proposta)' : 'Automatic publishing (draft)'}</strong><small>{language === 'it' ? 'Richiederà digest Shopify, controllo versioni e blocco sovrascritture.' : 'Requires Shopify digest, freshness and overwrite protections.'}</small></span></label>
                 <div className="aca-automation-guide">{language === 'it' ? 'L’approvazione e la pubblicazione verranno collegate nelle release 11F e 11G.' : 'Approval and publication will be connected in releases 11F and 11G.'}</div>
-                <button type="button" className="aca-btn aca-btn-primary" disabled={automationBusy || automationMode === 'FULL' || automationAutoApprove || automationAutoPublish || (automationScope === 'SELECTED' && !automationTypes.length)} onClick={() => void saveAutomationPolicy()}>{automationBusy ? (language === 'it' ? 'Salvataggio…' : 'Saving…') : (language === 'it' ? 'Salva regole e pianificazione' : 'Save rules and schedule')}</button><button type="button" className="aca-btn" onClick={() => setAutomationView('schedule')}>{language === 'it' ? 'Continua alla pianificazione →' : 'Continue to scheduling →'}</button>
+                <button type="button" className="aca-btn aca-btn-primary" disabled={automationBusy || automationMode === 'FULL' || (automationMode === 'DEEPL' && automationSchedulerEnabled) || automationAutoApprove || automationAutoPublish || (automationScope === 'SELECTED' && !automationTypes.length)} onClick={() => void saveAutomationPolicy()}>{automationBusy ? (language === 'it' ? 'Salvataggio…' : 'Saving…') : (language === 'it' ? 'Salva regole e pianificazione' : 'Save rules and schedule')}</button><button type="button" className="aca-btn" onClick={() => setAutomationView('schedule')}>{language === 'it' ? 'Continua alla pianificazione →' : 'Continue to scheduling →'}</button>
               </section>
             </div> : null}
             {automationView === 'schedule' ? <div className="aca-automation-main">
@@ -3320,7 +3347,7 @@ export default function Index() {
               </section>
               <section className="aca-automation-panel">
                 <h2>{language === 'it' ? 'Stato della pianificazione' : 'Scheduling status'}</h2>
-                <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Stato' : 'Status'}</span><strong>{automationSchedulerEnabled ? 'ATTIVO (se salvato)' : 'DISABILITATO'}</strong></div>
+                <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Stato' : 'Status'}</span><strong>{automationSchedulerEnabled ? (language === 'it' ? 'Attivo (da salvare)' : 'Enabled (save to apply)') : (language === 'it' ? 'Disattivato (da salvare)' : 'Disabled (save to apply)')}</strong></div>
                 <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Intervallo preferito' : 'Preferred interval'}</span><strong>{automationInterval} ({automationSaved ? (language === 'it' ? 'caricato / modificabile' : 'loaded / editable') : (language === 'it' ? 'non caricato' : 'not loaded')})</strong></div>
                 <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Ultima esecuzione scheduler' : 'Last scheduler run'}</span><strong>{automationMonitor?.scheduler?.lastRunAt ? new Date(automationMonitor.scheduler.lastRunAt).toLocaleString(language === 'it' ? 'it-IT' : 'en-US') : '—'}</strong></div>
                 <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Prossima esecuzione' : 'Next run'}</span><strong>{automationMonitor?.scheduler?.nextRunAt ? new Date(automationMonitor.scheduler.nextRunAt).toLocaleString(language === 'it' ? 'it-IT' : 'en-US') : '—'}</strong></div>
@@ -5596,6 +5623,10 @@ const responsiveCss = `
   .aca-automation-v2 .aca-automation-nav { padding:2px 0; gap:8px; }
   .aca-automation-v2 .aca-automation-nav > button { padding:11px 14px; border-radius:11px; }
   .aca-automation-nav-count { margin-left:6px; border-radius:100px; background:#e7f2fe; padding:3px 6px; color:#1751a6; font-size:10px; }
+  .aca-automation-safety-warning { border:1px solid #efb969; background:linear-gradient(110deg,#fff8eb,#fffcf6); border-radius:12px; padding:16px; margin:15px 0; color:#724a16; }
+  .aca-automation-safety-warning strong { display:block; font-size:14px; margin-bottom:6px; }
+  .aca-automation-safety-warning p { font-size:12px; line-height:1.55; margin:0 0 11px; }
+  .aca-automation-safety-warning .aca-btn { background:white; border:1px solid #eccb94; }
   .aca-automation-feedback { display:flex; align-items:flex-start; gap:16px; padding:21px 22px; background:linear-gradient(110deg,#f0fbf4,#f8fffc); border:1px solid #c6e8d2; border-radius:17px; position:relative; box-shadow:0 6px 25px rgba(15,86,60,.04); }
   .aca-automation-feedback.is-queued { background:linear-gradient(110deg,#eff6ff,#f9fcff); border-color:#c8def9; }
   .aca-automation-feedback.is-simulated { background:#f7f9ff; border-color:#dbe5fb; }
