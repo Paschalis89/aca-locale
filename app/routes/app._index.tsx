@@ -467,6 +467,10 @@ export default function Index() {
   const [automationBusy, setAutomationBusy] = useState(false);
   const [automationPolicyError, setAutomationPolicyError] = useState<string | null>(null);
   const [automationPolicyMessage, setAutomationPolicyMessage] = useState<string | null>(null);
+  const [automationFeedback, setAutomationFeedback] = useState<"saved" | "queued" | "simulated" | null>(null);
+  const [automationQueuedRunId, setAutomationQueuedRunId] = useState<string | null>(null);
+  const [automationSavedSnapshot, setAutomationSavedSnapshot] = useState<{mode:"DETECT"|"DEEPL";scope:"ALL"|"SELECTED";types:string[];enabled:boolean;interval:string}|null>(null);
+  const [automationRunFilter, setAutomationRunFilter] = useState<"ALL" | "SUCCESS" | "FAILED" | "ACTIVE">("ALL");
   const [automationSimulationHistory, setAutomationSimulationHistory] = useState<Array<{id:string;createdAt:string;matchingEvents:number;inspectedEvents:number;truncated:boolean}>>([]);
 
   const [selectedJobId, setSelectedJobId] = useState("");
@@ -764,6 +768,7 @@ export default function Index() {
     setAutomationBusy(true);
     setAutomationPolicyError(null);
     setAutomationPolicyMessage(null);
+    setAutomationFeedback(null);
     try {
       await apiCall('/api/backend/automation-policy', {
         method:'PUT', body:JSON.stringify({ scope:automationScope, resourceTypes:automationTypes,
@@ -771,16 +776,21 @@ export default function Index() {
           enabled:automationSchedulerEnabled, autoApprove:false, autoPublish:false, targetLocale:'en' }),
       },false);
       setAutomationSaved(true);
+      setAutomationFeedback('saved');
+      setAutomationSavedSnapshot({mode:automationMode==='DEEPL'?'DEEPL':'DETECT',scope:automationScope,types:[...automationTypes],enabled:automationSchedulerEnabled,interval:automationInterval});
+      setAutomationQueuedRunId(null);
       setAutomationPolicyMessage(language === 'it' ? 'Regole salvate. Modalità DeepL attiva solo se selezionata; approvazione e pubblicazione restano manuali.' : 'Rules saved. DeepL requires opt-in; approval and publishing remain manual.');
     } catch (error) { setAutomationPolicyError(error instanceof Error ? error.message : 'Save failed.'); }
     finally { setAutomationBusy(false); }
   };
 
   const runShopifyAutomation = async () => {
-    setAutomationBusy(true);setAutomationPolicyError(null);
+    setAutomationBusy(true);setAutomationPolicyError(null);setAutomationFeedback(null);setAutomationQueuedRunId(null);setAutomationPolicyMessage(null);
     try {
       const r=await apiCall('/api/backend/automation-run',{method:'POST'},false);
-      setAutomationPolicyMessage(`Shopify scan queued: ${r.id}`);
+      setAutomationFeedback('queued');
+      setAutomationQueuedRunId(String(r.id ?? ''));
+      setAutomationPolicyMessage(language === 'it' ? 'Scansione Shopify accodata. Puoi seguirla in Eventi e log.' : 'Shopify scan queued. Track it in Events & logs.');
       await loadAutomationPolicy();
     } catch(e) {setAutomationPolicyError(e instanceof Error?e.message:'Scan could not be started');}
     finally {setAutomationBusy(false);}
@@ -789,9 +799,12 @@ export default function Index() {
   const simulateAutomation = async () => {
     setAutomationBusy(true);
     setAutomationPolicyError(null);
+    setAutomationFeedback(null);
     setAutomationPolicyMessage(null);
     try {
       const result = await apiCall('/api/backend/automation-simulate',{method:'POST'},false);
+      setAutomationFeedback('simulated');
+      setAutomationQueuedRunId(null);
       setAutomationPolicyMessage(language === 'it'
         ? `Simulazione registrata: ${result.matchingEvents} eventi corrispondenti su ${result.inspectedEvents} webhook storici esaminati. Nessun lavoro creato.`
         : `Simulation recorded: ${result.matchingEvents} matching events among ${result.inspectedEvents} stored webhooks. No jobs created.`);
@@ -3202,22 +3215,44 @@ export default function Index() {
 
         {activeTab === "automations" ? (
           <div className="aca-automation-center aca-automation-v2">
-            <header className="aca-automation-header">
-              <div><h1>{language === 'it' ? 'Automazioni Shopify' : 'Shopify automations'}</h1>
-                <p>{language === 'it' ? 'Controlla webhook e worker, prepara regole e pianificazione in un unico spazio.' : 'Monitor webhooks and worker; explore rules and scheduling in one workspace.'}</p>
+            <header className="aca-automation-header aca-automation-new-hero">
+              <div className="aca-automation-hero-copy">
+                <span className="aca-automation-eyebrow">ACA LOCALE / SHOPIFY</span>
+                <h1>{language === 'it' ? 'Centro automazioni' : 'Automation center'}</h1>
+                <p>{language === 'it' ? 'Dalla scansione alla traduzione: configura, esegui e controlla ogni passaggio.' : 'From scanning to translation: configure, run, and monitor every step.'}</p>
               </div>
-              <div className="aca-automation-status"><strong>{language === 'it' ? automationSchedulerEnabled ? 'Scheduler Shopify: abilitato' : 'Scheduler Shopify: disabilitato' : automationSchedulerEnabled ? 'Shopify scheduler: enabled' : 'Shopify scheduler: disabled'}</strong>
-                <small>{language === 'it' ? 'Il rilevamento può essere pianificato; DeepL e pubblicazione automatica saranno sviluppati nelle prossime fasi.' : 'Detection can be scheduled; DeepL and auto-publishing arrive in later phases.'}</small></div>
+              <div className={`aca-automation-pill ${automationSchedulerEnabled ? 'is-on' : ''}`}>
+                <span aria-hidden="true" className="aca-automation-dot"/>
+                {automationSchedulerEnabled ? (language === 'it' ? 'Scheduler attivo' : 'Scheduler active') : (language === 'it' ? 'Scheduler disattivato' : 'Scheduler disabled')}
+              </div>
             </header>
+            <div className="aca-automation-stepper" aria-label={language === 'it' ? 'Flusso delle automazioni' : 'Automation workflow'}>
+              {([['rules','01','Regole','Rules'],['schedule','02','Pianificazione','Scheduling'],['events','03','Esecuzioni','Runs']] as const).map(([id,num,it,en])=><button type="button" key={id} onClick={()=>setAutomationView(id)} className={automationView===id?'is-current':''}><span>{num}</span>{language==='it'?it:en}</button>)}
+              <div className="aca-automation-stepper-static"><span>04</span>{language==='it'?'Revisione manuale':'Manual review'}</div>
+            </div>
             <div className="aca-automation-nav" role="group" aria-label={language === 'it' ? 'Sezioni automazione' : 'Automation sections'}>
               {([['overview','Panoramica','Overview'],['rules','Regole','Rules'],['schedule','Pianificazione','Scheduling'],['events','Eventi e log','Events & logs']] as const).map(([id,it,en]) => (
-                <button key={id} type="button" className={`aca-btn ${automationView === id ? 'aca-btn-primary' : ''}`} aria-pressed={automationView === id} onClick={() => setAutomationView(id)}>{language === 'it' ? it : en}</button>
+                <button key={id} type="button" className={`aca-btn ${automationView === id ? 'aca-btn-primary' : ''}`} aria-pressed={automationView === id} onClick={() => {setAutomationView(id); if(id==='events') void loadAutomationPolicy();}}>{language === 'it' ? it : en}{id==='events' && automationRuns.length ? <span className="aca-automation-nav-count">{automationRuns.length}</span> : null}</button>
               ))}
-              <button type="button" className="aca-btn aca-automation-refresh" disabled={automationMonitorLoading} onClick={() => void loadAutomationMonitor()}>{automationMonitorLoading ? (language === 'it' ? 'Aggiornamento…' : 'Refreshing…') : (language === 'it' ? 'Aggiorna dati' : 'Refresh data')}</button>
+              <button type="button" className="aca-btn aca-automation-refresh" disabled={automationMonitorLoading || automationBusy} onClick={() => void loadAutomationMonitor()}>{automationMonitorLoading ? (language === 'it' ? 'Aggiornamento…' : 'Refreshing…') : (language === 'it' ? '↻ Aggiorna dati' : '↻ Refresh data')}</button>
             </div>
             {automationMonitorError ? <InfoCallout tone="orange">{automationMonitorError}</InfoCallout> : null}
-            {automationPolicyError ? <InfoCallout tone="orange">{automationPolicyError}</InfoCallout> : null}
-            {automationPolicyMessage ? <InfoCallout tone="blue">{automationPolicyMessage}</InfoCallout> : null}
+            {automationPolicyError ? <div role="alert" className="aca-automation-feedback is-error"><strong>{language==='it'?'Operazione non riuscita':'Action failed'}</strong><p>{automationPolicyError}</p></div> : null}
+            {automationFeedback && automationPolicyMessage ? <div className={`aca-automation-feedback is-${automationFeedback}`} role="status" aria-live="polite">
+              <div className="aca-automation-feedback-icon" aria-hidden="true">{automationFeedback==='saved'?'✓':automationFeedback==='queued'?'↻':'i'}</div>
+              <div className="aca-automation-feedback-copy">
+                <h2>{automationFeedback==='saved'?(language==='it'?'Regole e pianificazione salvate':'Rules and scheduling saved'):automationFeedback==='queued'?(language==='it'?'Scansione Shopify accodata':'Shopify scan queued'):(language==='it'?'Simulazione registrata':'Simulation recorded')}</h2>
+                <p>{automationPolicyMessage}</p>
+                {automationFeedback==='saved'?<div className="aca-automation-feedback-facts"><span>{language==='it'?'Modalità':'Mode'}: <b>{automationSavedSnapshot?.mode==='DEEPL'?'DeepL + revisione manuale':language==='it'?'Solo rilevamento':'Detection only'}</b></span><span>{language==='it'?'Ambito':'Scope'}: <b>{automationSavedSnapshot?.scope==='ALL'?(language==='it'?'Negozio completo':'Entire store'):(automationSavedSnapshot?.types.join(', ') ?? '—')}</b></span><span>Scheduler: <b>{automationSavedSnapshot?.enabled?`${automationSavedSnapshot.interval}`:(language==='it'?'Disattivato':'Disabled')}</b></span></div>:null}
+                {automationFeedback==='queued' && automationQueuedRunId?<div className="aca-automation-run-id">Run ID: <code>{automationQueuedRunId}</code> <button type="button" onClick={()=>void navigator.clipboard?.writeText(automationQueuedRunId)}>{language==='it'?'Copia':'Copy'}</button></div>:null}
+                <div className="aca-automation-feedback-actions">
+                  <button type="button" className="aca-btn aca-btn-primary" onClick={()=>{setAutomationView('events');void loadAutomationPolicy();}}>{language==='it'?'Apri Eventi e log →':'Open Events & logs →'}</button>
+                  {automationFeedback==='saved'?<button type="button" className="aca-btn" onClick={()=>setAutomationView('schedule')}>{language==='it'?'Vai a Pianificazione':'Go to Scheduling'}</button>:null}
+                  <button type="button" className="aca-btn" onClick={()=>setActiveTab('jobs')}>{language==='it'?'Vai ai Lavori':'Go to Jobs'}</button>
+                </div>
+              </div>
+              <button type="button" className="aca-automation-feedback-close" aria-label={language==='it'?'Chiudi notifica':'Dismiss notification'} onClick={()=>{setAutomationFeedback(null);setAutomationPolicyMessage(null);}}>×</button>
+            </div> : null}
             {automationView === 'overview' ? <>
               <div className="aca-automation-hero-metrics" aria-label={language === 'it' ? 'Stato delle automazioni' : 'Automation status'}>
                 <div className="aca-automation-metric aca-automation-metric--worker"><span>{language === 'it' ? 'Worker BullMQ (processo locale)' : 'BullMQ worker (local process)'}</span><strong>{!automationMonitor?.worker ? '—' : automationMonitor.worker.state === 'RUNNING' ? (language === 'it' ? 'In esecuzione' : 'Running') : automationMonitor.worker.state === 'STOPPED' ? (language === 'it' ? 'Fermo' : 'Stopped') : (language === 'it' ? 'Non inizializzato' : 'Not initialized')}</strong><small>{language === 'it' ? 'Stato del processo backend che risponde' : 'Status of the responding backend process'}</small></div>
@@ -3238,9 +3273,9 @@ export default function Index() {
                 <section className="aca-automation-panel aca-automation-flow-v2">
                   <h2>{language === 'it' ? 'Stato del flusso' : 'Workflow status'}</h2>
                   <div className="aca-automation-steps">
-                    {([['01',language === 'it' ? 'Rilevamento' : 'Detection',language === 'it' ? 'Webhook ricevuti' : 'Webhooks received',true],['02',language === 'it' ? 'Traduzione' : 'Translation',language === 'it' ? 'Solo su azione esistente' : 'Existing manual action only',false],['03',language === 'it' ? 'Approvazione' : 'Approval',language === 'it' ? 'Manuale' : 'Manual',false],['04',language === 'it' ? 'Pubblicazione' : 'Publishing',language === 'it' ? 'Manuale' : 'Manual',false]] as const).map(([n,title,subtitle,active]) => <div key={n} className={active ? 'is-live' : ''}><b>{n}</b><strong>{title}</strong><small>{subtitle}</small></div>)}
+                    {([['01',language === 'it' ? 'Rilevamento' : 'Detection',language === 'it' ? 'Webhook ricevuti' : 'Webhooks received',true],['02',language === 'it' ? 'Traduzione' : 'Translation',language === 'it' ? 'DeepL su opt-in' : 'Opt-in DeepL',false],['03',language === 'it' ? 'Approvazione' : 'Approval',language === 'it' ? 'Manuale' : 'Manual',false],['04',language === 'it' ? 'Pubblicazione' : 'Publishing',language === 'it' ? 'Manuale' : 'Manual',false]] as const).map(([n,title,subtitle,active]) => <div key={n} className={active ? 'is-live' : ''}><b>{n}</b><strong>{title}</strong><small>{subtitle}</small></div>)}
                   </div>
-                  <p className="aca-automation-guide">{language === 'it' ? 'Webhook, worker e scansione pianificata sono disponibili. DeepL, approvazione e pubblicazione automatiche verranno aggiunti nei passi successivi.' : 'Webhooks, worker, and scheduled scans are available. DeepL, auto-approval and auto-publication arrive later.'}</p>
+                  <p className="aca-automation-guide">{language === 'it' ? 'Webhook, worker, scansioni pianificate e DeepL con revisione manuale sono disponibili. Approvazione e pubblicazione automatiche restano disattivate.' : 'Webhooks, worker, scheduled scans, and DeepL with human review are available. Automatic approval and publishing remain disabled.'}</p>
                 </section>
               </div>
               <section className="aca-automation-panel"><h2>{language === 'it' ? 'Azioni disponibili' : 'Available actions'}</h2><div className="aca-automation-actions-grid">
@@ -3261,7 +3296,7 @@ export default function Index() {
                 <fieldset className="aca-automation-fieldset"><legend>{language === 'it' ? 'Modalità selezionata' : 'Selected mode'}</legend>
                   <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'DETECT'} onChange={() => setAutomationMode('DETECT')}/>{language === 'it' ? 'Solo rilevamento' : 'Detection only'}</label>
                   <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'DEEPL'} onChange={() => setAutomationMode('DEEPL')}/>{language === 'it' ? 'Traduzione DeepL automatica con revisione manuale' : 'Automatic DeepL translation with manual review'}</label>
-                {automationMode === 'DEEPL' ? <div className="aca-automation-panel"><label>Limite giornaliero caratteri (1000–20000) <input type="number" min={1000} max={20000} value={deeplDailyLimit} onChange={e=>setDeeplDailyLimit(Number(e.target.value))}/></label><label>Limite caratteri per scansione (500–5000) <input type="number" min={500} max={5000} value={deeplRunLimit} onChange={e=>setDeeplRunLimit(Number(e.target.value))}/></label><p>Prima disattiva lo scheduler e salva la modalita DeepL, poi riattivalo con un secondo salvataggio. Le soglie limitano l'ammissione dei campi, non sono una garanzia sull'addebito DeepL. Approvazione e pubblicazione restano manuali.</p></div> : null}
+                {automationMode === 'DEEPL' ? <div className="aca-automation-deepl-limits"><div className="aca-automation-limit-grid"><label><span>{language==='it'?'Limite giornaliero':'Daily character limit'}</span><small>1.000 – 20.000 {language==='it'?'caratteri':'characters'}</small><input type="number" min={1000} max={20000} value={deeplDailyLimit} onChange={e=>setDeeplDailyLimit(Number(e.target.value))}/></label><label><span>{language==='it'?'Limite per scansione':'Per-scan limit'}</span><small>500 – 5.000 {language==='it'?'caratteri':'characters'}</small><input type="number" min={500} max={5000} value={deeplRunLimit} onChange={e=>setDeeplRunLimit(Number(e.target.value))}/></label></div><p>{language==='it'?'Prima disattiva lo scheduler, salva la modalità DeepL e poi riattivalo con un secondo salvataggio. Queste soglie limitano l’ammissione dei campi, non garantiscono un importo massimo fatturato. Approvazione e pubblicazione restano manuali.':'Disable the scheduler, save DeepL mode, then re-enable it with a second save. Admission limits do not guarantee a maximum bill. Approval and publishing stay manual.'}</p></div> : null}
                   <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'FULL'} onChange={() => setAutomationMode('FULL')}/>{language === 'it' ? 'Automazione completa (solo anteprima)' : 'Full automation (preview only)'}</label>
                 </fieldset>
               </section>
@@ -3276,7 +3311,7 @@ export default function Index() {
             </div> : null}
             {automationView === 'schedule' ? <div className="aca-automation-main">
               <section className="aca-automation-panel">
-                <h2>{language === 'it' ? 'Intervallo di riconciliazione' : 'Reconciliation interval'}</h2><p className="aca-automation-sub">{language === 'it' ? 'Configura l’esecuzione periodica. Salva le modifiche dalla scheda Regole.' : 'Configure periodic execution. Save changes in Rules.'}</p>
+                <h2>{language === 'it' ? 'Intervallo di riconciliazione' : 'Reconciliation interval'}</h2><p className="aca-automation-sub">{language === 'it' ? 'Scegli quando eseguire le scansioni e salva qui la configurazione.' : 'Choose when scans run and save the configuration here.'}</p>
                 <fieldset className="aca-automation-fieldset"><legend>{language === 'it' ? 'Frequenza proposta' : 'Draft frequency'}</legend>
                   {([['6h','6'],['12h','12'],['24h','24']] as const).map(([value,hours]) => <label key={value} className="aca-automation-choice"><input type="radio" name="automationInterval" checked={automationInterval === value} onChange={() => setAutomationInterval(value)}/>{language === 'it' ? `Ogni ${hours} ore` : `Every ${hours} hours`}</label>)}
                 </fieldset>
@@ -3310,9 +3345,16 @@ export default function Index() {
                 {automationMonitor?.recentFailures.length ? <div className="aca-automation-failures">{automationMonitor.recentFailures.map(event => <div key={event.id}><strong>{event.resourceType}</strong><span>{event.topic}</span><span>{event.attempts} {language === 'it' ? 'tentativi' : 'attempts'}</span><small>{new Date(event.createdAt).toLocaleString(language === 'it' ? 'it-IT' : 'en-US')}</small></div>)}</div> : <div className="aca-automation-empty">{automationMonitor ? (language === 'it' ? 'Nessun webhook fallito nello storico disponibile.' : 'No failed webhooks in the available history.') : (language === 'it' ? 'Carica i dati per vedere gli eventi.' : 'Load data to see events.')}</div>}
                 <h3>{language === 'it' ? 'Simulazioni manuali recenti' : 'Recent manual simulations'}</h3>
                 {automationSimulationHistory.length ? automationSimulationHistory.map(run => <div className="aca-automation-summary-row" key={run.id}><span>{new Date(run.createdAt).toLocaleString(language === 'it' ? 'it-IT' : 'en-US')}</span><strong>{run.matchingEvents} / {run.inspectedEvents} {run.truncated ? '(limite 500)' : ''}</strong></div>) : <div className="aca-automation-empty">{language === 'it' ? 'Nessuna simulazione ancora registrata.' : 'No simulations recorded yet.'}</div>}
-                <h3>{language==='it'?'Scansioni Shopify reali':'Actual Shopify scans'}</h3>
-                {automationRuns.length ? automationRuns.map(r=><div key={r.id} className="aca-automation-summary-row"><span>{new Date(r.startedAt).toLocaleString(language==='it'?'it-IT':'en-US')} · {r.reason}</span><strong>{r.status} · {r.scannedResources} {language==='it'?'risorse':'resources'} {r.deeplResult?` · DeepL ${r.deeplResult} (${r.deeplItems ?? 0} campi)`:''} {r.errorMessage?`· ${r.errorMessage}`:''}</strong></div>) : <div className="aca-automation-empty">{language==='it'?'Nessuna scansione Shopify eseguita':'No Shopify scans recorded'}</div>}
-                <button type="button" className="aca-btn" onClick={() => setActiveTab('jobs')}>{language === 'it' ? 'Apri tutti i lavori →' : 'Open all jobs →'}</button>
+                <div className="aca-automation-log-head"><div><h3>{language==='it'?'Scansioni Shopify reali':'Actual Shopify scans'}</h3><p className="aca-automation-sub">{language==='it'?'Esecuzioni registrate dal backend, con collegamento ai lavori quando disponibili.':'Runs stored by the backend, linked to translation jobs when available.'}</p></div><button type="button" className="aca-btn" disabled={automationBusy} onClick={()=>void loadAutomationPolicy()}>{language==='it'?'↻ Aggiorna':'↻ Refresh'}</button></div>
+                <div className="aca-automation-log-filters" aria-label={language==='it'?'Filtra scansioni':'Filter scans'}>{([['ALL','Tutte','All'],['SUCCESS','Completate','Completed'],['FAILED','Fallite','Failed'],['ACTIVE','In corso','In progress']] as const).map(([id,it,en])=><button key={id} type="button" aria-pressed={automationRunFilter===id} className={automationRunFilter===id?'is-selected':''} onClick={()=>setAutomationRunFilter(id)}>{language==='it'?it:en}</button>)}</div>
+                {automationRuns.filter(r=>automationRunFilter==='ALL'||(automationRunFilter==='ACTIVE'?['QUEUED','RUNNING','PENDING'].includes(r.status):r.status===automationRunFilter)).length ? <div className="aca-automation-run-list">{automationRuns.filter(r=>automationRunFilter==='ALL'||(automationRunFilter==='ACTIVE'?['QUEUED','RUNNING','PENDING'].includes(r.status):r.status===automationRunFilter)).map(r=><article className="aca-automation-run-card" key={r.id}>
+                  <div className="aca-automation-run-card-top"><strong>{r.reason==='MANUAL'?(language==='it'?'Scansione manuale':'Manual scan'):(language==='it'?'Scansione pianificata':'Scheduled scan')}</strong><span className={`aca-automation-run-state state-${r.status.toLowerCase()}`}>{r.status}</span></div>
+                  <div className="aca-automation-run-meta"><span>{new Date(r.startedAt).toLocaleString(language==='it'?'it-IT':'en-US')}</span><span>{r.scannedResources} {language==='it'?'risorse esaminate':'scanned resources'}</span>{r.deeplResult?<span>DeepL: {r.deeplResult} · {r.deeplItems ?? 0} {language==='it'?'campi':'fields'}</span>:null}</div>
+                  <div className="aca-automation-run-id">Run ID: <code>{r.id}</code></div>
+                  {r.errorMessage?<p className="aca-automation-run-error">{r.errorMessage}</p>:null}
+                  <div className="aca-automation-run-actions">{r.deeplJobId?<button type="button" className="aca-btn aca-btn-primary" onClick={()=>{setJobSearch('');setJobStatusFilter('ALL');setJobOriginFilter('ALL');setJobsPage(1);setSelectedJobId(r.deeplJobId!);setActiveTab('jobs');void loadJobDetail(r.deeplJobId!);}}>{language==='it'?'Apri lavoro DeepL →':'Open DeepL job →'}</button>:<span>{language==='it'?'Nessun lavoro DeepL associato a questa scansione.':'No DeepL job linked to this scan.'}</span>}<button type="button" className="aca-btn" onClick={()=>setActiveTab('jobs')}>{language==='it'?'Tutti i lavori':'All jobs'}</button></div>
+                </article>)}</div> : <div className="aca-automation-empty">{automationRuns.length ? (language==='it'?'Nessuna esecuzione per questo filtro.':'No runs match this filter.'):(language==='it'?'Nessuna scansione Shopify registrata.':'No Shopify scans recorded.')}</div>}
+                <div className="aca-automation-next-steps"><strong>{language==='it'?'Dove trovo le traduzioni?':'Where are translations?'}</strong><p>{language==='it'?'Le scansioni compaiono qui. Solo se DeepL genera un job, quel lavoro compare in Lavori e le proposte da approvare in Revisione.':'Scans appear here. If DeepL creates a job, find it under Jobs and approve proposals under Review.'}</p><div className="aca-automation-feedback-actions"><button className="aca-btn" type="button" onClick={()=>setActiveTab('jobs')}>{language==='it'?'Apri Lavori →':'Open Jobs →'}</button><button className="aca-btn" type="button" onClick={()=>setActiveTab('review')}>{language==='it'?'Apri Revisione →':'Open Review →'}</button></div></div>
               </section>
             </div> : null}
             <p className="aca-automation-disclaimer">{language === 'it' ? `Dati aggiornati: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('it-IT') : 'non caricati'}. Regole e scheduler possono essere salvati; L'uso DeepL richiede selezione esplicita; pubblicazione resta manuale.` : `Snapshot: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('en-US') : 'not loaded'}. Rules and Scheduling controls are local previews and do not change the backend.`}</p>
@@ -5535,6 +5577,75 @@ const debugStyle: CSSProperties = {
 
 const responsiveCss = `
 
+  /* R4.8A.11E.1 — modern ACA Automation Center; presentation only. */
+  .aca-automation-v2 { gap:18px; }
+  .aca-automation-v2 .aca-automation-new-hero { position:relative; isolation:isolate; overflow:hidden; padding:24px 28px; min-height:132px; border:1px solid #d6e5f5; border-radius:20px; background:linear-gradient(112deg,#ffffff 0%,#f2f8ff 60%,#e8f4f3 100%); align-items:center; }
+  .aca-automation-new-hero::after { content:''; position:absolute; z-index:-1; right:-70px; bottom:-110px; height:270px; width:350px; border-radius:50%; border:40px solid rgba(32,137,187,.07); transform:rotate(-25deg); }
+  .aca-automation-v2 .aca-automation-eyebrow { font-size:10px; font-weight:850; letter-spacing:1.6px; color:#3773ad; }
+  .aca-automation-v2 .aca-automation-new-hero h1 { margin:7px 0 8px; font-size:clamp(23px,2.4vw,36px); letter-spacing:-.7px; color:#0a316a; }
+  .aca-automation-v2 .aca-automation-new-hero p { font-size:13px; max-width:650px; }
+  .aca-automation-v2 .aca-automation-pill { display:inline-flex; align-items:center; gap:9px; white-space:nowrap; padding:11px 15px; border:1px solid #e8c8a9; border-radius:100px; background:#fff6eb; color:#854c19; font-weight:800; font-size:12px; }
+  .aca-automation-v2 .aca-automation-pill.is-on { background:#e4f7ed; color:#12613a; border-color:#b9e7ce; }
+  .aca-automation-v2 .aca-automation-dot { width:9px; height:9px; background:currentColor; border-radius:50%; }
+  .aca-automation-stepper { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); align-items:stretch; gap:8px; padding:8px; background:#fff; border:1px solid #dbe5ed; border-radius:17px; box-shadow:0 6px 24px rgba(11,54,112,.04); }
+  .aca-automation-stepper button,.aca-automation-stepper-static { display:flex; align-items:center; gap:9px; text-align:left; color:#183d77; font-size:12px; font-weight:800; border:0; border-radius:11px; background:transparent; padding:10px 12px; cursor:pointer; }
+  .aca-automation-stepper-static { color:#71809a; cursor:default; }
+  .aca-automation-stepper span { display:grid; place-items:center; min-width:28px; height:28px; padding:0 4px; background:#edf4ff; color:#0d59b0; border:1px solid #d3e2fa; border-radius:50%; font-size:11px; }
+  .aca-automation-stepper button.is-current { background:#e9f2ff; }
+  .aca-automation-stepper button.is-current span { background:#1252ab; color:white; }
+  .aca-automation-v2 .aca-automation-nav { padding:2px 0; gap:8px; }
+  .aca-automation-v2 .aca-automation-nav > button { padding:11px 14px; border-radius:11px; }
+  .aca-automation-nav-count { margin-left:6px; border-radius:100px; background:#e7f2fe; padding:3px 6px; color:#1751a6; font-size:10px; }
+  .aca-automation-feedback { display:flex; align-items:flex-start; gap:16px; padding:21px 22px; background:linear-gradient(110deg,#f0fbf4,#f8fffc); border:1px solid #c6e8d2; border-radius:17px; position:relative; box-shadow:0 6px 25px rgba(15,86,60,.04); }
+  .aca-automation-feedback.is-queued { background:linear-gradient(110deg,#eff6ff,#f9fcff); border-color:#c8def9; }
+  .aca-automation-feedback.is-simulated { background:#f7f9ff; border-color:#dbe5fb; }
+  .aca-automation-feedback.is-error { display:block; background:#fff5ee; border-color:#f5c8ae; }
+  .aca-automation-feedback-icon { display:grid; place-items:center; flex:0 0 38px; height:38px; background:#1b9a5c; color:white; border-radius:50%; font-size:23px; font-weight:900; }
+  .aca-automation-feedback.is-queued .aca-automation-feedback-icon { background:#185fc2; }
+  .aca-automation-feedback-copy { flex:1; min-width:0; }
+  .aca-automation-feedback h2 { font-size:17px; margin:0 0 5px; color:#123966; }
+  .aca-automation-feedback p { color:#48647b; font-size:12px; margin:0 0 11px; }
+  .aca-automation-feedback-facts,.aca-automation-feedback-actions { display:flex; flex-wrap:wrap; gap:9px; align-items:center; }
+  .aca-automation-feedback-facts { margin-bottom:13px; }
+  .aca-automation-feedback-facts span { background:#fff; border:1px solid #d5e8dc; border-radius:9px; padding:7px 10px; color:#5f7284; font-size:11px; }
+  .aca-automation-feedback-facts b { color:#1b436b; }
+  .aca-automation-feedback-close { background:transparent; border:0; color:#516a7b; font-size:22px; cursor:pointer; padding:0 5px; }
+  .aca-automation-v2 .aca-automation-panel { padding:23px; gap:17px; border-radius:18px; box-shadow:0 8px 26px rgba(20,54,100,.045); }
+  .aca-automation-v2 .aca-automation-panel h2 { font-size:17px; letter-spacing:-.2px; }
+  .aca-automation-v2 .aca-automation-choice { padding:13px 15px; border-radius:11px; gap:12px; font-size:12px; }
+  .aca-automation-v2 .aca-automation-choice:has(input:checked) { background:#eff5ff; border-color:#8eb8f5; color:#0b4c9f; font-weight:750; }
+  .aca-automation-v2 .aca-automation-types label:has(input:checked) { background:#eaf3ff; border-color:#90b8eb; }
+  .aca-automation-deepl-limits { padding:17px; border-radius:13px; border:1px solid #cfddf1; background:linear-gradient(115deg,#f6f9ff,#fff); }
+  .aca-automation-limit-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:15px; }
+  .aca-automation-limit-grid label { display:flex; flex-direction:column; gap:5px; font-size:12px; font-weight:750; color:#173b70; }
+  .aca-automation-limit-grid small {font-size:10px;color:#7a8a9e;font-weight:500;}
+  .aca-automation-deepl-limits p {font-size:11px;color:#62768b;line-height:1.55;margin:13px 0 0;}
+  .aca-automation-v2 input[type='number'] { padding:10px 12px; border-radius:9px; border:1px solid #cad7e7; max-width:220px; width:100%; background:#fff; }
+  @media(max-width:480px) { .aca-automation-limit-grid {grid-template-columns:1fr;} }
+  .aca-automation-run-list { display:flex; flex-direction:column; gap:10px; }
+  .aca-automation-run-card { border:1px solid #dce5ef; border-radius:13px; background:#fcfdff; padding:16px; }
+  .aca-automation-run-card-top,.aca-automation-log-head { display:flex; justify-content:space-between; gap:12px; align-items:center; }
+  .aca-automation-run-card-top strong { font-size:13px; color:#14396b; }
+  .aca-automation-run-meta { display:flex; gap:10px; flex-wrap:wrap; margin:12px 0 7px; color:#60758a; font-size:11px; }
+  .aca-automation-run-meta span:not(:last-child)::after { content:' ·'; padding-left:8px; }
+  .aca-automation-run-state { font-size:10px; font-weight:800; border-radius:50px; padding:5px 9px; background:#ebf3ff; color:#1859a8; }
+  .aca-automation-run-state.state-success { background:#e1f6e8; color:#16723e; }
+  .aca-automation-run-state.state-failed { background:#fff0e8; color:#a03d17; }
+  .aca-automation-run-id { font-size:11px; color:#677e93; overflow-wrap:anywhere; margin:7px 0; }
+  .aca-automation-run-id code { font-size:11px; color:#134a8e; }
+  .aca-automation-run-id button { margin-left:7px; background:transparent; color:#155bae; border:0; text-decoration:underline; cursor:pointer; }
+  .aca-automation-run-error { color:#a03d17; font-size:11px; }
+  .aca-automation-run-actions { display:flex; flex-wrap:wrap; align-items:center; gap:9px; margin-top:12px; }
+  .aca-automation-run-actions>span { font-size:11px; color:#718194; }
+  .aca-automation-log-filters { display:flex; flex-wrap:wrap; gap:6px; }
+  .aca-automation-log-filters button { padding:8px 11px; border:1px solid #d7e2ee; background:#fff; border-radius:9px; cursor:pointer; color:#47617d; font-size:11px; font-weight:700; }
+  .aca-automation-log-filters button.is-selected { color:#fff; background:#155ab4; border-color:#155ab4; }
+  .aca-automation-next-steps { border:1px solid #d5e6f9; background:#f2f8ff; border-radius:13px; padding:15px; }
+  .aca-automation-next-steps strong { color:#153d76; font-size:13px; }
+  .aca-automation-next-steps p { color:#516980; font-size:12px; }
+  .aca-automation-v2 button:focus-visible { outline:3px solid #f1a64a; outline-offset:2px; }
+  @media(max-width:800px) { .aca-automation-stepper {grid-template-columns:repeat(2,minmax(0,1fr));} .aca-automation-v2 .aca-automation-new-hero {flex-direction:column;align-items:flex-start;padding:20px;} .aca-automation-feedback {padding:16px;} }
+  @media(max-width:480px) { .aca-automation-stepper {grid-template-columns:1fr 1fr;} .aca-automation-stepper button,.aca-automation-stepper-static {font-size:10px;padding:8px;} .aca-automation-feedback-icon {display:none;} .aca-automation-log-head {align-items:flex-start;flex-direction:column;} }
   /* R4.8A.11B: genuinely separate, read-only automation workspaces. */
   .aca-automation-v2 .aca-automation-hero-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
   .aca-automation-v2 .aca-automation-hero-metrics .aca-automation-metric { min-height:130px; gap:7px; padding:22px; background:linear-gradient(145deg,#fff,#fbfbfb); }

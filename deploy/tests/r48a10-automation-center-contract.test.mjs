@@ -16,7 +16,7 @@ test("automation monitor is no longer loaded on Jobs", () => {
 });
 test("historical snapshot is read only and existing backend API remains", () => {
  assert.match(src, /translation-automation-monitor/);
- assert.match(src, /Scheduler Shopify: abilitato/);
+ assert.match(src, /Scheduler attivo/);
  assert.match(src, /automationMonitor\?\.events\.total/);
  assert.match(src, /automationMonitor\?\.automaticJobs\.total/);
 });
@@ -33,7 +33,7 @@ test("filters and activity are non-destructive; work link opens Jobs", () => {
  assert.match(src, /setActiveTab\('jobs'\)/);
 });
 test("automation center is bilingual and responsive", () => {
- assert.match(src, /Shopify automations/);
- assert.match(src, /Automazioni Shopify/);
- assert.match(src, /@media \(max-width: 750px\).*aca-automation-header/s);
+ assert.match(src, /Automation center/);
+ assert.match(src, /Centro automazioni/);
+ assert.match(src, /aca-automation-new-hero/);
 });

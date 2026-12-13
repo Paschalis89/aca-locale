@@ -6,5 +6,5 @@ const monitor = fs.readFileSync('backend/src/translation-jobs/translation-automa
 const ui = fs.readFileSync('app/routes/app._index.tsx','utf8');
 test('worker status is read only and process local',()=>{assert.match(queue,/workerRuntimeSnapshot\(\)/);assert.match(queue,/LOCAL_BACKEND_PROCESS/);});
 test('monitor returns worker and real opt-in scheduler state',()=>{assert.match(monitor,/workerRuntimeSnapshot\(\)/);assert.match(monitor,/policy\?\.enabled/);assert.match(monitor,/SHOPIFY_RECONCILIATION/);});
-test('UI displays worker separately from scheduler',()=>{assert.match(ui,/Worker BullMQ \(processo locale\)/);assert.match(ui,/Scheduler Shopify: abilitato/);});
+test('UI displays worker separately from scheduler',()=>{assert.match(ui,/Worker BullMQ \(processo locale\)/);assert.match(ui,/Scheduler attivo/);});
 test('no automatic publication or scheduler activation from monitor',()=>{assert.doesNotMatch(monitor,/\.enqueue\(|\.publishEligibleItems\(|setInterval\(/);});
