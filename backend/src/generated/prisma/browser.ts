@@ -125,3 +125,8 @@ export type AutomationPolicy = Prisma.AutomationPolicyModel
  * 
  */
 export type AutomationSimulation = Prisma.AutomationSimulationModel
+/**
+ * Model AutomationRun
+ * 
+ */
+export type AutomationRun = Prisma.AutomationRunModel

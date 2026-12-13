@@ -44,6 +44,10 @@ export type AutomationPolicyMinAggregateOutputType = {
   autoApprove: boolean | null
   autoPublish: boolean | null
   targetLocale: string | null
+  nextRunAt: Date | null
+  lockedUntil: Date | null
+  lastRunAt: Date | null
+  lastError: string | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -58,6 +62,10 @@ export type AutomationPolicyMaxAggregateOutputType = {
   autoApprove: boolean | null
   autoPublish: boolean | null
   targetLocale: string | null
+  nextRunAt: Date | null
+  lockedUntil: Date | null
+  lastRunAt: Date | null
+  lastError: string | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -73,6 +81,10 @@ export type AutomationPolicyCountAggregateOutputType = {
   autoApprove: number
   autoPublish: number
   targetLocale: number
+  nextRunAt: number
+  lockedUntil: number
+  lastRunAt: number
+  lastError: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -97,6 +109,10 @@ export type AutomationPolicyMinAggregateInputType = {
   autoApprove?: true
   autoPublish?: true
   targetLocale?: true
+  nextRunAt?: true
+  lockedUntil?: true
+  lastRunAt?: true
+  lastError?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -111,6 +127,10 @@ export type AutomationPolicyMaxAggregateInputType = {
   autoApprove?: true
   autoPublish?: true
   targetLocale?: true
+  nextRunAt?: true
+  lockedUntil?: true
+  lastRunAt?: true
+  lastError?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -126,6 +146,10 @@ export type AutomationPolicyCountAggregateInputType = {
   autoApprove?: true
   autoPublish?: true
   targetLocale?: true
+  nextRunAt?: true
+  lockedUntil?: true
+  lastRunAt?: true
+  lastError?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -228,6 +252,10 @@ export type AutomationPolicyGroupByOutputType = {
   autoApprove: boolean
   autoPublish: boolean
   targetLocale: string
+  nextRunAt: Date | null
+  lockedUntil: Date | null
+  lastRunAt: Date | null
+  lastError: string | null
   createdAt: Date
   updatedAt: Date
   _count: AutomationPolicyCountAggregateOutputType | null
@@ -266,6 +294,10 @@ export type AutomationPolicyWhereInput = {
   autoApprove?: Prisma.BoolFilter<"AutomationPolicy"> | boolean
   autoPublish?: Prisma.BoolFilter<"AutomationPolicy"> | boolean
   targetLocale?: Prisma.StringFilter<"AutomationPolicy"> | string
+  nextRunAt?: Prisma.DateTimeNullableFilter<"AutomationPolicy"> | Date | string | null
+  lockedUntil?: Prisma.DateTimeNullableFilter<"AutomationPolicy"> | Date | string | null
+  lastRunAt?: Prisma.DateTimeNullableFilter<"AutomationPolicy"> | Date | string | null
+  lastError?: Prisma.StringNullableFilter<"AutomationPolicy"> | string | null
   createdAt?: Prisma.DateTimeFilter<"AutomationPolicy"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"AutomationPolicy"> | Date | string
   shop?: Prisma.XOR<Prisma.ShopScalarRelationFilter, Prisma.ShopWhereInput>
@@ -282,6 +314,10 @@ export type AutomationPolicyOrderByWithRelationInput = {
   autoApprove?: Prisma.SortOrder
   autoPublish?: Prisma.SortOrder
   targetLocale?: Prisma.SortOrder
+  nextRunAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  lockedUntil?: Prisma.SortOrderInput | Prisma.SortOrder
+  lastRunAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  lastError?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   shop?: Prisma.ShopOrderByWithRelationInput
@@ -301,6 +337,10 @@ export type AutomationPolicyWhereUniqueInput = Prisma.AtLeast<{
   autoApprove?: Prisma.BoolFilter<"AutomationPolicy"> | boolean
   autoPublish?: Prisma.BoolFilter<"AutomationPolicy"> | boolean
   targetLocale?: Prisma.StringFilter<"AutomationPolicy"> | string
+  nextRunAt?: Prisma.DateTimeNullableFilter<"AutomationPolicy"> | Date | string | null
+  lockedUntil?: Prisma.DateTimeNullableFilter<"AutomationPolicy"> | Date | string | null
+  lastRunAt?: Prisma.DateTimeNullableFilter<"AutomationPolicy"> | Date | string | null
+  lastError?: Prisma.StringNullableFilter<"AutomationPolicy"> | string | null
   createdAt?: Prisma.DateTimeFilter<"AutomationPolicy"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"AutomationPolicy"> | Date | string
   shop?: Prisma.XOR<Prisma.ShopScalarRelationFilter, Prisma.ShopWhereInput>
@@ -317,6 +357,10 @@ export type AutomationPolicyOrderByWithAggregationInput = {
   autoApprove?: Prisma.SortOrder
   autoPublish?: Prisma.SortOrder
   targetLocale?: Prisma.SortOrder
+  nextRunAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  lockedUntil?: Prisma.SortOrderInput | Prisma.SortOrder
+  lastRunAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  lastError?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.AutomationPolicyCountOrderByAggregateInput
@@ -340,6 +384,10 @@ export type AutomationPolicyScalarWhereWithAggregatesInput = {
   autoApprove?: Prisma.BoolWithAggregatesFilter<"AutomationPolicy"> | boolean
   autoPublish?: Prisma.BoolWithAggregatesFilter<"AutomationPolicy"> | boolean
   targetLocale?: Prisma.StringWithAggregatesFilter<"AutomationPolicy"> | string
+  nextRunAt?: Prisma.DateTimeNullableWithAggregatesFilter<"AutomationPolicy"> | Date | string | null
+  lockedUntil?: Prisma.DateTimeNullableWithAggregatesFilter<"AutomationPolicy"> | Date | string | null
+  lastRunAt?: Prisma.DateTimeNullableWithAggregatesFilter<"AutomationPolicy"> | Date | string | null
+  lastError?: Prisma.StringNullableWithAggregatesFilter<"AutomationPolicy"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"AutomationPolicy"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"AutomationPolicy"> | Date | string
 }
@@ -354,6 +402,10 @@ export type AutomationPolicyCreateInput = {
   autoApprove?: boolean
   autoPublish?: boolean
   targetLocale?: string
+  nextRunAt?: Date | string | null
+  lockedUntil?: Date | string | null
+  lastRunAt?: Date | string | null
+  lastError?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   shop: Prisma.ShopCreateNestedOneWithoutAutomationPolicyInput
@@ -370,6 +422,10 @@ export type AutomationPolicyUncheckedCreateInput = {
   autoApprove?: boolean
   autoPublish?: boolean
   targetLocale?: string
+  nextRunAt?: Date | string | null
+  lockedUntil?: Date | string | null
+  lastRunAt?: Date | string | null
+  lastError?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -384,6 +440,10 @@ export type AutomationPolicyUpdateInput = {
   autoApprove?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoPublish?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetLocale?: Prisma.StringFieldUpdateOperationsInput | string
+  nextRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   shop?: Prisma.ShopUpdateOneRequiredWithoutAutomationPolicyNestedInput
@@ -400,6 +460,10 @@ export type AutomationPolicyUncheckedUpdateInput = {
   autoApprove?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoPublish?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetLocale?: Prisma.StringFieldUpdateOperationsInput | string
+  nextRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -415,6 +479,10 @@ export type AutomationPolicyCreateManyInput = {
   autoApprove?: boolean
   autoPublish?: boolean
   targetLocale?: string
+  nextRunAt?: Date | string | null
+  lockedUntil?: Date | string | null
+  lastRunAt?: Date | string | null
+  lastError?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -429,6 +497,10 @@ export type AutomationPolicyUpdateManyMutationInput = {
   autoApprove?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoPublish?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetLocale?: Prisma.StringFieldUpdateOperationsInput | string
+  nextRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -444,6 +516,10 @@ export type AutomationPolicyUncheckedUpdateManyInput = {
   autoApprove?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoPublish?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetLocale?: Prisma.StringFieldUpdateOperationsInput | string
+  nextRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -464,6 +540,10 @@ export type AutomationPolicyCountOrderByAggregateInput = {
   autoApprove?: Prisma.SortOrder
   autoPublish?: Prisma.SortOrder
   targetLocale?: Prisma.SortOrder
+  nextRunAt?: Prisma.SortOrder
+  lockedUntil?: Prisma.SortOrder
+  lastRunAt?: Prisma.SortOrder
+  lastError?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -482,6 +562,10 @@ export type AutomationPolicyMaxOrderByAggregateInput = {
   autoApprove?: Prisma.SortOrder
   autoPublish?: Prisma.SortOrder
   targetLocale?: Prisma.SortOrder
+  nextRunAt?: Prisma.SortOrder
+  lockedUntil?: Prisma.SortOrder
+  lastRunAt?: Prisma.SortOrder
+  lastError?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -496,6 +580,10 @@ export type AutomationPolicyMinOrderByAggregateInput = {
   autoApprove?: Prisma.SortOrder
   autoPublish?: Prisma.SortOrder
   targetLocale?: Prisma.SortOrder
+  nextRunAt?: Prisma.SortOrder
+  lockedUntil?: Prisma.SortOrder
+  lastRunAt?: Prisma.SortOrder
+  lastError?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -546,6 +634,10 @@ export type AutomationPolicyCreateWithoutShopInput = {
   autoApprove?: boolean
   autoPublish?: boolean
   targetLocale?: string
+  nextRunAt?: Date | string | null
+  lockedUntil?: Date | string | null
+  lastRunAt?: Date | string | null
+  lastError?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -560,6 +652,10 @@ export type AutomationPolicyUncheckedCreateWithoutShopInput = {
   autoApprove?: boolean
   autoPublish?: boolean
   targetLocale?: string
+  nextRunAt?: Date | string | null
+  lockedUntil?: Date | string | null
+  lastRunAt?: Date | string | null
+  lastError?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -590,6 +686,10 @@ export type AutomationPolicyUpdateWithoutShopInput = {
   autoApprove?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoPublish?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetLocale?: Prisma.StringFieldUpdateOperationsInput | string
+  nextRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -604,6 +704,10 @@ export type AutomationPolicyUncheckedUpdateWithoutShopInput = {
   autoApprove?: Prisma.BoolFieldUpdateOperationsInput | boolean
   autoPublish?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetLocale?: Prisma.StringFieldUpdateOperationsInput | string
+  nextRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastRunAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -621,6 +725,10 @@ export type AutomationPolicySelect<ExtArgs extends runtime.Types.Extensions.Inte
   autoApprove?: boolean
   autoPublish?: boolean
   targetLocale?: boolean
+  nextRunAt?: boolean
+  lockedUntil?: boolean
+  lastRunAt?: boolean
+  lastError?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   shop?: boolean | Prisma.ShopDefaultArgs<ExtArgs>
@@ -637,6 +745,10 @@ export type AutomationPolicySelectCreateManyAndReturn<ExtArgs extends runtime.Ty
   autoApprove?: boolean
   autoPublish?: boolean
   targetLocale?: boolean
+  nextRunAt?: boolean
+  lockedUntil?: boolean
+  lastRunAt?: boolean
+  lastError?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   shop?: boolean | Prisma.ShopDefaultArgs<ExtArgs>
@@ -653,6 +765,10 @@ export type AutomationPolicySelectUpdateManyAndReturn<ExtArgs extends runtime.Ty
   autoApprove?: boolean
   autoPublish?: boolean
   targetLocale?: boolean
+  nextRunAt?: boolean
+  lockedUntil?: boolean
+  lastRunAt?: boolean
+  lastError?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   shop?: boolean | Prisma.ShopDefaultArgs<ExtArgs>
@@ -669,11 +785,15 @@ export type AutomationPolicySelectScalar = {
   autoApprove?: boolean
   autoPublish?: boolean
   targetLocale?: boolean
+  nextRunAt?: boolean
+  lockedUntil?: boolean
+  lastRunAt?: boolean
+  lastError?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type AutomationPolicyOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "shopId" | "scope" | "resourceTypes" | "mode" | "intervalHours" | "enabled" | "autoApprove" | "autoPublish" | "targetLocale" | "createdAt" | "updatedAt", ExtArgs["result"]["automationPolicy"]>
+export type AutomationPolicyOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "shopId" | "scope" | "resourceTypes" | "mode" | "intervalHours" | "enabled" | "autoApprove" | "autoPublish" | "targetLocale" | "nextRunAt" | "lockedUntil" | "lastRunAt" | "lastError" | "createdAt" | "updatedAt", ExtArgs["result"]["automationPolicy"]>
 export type AutomationPolicyInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   shop?: boolean | Prisma.ShopDefaultArgs<ExtArgs>
 }
@@ -700,6 +820,10 @@ export type $AutomationPolicyPayload<ExtArgs extends runtime.Types.Extensions.In
     autoApprove: boolean
     autoPublish: boolean
     targetLocale: string
+    nextRunAt: Date | null
+    lockedUntil: Date | null
+    lastRunAt: Date | null
+    lastError: string | null
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["automationPolicy"]>
@@ -1136,6 +1260,10 @@ export interface AutomationPolicyFieldRefs {
   readonly autoApprove: Prisma.FieldRef<"AutomationPolicy", 'Boolean'>
   readonly autoPublish: Prisma.FieldRef<"AutomationPolicy", 'Boolean'>
   readonly targetLocale: Prisma.FieldRef<"AutomationPolicy", 'String'>
+  readonly nextRunAt: Prisma.FieldRef<"AutomationPolicy", 'DateTime'>
+  readonly lockedUntil: Prisma.FieldRef<"AutomationPolicy", 'DateTime'>
+  readonly lastRunAt: Prisma.FieldRef<"AutomationPolicy", 'DateTime'>
+  readonly lastError: Prisma.FieldRef<"AutomationPolicy", 'String'>
   readonly createdAt: Prisma.FieldRef<"AutomationPolicy", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"AutomationPolicy", 'DateTime'>
 }

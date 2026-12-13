@@ -11,5 +11,5 @@ test("menu groups match ACA navigation plan", () => {
 test("automation workspace remains available and does not enqueue translations", () => {
  assert.match(src, /activeTab === "automations"/);
  assert.match(src, /loadAutomationMonitor\(\)/);
- assert.match(src, /Salva regole di rilevamento/);
+ assert.match(src, /Salva regole e pianificazione/);
 });

@@ -14,7 +14,7 @@ export class TranslationAutomationMonitorService {
     if (!shop) throw new NotFoundException('Shop is not registered.');
 
     const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const [events, jobs, delayed, recentFailures] = await Promise.all([
+    const [events, jobs, delayed, recentFailures, policy] = await Promise.all([
       this.prisma.translationChangeEvent.groupBy({
         by: ['status'], where: { shopId: shop.id, createdAt: { gte: since } },
         _count: { _all: true },
@@ -36,6 +36,7 @@ export class TranslationAutomationMonitorService {
         select: { id: true, topic: true, resourceType: true, attempts: true, createdAt: true },
         orderBy: { createdAt: 'desc' }, take: 10,
       }),
+      this.prisma.automationPolicy.findUnique({where:{shopId:shop.id},select:{enabled:true,lastRunAt:true,nextRunAt:true,lastError:true}}),
     ]);
 
     const eventCounts: Record<string, number> = { PROCESSING: 0, COMPLETED: 0, FAILED: 0 };
@@ -56,9 +57,9 @@ export class TranslationAutomationMonitorService {
       pendingRetries: delayed,
       recentFailures,
       worker: this.queueRuntime.workerRuntimeSnapshot(),
-      scheduler: { state: 'NOT_IMPLEMENTED', enabled: false, purpose: 'SHOPIFY_RECONCILIATION', lastRunAt: null, nextRunAt: null },
+      scheduler: { state: policy?.enabled ? 'ENABLED' : 'DISABLED', enabled: policy?.enabled ?? false, purpose: 'SHOPIFY_RECONCILIATION', lastRunAt: policy?.lastRunAt ?? null, nextRunAt:policy?.enabled ? policy.nextRunAt : null, lastError:policy?.lastError ?? null },
       advisoryOnly: true,
-      note: 'Historical shop-scoped data and local-process worker state. No scheduler, retry, translation or publication is triggered by this endpoint.',
+      note: 'Shop-scoped monitoring is read-only. Periodic Shopify scan is opt-in. No translation or publication is triggered by this endpoint.',
     };
   }
 }

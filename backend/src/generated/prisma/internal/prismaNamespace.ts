@@ -417,7 +417,8 @@ export const ModelName = {
   UsagePricingRevision: 'UsagePricingRevision',
   AiBudgetProfile: 'AiBudgetProfile',
   AutomationPolicy: 'AutomationPolicy',
-  AutomationSimulation: 'AutomationSimulation'
+  AutomationSimulation: 'AutomationSimulation',
+  AutomationRun: 'AutomationRun'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -433,7 +434,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "shop" | "shopSettings" | "aiConfiguration" | "language" | "shopLanguage" | "shopMarket" | "translationResource" | "translationField" | "translationState" | "themeTranslationDraft" | "translationJob" | "translationJobItem" | "translationUsageEvent" | "translationChangeEvent" | "glossary" | "glossaryEntry" | "usagePricingProfile" | "usagePricingRevision" | "aiBudgetProfile" | "automationPolicy" | "automationSimulation"
+    modelProps: "shop" | "shopSettings" | "aiConfiguration" | "language" | "shopLanguage" | "shopMarket" | "translationResource" | "translationField" | "translationState" | "themeTranslationDraft" | "translationJob" | "translationJobItem" | "translationUsageEvent" | "translationChangeEvent" | "glossary" | "glossaryEntry" | "usagePricingProfile" | "usagePricingRevision" | "aiBudgetProfile" | "automationPolicy" | "automationSimulation" | "automationRun"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1991,6 +1992,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    AutomationRun: {
+      payload: Prisma.$AutomationRunPayload<ExtArgs>
+      fields: Prisma.AutomationRunFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.AutomationRunFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationRunPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.AutomationRunFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationRunPayload>
+        }
+        findFirst: {
+          args: Prisma.AutomationRunFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationRunPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.AutomationRunFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationRunPayload>
+        }
+        findMany: {
+          args: Prisma.AutomationRunFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationRunPayload>[]
+        }
+        create: {
+          args: Prisma.AutomationRunCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationRunPayload>
+        }
+        createMany: {
+          args: Prisma.AutomationRunCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.AutomationRunCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationRunPayload>[]
+        }
+        delete: {
+          args: Prisma.AutomationRunDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationRunPayload>
+        }
+        update: {
+          args: Prisma.AutomationRunUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationRunPayload>
+        }
+        deleteMany: {
+          args: Prisma.AutomationRunDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.AutomationRunUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.AutomationRunUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationRunPayload>[]
+        }
+        upsert: {
+          args: Prisma.AutomationRunUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationRunPayload>
+        }
+        aggregate: {
+          args: Prisma.AutomationRunAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateAutomationRun>
+        }
+        groupBy: {
+          args: Prisma.AutomationRunGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AutomationRunGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.AutomationRunCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AutomationRunCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -2379,6 +2454,10 @@ export const AutomationPolicyScalarFieldEnum = {
   autoApprove: 'autoApprove',
   autoPublish: 'autoPublish',
   targetLocale: 'targetLocale',
+  nextRunAt: 'nextRunAt',
+  lockedUntil: 'lockedUntil',
+  lastRunAt: 'lastRunAt',
+  lastError: 'lastError',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -2399,6 +2478,22 @@ export const AutomationSimulationScalarFieldEnum = {
 } as const
 
 export type AutomationSimulationScalarFieldEnum = (typeof AutomationSimulationScalarFieldEnum)[keyof typeof AutomationSimulationScalarFieldEnum]
+
+
+export const AutomationRunScalarFieldEnum = {
+  id: 'id',
+  shopId: 'shopId',
+  reason: 'reason',
+  status: 'status',
+  resourceTypes: 'resourceTypes',
+  targetLocale: 'targetLocale',
+  startedAt: 'startedAt',
+  finishedAt: 'finishedAt',
+  scannedResources: 'scannedResources',
+  errorMessage: 'errorMessage'
+} as const
+
+export type AutomationRunScalarFieldEnum = (typeof AutomationRunScalarFieldEnum)[keyof typeof AutomationRunScalarFieldEnum]
 
 
 export const SortOrder = {
@@ -2857,6 +2952,7 @@ export type GlobalOmitConfig = {
   aiBudgetProfile?: Prisma.AiBudgetProfileOmit
   automationPolicy?: Prisma.AutomationPolicyOmit
   automationSimulation?: Prisma.AutomationSimulationOmit
+  automationRun?: Prisma.AutomationRunOmit
 }
 
 /* Types for Logging */

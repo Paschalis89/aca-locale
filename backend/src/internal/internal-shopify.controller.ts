@@ -1,3 +1,6 @@
+import { BadRequestException } from '@nestjs/common';
+import { TranslationScannerService } from '../translation-scanner/translation-scanner.service.js';
+import type { SyncTranslationScanDto } from '../translation-scanner/dto/sync-translation-scan.dto.js';
 import {
   Body,
   Controller,
@@ -49,7 +52,16 @@ export class InternalShopifyController {
 
     private readonly translationChanges:
       InternalTranslationChangeService,
+    private readonly scanner: TranslationScannerService,
   ) {}
+
+  @Post('automation-sync')
+  automationSync(@Body() body: {shopifyDomain:string; scan:SyncTranslationScanDto}) {
+    if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(body?.shopifyDomain ?? '')) {
+      throw new BadRequestException('Invalid internal shop domain.');
+    }
+    return this.scanner.sync(body.shopifyDomain, body.scan);
+  }
 
   @Post('app-uninstalled')
   @ApiOperation({

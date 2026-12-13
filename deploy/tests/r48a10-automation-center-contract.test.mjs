@@ -16,13 +16,13 @@ test("automation monitor is no longer loaded on Jobs", () => {
 });
 test("historical snapshot is read only and existing backend API remains", () => {
  assert.match(src, /translation-automation-monitor/);
- assert.match(src, /Scheduler Shopify: non configurato/);
+ assert.match(src, /Scheduler Shopify: abilitato/);
  assert.match(src, /automationMonitor\?\.events\.total/);
  assert.match(src, /automationMonitor\?\.automaticJobs\.total/);
 });
-test("proposed configuration cannot write or activate backend scheduler", () => {
- assert.match(src, /Salva regole di rilevamento/);
- assert.match(src, /Attiva scheduler \(non disponibile\)/);
+test("new detection scheduler is scoped to explicit opt in", () => {
+ assert.match(src, /Salva regole e pianificazione/);
+ assert.match(src, /automationSchedulerEnabled/);
  assert.match(src, /Pubblicazione automatica: disattivata/);
  assert.doesNotMatch(src, /method:.*POST[^\n]*auto-publish/);
 });

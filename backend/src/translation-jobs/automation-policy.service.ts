@@ -1,13 +1,80 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../database/prisma.service.js';
 
 const ALLOWED = ['PRODUCT', 'COLLECTION', 'PAGE', 'BLOG', 'ARTICLE', 'THEME'] as const;
 const DEFAULTS = { scope: 'SELECTED', resourceTypes: ['PRODUCT', 'COLLECTION'], mode: 'DETECT', intervalHours: 6, enabled: false, autoApprove: false, autoPublish: false, targetLocale: 'en' };
 
 @Injectable()
-export class AutomationPolicyService {
-  constructor(private readonly prisma: PrismaService) {}
+export class AutomationPolicyService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(AutomationPolicyService.name);
+  private timer?: ReturnType<typeof setInterval>;
+  private polling = false;
+  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService) {}
+  onModuleInit() {
+    // Initial run after startup: run time is allocated in DB, never derived from process uptime.
+    this.timer = setInterval(() => void this.tick(), 60_000);
+  }
+  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+  private async tick() {
+    if (this.polling) return;
+    this.polling = true;
+    try {
+      await this.prisma.automationRun.updateMany({where:{status:'RUNNING',startedAt:{lt:new Date(Date.now()-31*60_000)}},data:{status:'FAILED',finishedAt:new Date(),errorMessage:'Worker lease expired before completion.'}});
+      const due = await this.prisma.automationPolicy.findMany({
+        where: { shop: {status:'ACTIVE'}, enabled: true, mode: 'DETECT', nextRunAt: { lte: new Date() }, OR: [{lockedUntil:null},{lockedUntil:{lt:new Date()}}] },
+        select: { shopId:true }, take: 10,
+      });
+      for (const p of due) { await this.start(p.shopId, 'SCHEDULED'); }
+    } catch (e) { this.logger.error(`Scheduler tick: ${e instanceof Error ? e.message : String(e)}`); }
+    finally { this.polling = false; }
+  }
+  async manual(domain: string) { return this.start(await this.shopId(domain), 'MANUAL'); }
+  private async start(shopId: string, reason: 'MANUAL'|'SCHEDULED') {
+    const now = new Date();
+    const lease = new Date(now.getTime() + 30*60_000);
+    // Atomic claim: only one worker is allowed to scan a shop at once.
+    const claimed = await this.prisma.automationPolicy.updateMany({
+      where: { shopId, shop:{status:'ACTIVE'}, mode:'DETECT', ...(reason==='SCHEDULED' ? {enabled:true, nextRunAt:{lte:now}} : {}), OR:[{lockedUntil:null},{lockedUntil:{lt:now}}] },
+      data: {lockedUntil:lease, nextRunAt: new Date(now.getTime()+5*60_000)},
+    });
+    if (claimed.count !== 1) throw new BadRequestException('Shop scan already running or rules not configured.');
+    const p = await this.prisma.automationPolicy.findUniqueOrThrow({where:{shopId},include:{shop:{select:{shopifyDomain:true,status:true}}}});
+    if (p.shop.status!=='ACTIVE') throw new BadRequestException('Inactive shops cannot be scanned.');
+    const types = (p.resourceTypes as string[]).filter(t=>t!=='THEME');
+    const scanTypes = p.scope==='ALL' ? ['PRODUCT','COLLECTION','PAGE','BLOG','ARTICLE'] : types;
+    const run = await this.prisma.automationRun.create({data:{shopId,reason,status:'RUNNING',resourceTypes:scanTypes,targetLocale:p.targetLocale}});
+    void this.execute(p.shop.shopifyDomain, run.id, shopId, scanTypes, p.targetLocale, p.intervalHours);
+    return {id:run.id,status:'RUNNING',reason,scanTypes};
+  }
+  private async execute(domain:string, runId:string, shopId:string, types:string[], targetLocale:string, hours:number) {
+    let error: string | null = null; let count = 0;
+    try {
+      const secret = this.config.get<string>('ACA_LOCALE_INTERNAL_SECRET');
+      const url = this.config.get<string>('ACA_LOCALE_WEB_INTERNAL_URL');
+      if (!secret || !url || url !== 'http://web:3000') throw new Error('Internal scan gateway is not configured.');
+      if (types.length===0) throw new Error('No supported Shopify scan resource types selected.');
+      const response = await fetch(`${url}/internal/shopify/automation-scan`,{
+        method:'POST', headers:{'Content-Type':'application/json','X-ACA-Locale-Internal-Secret':secret},
+        body:JSON.stringify({shopifyDomain:domain,resourceTypes:types,targetLocale}),
+        signal:AbortSignal.timeout(25*60_000),
+      });
+      if (!response.ok) throw new Error(`Gateway HTTP ${response.status}: ${(await response.text()).slice(0,200)}`);
+      const data = await response.json() as {scannedResources?:number};
+      count = data.scannedResources ?? 0;
+    } catch(e) { error = (e instanceof Error ? e.message : String(e)).slice(0,400); this.logger.error(`Scan run ${runId}: ${error}`); }
+    finally {
+      const now = new Date();
+      await this.prisma.$transaction([
+        this.prisma.automationRun.update({where:{id:runId},data:{status:error?'FAILED':'SUCCESS',finishedAt:now,scannedResources:count,errorMessage:error}}),
+        this.prisma.automationPolicy.update({where:{shopId},data:{lockedUntil:null,lastRunAt:now,lastError:error,nextRunAt:new Date(now.getTime()+(error?15*60_000:hours*60*60_000))}}),
+      ]);
+    }
+  }
+  async runs(domain:string) {
+    return this.prisma.automationRun.findMany({where:{shopId:await this.shopId(domain)},orderBy:{startedAt:'desc'},take:30});
+  }
 
   private async shopId(domain: string): Promise<string> {
     const shop = await this.prisma.shop.findUnique({ where: { shopifyDomain: domain }, select: { id: true } });
@@ -18,7 +85,7 @@ export class AutomationPolicyService {
   async get(domain: string) {
     const shopId = await this.shopId(domain);
     const policy = await this.prisma.automationPolicy.findUnique({ where: { shopId } });
-    return { ...(policy ?? DEFAULTS), enabled: false, autoApprove: false, autoPublish: false, schedulerImplemented: false, persistenceEnabled: true, simulationKind: 'STORED_WEBHOOK_EVENTS_ONLY' };
+    return { ...(policy ?? DEFAULTS), autoApprove: false, autoPublish: false, schedulerImplemented: true, persistenceEnabled: true, simulationKind: 'STORED_WEBHOOK_EVENTS_ONLY' };
   }
 
   async save(domain: string, value: unknown) {
@@ -30,16 +97,17 @@ export class AutomationPolicyService {
       v.resourceTypes.some(x => typeof x !== 'string' || !ALLOWED.includes(x as typeof ALLOWED[number])) ||
       new Set(v.resourceTypes).size !== v.resourceTypes.length) throw new BadRequestException('Invalid resource types.');
     if (![6,12,24].includes(v.intervalHours as number)) throw new BadRequestException('Invalid interval.');
-    if (v.mode !== 'DETECT' || v.enabled !== false || v.autoApprove !== false || v.autoPublish !== false) {
-      throw new BadRequestException('Only disabled detection rules are supported. DeepL, scheduler, approval and publication remain locked.');
+    if (v.mode !== 'DETECT' || typeof v.enabled !== 'boolean' || v.autoApprove !== false || v.autoPublish !== false) {
+      throw new BadRequestException('Only detection automation is supported. DeepL, approval and publication remain locked.');
     }
+    if (v.enabled && v.scope==='SELECTED' && (v.resourceTypes as string[]).every(t => t==='THEME')) throw new BadRequestException('Select a Shopify content type for the scheduler. Theme scanning is separate.');
     if (v.targetLocale !== 'en') throw new BadRequestException('Only en target locale is available in this release.');
     const data = {
       scope: v.scope, resourceTypes: v.resourceTypes as string[] as Prisma.InputJsonValue,
-      mode: 'DETECT', intervalHours: v.intervalHours as number, enabled: false,
+      mode: 'DETECT', intervalHours: v.intervalHours as number, enabled: v.enabled,
       autoApprove: false, autoPublish: false, targetLocale: 'en',
     };
-    await this.prisma.automationPolicy.upsert({ where: { shopId }, create: { shopId, ...data }, update: data });
+    await this.prisma.automationPolicy.upsert({ where: { shopId }, create: { shopId, ...data, nextRunAt: v.enabled ? new Date() : null }, update: { ...data, nextRunAt: v.enabled ? new Date() : null } });
     return this.get(domain);
   }
 

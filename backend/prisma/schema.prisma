@@ -123,6 +123,7 @@ model Shop {
   glossaries              Glossary[]
   automationPolicy AutomationPolicy?
   automationSimulations AutomationSimulation[]
+  automationRuns AutomationRun[]
 
   @@index([status])
 }
@@ -658,6 +659,10 @@ model AutomationPolicy {
   autoApprove Boolean @default(false)
   autoPublish Boolean @default(false)
   targetLocale String @default("en")
+  nextRunAt DateTime?
+  lockedUntil DateTime?
+  lastRunAt DateTime?
+  lastError String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
@@ -676,4 +681,20 @@ model AutomationSimulation {
   createdAt DateTime @default(now())
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
   @@index([shopId, createdAt])
+}
+
+// One audit record per manual or periodic Shopify reconciliation. No AI/publishing in 11D.
+model AutomationRun {
+  id String @id @default(cuid())
+  shopId String
+  reason String
+  status String @default("RUNNING")
+  resourceTypes Json
+  targetLocale String
+  startedAt DateTime @default(now())
+  finishedAt DateTime?
+  scannedResources Int @default(0)
+  errorMessage String?
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  @@index([shopId, startedAt])
 }

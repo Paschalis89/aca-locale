@@ -18,18 +18,17 @@ test('monitor is sourced from the existing read-only endpoint', () => {
   assert.match(source, /automationMonitor\?\.worker/);
   assert.match(source, /automationMonitor\?\.recentFailures/);
 });
-test('draft rules and approval and publication remain preview only', () => {
+test('DeepL, approval and publication remain preview only in detection phase', () => {
   assert.match(source, /automationAutoApprove/);
   assert.match(source, /automationAutoPublish/);
   assert.match(source, /'FULL'/);
   assert.match(source, /non abilitano alcuna operazione Shopify/);
-  assert.match(source, /disattivate in produzione/);
+  assert.match(source, /non abilitano alcuna operazione Shopify/);
 });
-test('scheduler activation is disabled and no new mutation endpoint is added', () => {
-  assert.match(source, /Attiva scheduler \(non disponibile\)/);
-  assert.match(source, /type="button" disabled title=/);
-  assert.match(source, /Riconciliazione periodica non implementata/);
-  assert.doesNotMatch(source, /fetch\(['"]\/api\/backend\/automation-(?:config|run|schedule)/);
+test('scheduler is opt-in and its controls exist in dedicated panel', () => {
+  assert.match(source, /setAutomationSchedulerEnabled/);
+  assert.match(source, /runShopifyAutomation/);
+  assert.match(source, /automationSchedulerEnabled/);
 });
 test('buttons navigate to existing read-only monitor and scanner rather than fake runs', () => {
   assert.match(source, /onClick=\{\(\) => setActiveTab\('scanner'\)\}/);

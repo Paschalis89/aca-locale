@@ -71,7 +71,8 @@ export const ModelName = {
   UsagePricingRevision: 'UsagePricingRevision',
   AiBudgetProfile: 'AiBudgetProfile',
   AutomationPolicy: 'AutomationPolicy',
-  AutomationSimulation: 'AutomationSimulation'
+  AutomationSimulation: 'AutomationSimulation',
+  AutomationRun: 'AutomationRun'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -439,6 +440,10 @@ export const AutomationPolicyScalarFieldEnum = {
   autoApprove: 'autoApprove',
   autoPublish: 'autoPublish',
   targetLocale: 'targetLocale',
+  nextRunAt: 'nextRunAt',
+  lockedUntil: 'lockedUntil',
+  lastRunAt: 'lastRunAt',
+  lastError: 'lastError',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -459,6 +464,22 @@ export const AutomationSimulationScalarFieldEnum = {
 } as const
 
 export type AutomationSimulationScalarFieldEnum = (typeof AutomationSimulationScalarFieldEnum)[keyof typeof AutomationSimulationScalarFieldEnum]
+
+
+export const AutomationRunScalarFieldEnum = {
+  id: 'id',
+  shopId: 'shopId',
+  reason: 'reason',
+  status: 'status',
+  resourceTypes: 'resourceTypes',
+  targetLocale: 'targetLocale',
+  startedAt: 'startedAt',
+  finishedAt: 'finishedAt',
+  scannedResources: 'scannedResources',
+  errorMessage: 'errorMessage'
+} as const
+
+export type AutomationRunScalarFieldEnum = (typeof AutomationRunScalarFieldEnum)[keyof typeof AutomationRunScalarFieldEnum]
 
 
 export const SortOrder = {

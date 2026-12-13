@@ -19,12 +19,16 @@ describe('Translation automation monitor (read only)', () => {
         groupBy: vi.fn().mockResolvedValue([{ automationStage: 'AI_REVIEW', status: 'RUNNING', _count: { _all: 2 } }]),
         count: vi.fn().mockResolvedValue(1),
       },
+      automationPolicy: {
+        findUnique: vi.fn().mockResolvedValue(null),
+      },
     } as any;
     const runtime = { workerRuntimeSnapshot: vi.fn().mockReturnValue({ state: 'RUNNING', queueInitialized: true, recoveryConfigured: true, observedAt: '2026-12-12T00:00:00.000Z', scope: 'LOCAL_BACKEND_PROCESS' }) } as any;
     const report = await new TranslationAutomationMonitorService(prisma, runtime).get('shop.myshopify.com');
     expect(runtime.workerRuntimeSnapshot).toHaveBeenCalledOnce();
     expect(report.worker).toMatchObject({ state: 'RUNNING', scope: 'LOCAL_BACKEND_PROCESS' });
-    expect(report.scheduler).toMatchObject({ state: 'NOT_IMPLEMENTED', enabled: false });
+    expect(report.scheduler).toMatchObject({ state: 'DISABLED', enabled: false, lastRunAt: null, nextRunAt: null });
+    expect(prisma.automationPolicy.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { shopId: 'shop-1' } }));
     expect(report.events).toMatchObject({ COMPLETED: 3, FAILED: 1, PROCESSING: 0, total: 4 });
     expect(report.automaticJobs).toMatchObject({ total: 2, stages: { AI_REVIEW: 2 } });
     expect(report.pendingRetries).toBe(1);

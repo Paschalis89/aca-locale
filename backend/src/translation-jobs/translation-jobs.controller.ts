@@ -162,6 +162,16 @@ export class TranslationJobsController {
     return this.automationPolicy!.simulate(shop.shopDomain);
   }
 
+  @Post('automation/run')
+  automationStart(@CurrentShop() shop: ShopifyAuthContext) {
+    return this.automationPolicy!.manual(shop.shopDomain);
+  }
+
+  @Get('automation/runs')
+  automationRuns(@CurrentShop() shop: ShopifyAuthContext) {
+    return this.automationPolicy!.runs(shop.shopDomain);
+  }
+
   @Get('automation/simulations')
   automationSimulations(@CurrentShop() shop: ShopifyAuthContext) {
     return this.automationPolicy!.history(shop.shopDomain);
