@@ -20,6 +20,7 @@ import { TranslationReviewExecutorService } from '../translation-review/translat
 import { AutomaticTranslationPublicationService } from '../translation-publication/automatic-translation-publication.service.js';
 
 import { TranslationJobsService } from './translation-jobs.service.js';
+import { AutomaticApprovalService } from './automatic-approval.service.js';
 
 const TRANSLATION_QUEUE_NAME = 'aca-locale-translation-jobs';
 
@@ -67,6 +68,9 @@ export class TranslationQueueService implements OnModuleInit, OnModuleDestroy {
 
     @Optional()
     private readonly automaticPublication?: AutomaticTranslationPublicationService,
+
+    @Optional()
+    private readonly automaticApproval?: AutomaticApprovalService,
   ) {}
 
   async onModuleInit() {
@@ -480,6 +484,19 @@ export class TranslationQueueService implements OnModuleInit, OnModuleDestroy {
       };
     }
 
+    // Strict 11F approval is shop opt-in and never calls the Shopify publisher.
+    let automaticApproval: { attempted: boolean; reason: string; approved: number; skipped: number } =
+      { attempted: false, reason: 'STRICT_APPROVAL_UNAVAILABLE', approved: 0, skipped: 0 };
+    if (this.automaticApproval) {
+      try {
+        automaticApproval = await this.automaticApproval.evaluate(job.data.shopifyDomain, job.data.jobId);
+      } catch (error) {
+        // Never retry a paid DeepL translation because of approval/audit failure.
+        this.logger.error(`Strict approval failed for ${job.data.jobId}: ${this.errorMessage(error)}`);
+        automaticApproval = { attempted: false, reason: 'STRICT_APPROVAL_FAILED_TO_EVALUATE', approved: 0, skipped: 0 };
+      }
+    }
+
     const automaticPublish = await this.runAutomaticPublish(
       job.data.shopifyDomain,
       job.data.jobId,
@@ -510,6 +527,7 @@ export class TranslationQueueService implements OnModuleInit, OnModuleDestroy {
     return {
       ...result,
       automaticReview,
+      automaticApproval,
       automaticPublish: {
         ...automaticPublish,
         ...(publishRetry ? { retry: publishRetry } : {}),

@@ -6,7 +6,7 @@ import { TranslationJobsService } from './translation-jobs.service.js';
 import { TranslationQueueService } from './translation-queue.service.js';
 
 const ALLOWED = ['PRODUCT', 'COLLECTION', 'PAGE', 'BLOG', 'ARTICLE', 'THEME'] as const;
-const DEFAULTS = { scope: 'SELECTED', resourceTypes: ['PRODUCT', 'COLLECTION'], mode: 'DETECT', deeplDailyCharacterLimit: 10000, deeplPerRunCharacterLimit: 2000, intervalHours: 6, enabled: false, autoApprove: false, autoPublish: false, targetLocale: 'en' };
+const DEFAULTS = { scope: 'SELECTED', resourceTypes: ['PRODUCT', 'COLLECTION'], mode: 'DETECT', deeplDailyCharacterLimit: 10000, deeplPerRunCharacterLimit: 2000, intervalHours: 6, enabled: false, autoApprove: false, autoApproveStrict: true, autoPublish: false, targetLocale: 'en' };
 
 @Injectable()
 export class AutomationPolicyService implements OnModuleInit, OnModuleDestroy {
@@ -94,6 +94,16 @@ export class AutomationPolicyService implements OnModuleInit, OnModuleDestroy {
       ]);
     }
   }
+  async approvalDecisions(domain: string) {
+    const shopId = await this.shopId(domain);
+    // No source or translated text is returned to the frontend.
+    return this.prisma.automationApprovalDecision.findMany({
+      where: { shopId },
+      select: { id: true, jobId: true, itemId: true, decision: true, reason: true, createdAt: true },
+      orderBy: { createdAt: 'desc' }, take: 50,
+    });
+  }
+
   async runs(domain:string) {
     return this.prisma.automationRun.findMany({where:{shopId:await this.shopId(domain)},orderBy:{startedAt:'desc'},take:30});
   }
@@ -107,7 +117,7 @@ export class AutomationPolicyService implements OnModuleInit, OnModuleDestroy {
   async get(domain: string) {
     const shopId = await this.shopId(domain);
     const policy = await this.prisma.automationPolicy.findUnique({ where: { shopId } });
-    return { ...(policy ?? DEFAULTS), autoApprove: false, autoPublish: false, schedulerImplemented: true, persistenceEnabled: true, simulationKind: 'STORED_WEBHOOK_EVENTS_ONLY' };
+    return { ...(policy ?? DEFAULTS), autoPublish: false, schedulerImplemented: true, persistenceEnabled: true, simulationKind: 'STORED_WEBHOOK_EVENTS_ONLY' };
   }
 
   async save(domain: string, value: unknown) {
@@ -119,18 +129,21 @@ export class AutomationPolicyService implements OnModuleInit, OnModuleDestroy {
       v.resourceTypes.some(x => typeof x !== 'string' || !ALLOWED.includes(x as typeof ALLOWED[number])) ||
       new Set(v.resourceTypes).size !== v.resourceTypes.length) throw new BadRequestException('Invalid resource types.');
     if (![6,12,24].includes(v.intervalHours as number)) throw new BadRequestException('Invalid interval.');
-    if (!['DETECT','DEEPL'].includes(v.mode as string) || typeof v.enabled !== 'boolean' || v.autoApprove !== false || v.autoPublish !== false) {
-      throw new BadRequestException('Only DETECT or DEEPL is supported; approval and publication remain locked.');
+    if (!['DETECT','DEEPL'].includes(v.mode as string) || typeof v.enabled !== 'boolean' || typeof v.autoApprove !== 'boolean' || v.autoPublish !== false || (v.autoApprove === true && (v.mode !== 'DEEPL' || v.autoApproveStrict !== true))) {
+      throw new BadRequestException('Approval requires explicit DeepL mode and strict quality checks; publication stays disabled.');
     }
     if (v.enabled && v.scope==='SELECTED' && (v.resourceTypes as string[]).every(t => t==='THEME')) throw new BadRequestException('Select a Shopify content type for the scheduler. Theme scanning is separate.');
-    const previousPolicy = await this.prisma.automationPolicy.findUnique({where:{shopId},select:{mode:true}});
+    const previousPolicy = await this.prisma.automationPolicy.findUnique({where:{shopId},select:{mode:true,autoApprove:true,enabled:true,approvalEnabledAt:true}});
     if (v.mode === 'DEEPL' && v.enabled === true && previousPolicy?.mode !== 'DEEPL') throw new BadRequestException('Disable the scheduler, save DeepL mode, then explicitly enable the scheduler in a second action.');
+    if (v.autoApprove === true && v.enabled === true && previousPolicy?.autoApprove !== true) throw new BadRequestException('Disable the scheduler, save strict auto approval, then enable the scheduler in a separate action.');
     if (v.mode === 'DEEPL' && (!Number.isInteger(v.deeplDailyCharacterLimit) || !Number.isInteger(v.deeplPerRunCharacterLimit) || (v.deeplDailyCharacterLimit as number)<1000 || (v.deeplDailyCharacterLimit as number)>20000 || (v.deeplPerRunCharacterLimit as number)<500 || (v.deeplPerRunCharacterLimit as number)>5000 || (v.deeplPerRunCharacterLimit as number)>(v.deeplDailyCharacterLimit as number))) throw new BadRequestException('Invalid DeepL character admission limits.');
     if (v.targetLocale !== 'en') throw new BadRequestException('Only en target locale is available in this release.');
     const data = {
       scope: v.scope, resourceTypes: v.resourceTypes as string[] as Prisma.InputJsonValue,
       mode: v.mode as 'DETECT'|'DEEPL', deeplDailyCharacterLimit: v.mode==='DEEPL' ? v.deeplDailyCharacterLimit as number : 10000, deeplPerRunCharacterLimit: v.mode==='DEEPL' ? v.deeplPerRunCharacterLimit as number : 2000, intervalHours: v.intervalHours as number, enabled: v.enabled,
-      autoApprove: false, autoPublish: false, targetLocale: 'en',
+      autoApprove: v.autoApprove as boolean, autoApproveStrict: true,
+      approvalEnabledAt: v.autoApprove === true ? (previousPolicy?.autoApprove === true ? previousPolicy.approvalEnabledAt ?? new Date() : new Date()) : null,
+      autoPublish: false, targetLocale: 'en',
     };
     await this.prisma.automationPolicy.upsert({ where: { shopId }, create: { shopId, ...data, nextRunAt: v.enabled ? new Date() : null }, update: { ...data, nextRunAt: v.enabled ? new Date() : null } });
     return this.get(domain);

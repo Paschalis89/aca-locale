@@ -71,6 +71,7 @@ export const ModelName = {
   UsagePricingRevision: 'UsagePricingRevision',
   AiBudgetProfile: 'AiBudgetProfile',
   AutomationPolicy: 'AutomationPolicy',
+  AutomationApprovalDecision: 'AutomationApprovalDecision',
   AutomationSimulation: 'AutomationSimulation',
   AutomationRun: 'AutomationRun'
 } as const
@@ -441,6 +442,8 @@ export const AutomationPolicyScalarFieldEnum = {
   enabled: 'enabled',
   autoApprove: 'autoApprove',
   autoPublish: 'autoPublish',
+  autoApproveStrict: 'autoApproveStrict',
+  approvalEnabledAt: 'approvalEnabledAt',
   targetLocale: 'targetLocale',
   nextRunAt: 'nextRunAt',
   lockedUntil: 'lockedUntil',
@@ -451,6 +454,20 @@ export const AutomationPolicyScalarFieldEnum = {
 } as const
 
 export type AutomationPolicyScalarFieldEnum = (typeof AutomationPolicyScalarFieldEnum)[keyof typeof AutomationPolicyScalarFieldEnum]
+
+
+export const AutomationApprovalDecisionScalarFieldEnum = {
+  id: 'id',
+  shopId: 'shopId',
+  jobId: 'jobId',
+  itemId: 'itemId',
+  decision: 'decision',
+  reason: 'reason',
+  sourceDigest: 'sourceDigest',
+  createdAt: 'createdAt'
+} as const
+
+export type AutomationApprovalDecisionScalarFieldEnum = (typeof AutomationApprovalDecisionScalarFieldEnum)[keyof typeof AutomationApprovalDecisionScalarFieldEnum]
 
 
 export const AutomationSimulationScalarFieldEnum = {

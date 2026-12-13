@@ -7,7 +7,7 @@ test('safe policy is tenant scoped and enforced before save', () => {
   assert.match(s, /where: \{ shopifyDomain: domain \}/);
   assert.match(s, /where: \{ shopId \}/);
   assert.match(s, /\['DETECT','DEEPL'\]/);
-  assert.match(s, /v.autoApprove !== false/);
+  assert.match(s, /typeof v.autoApprove !== 'boolean'/);
   assert.match(s, /v.autoPublish !== false/);
   assert.match(s, /typeof v.enabled !== 'boolean'/);
 });
@@ -38,6 +38,6 @@ test('UI has save, simulation, and explicitly opted in scheduler controls', () =
   assert.match(s, /void saveAutomationPolicy\(\)/);
   assert.match(s, /void simulateAutomation\(\)/);
   assert.match(s, /automationMode === 'FULL'/);
-  assert.match(s, /automationAutoApprove \|\| automationAutoPublish/);
+  assert.match(s, /autoPublish:false/);
   assert.match(s, /runShopifyAutomation/);
 });

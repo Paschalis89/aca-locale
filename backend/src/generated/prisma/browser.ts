@@ -121,6 +121,11 @@ export type AiBudgetProfile = Prisma.AiBudgetProfileModel
  */
 export type AutomationPolicy = Prisma.AutomationPolicyModel
 /**
+ * Model AutomationApprovalDecision
+ * 
+ */
+export type AutomationApprovalDecision = Prisma.AutomationApprovalDecisionModel
+/**
  * Model AutomationSimulation
  * 
  */

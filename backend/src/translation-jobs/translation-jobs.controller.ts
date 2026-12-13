@@ -172,6 +172,11 @@ export class TranslationJobsController {
     return this.automationPolicy!.runs(shop.shopDomain);
   }
 
+  @Get('automation/approvals')
+  automationApprovals(@CurrentShop() shop: ShopifyAuthContext) {
+    return this.automationPolicy!.approvalDecisions(shop.shopDomain);
+  }
+
   @Get('automation/simulations')
   automationSimulations(@CurrentShop() shop: ShopifyAuthContext) {
     return this.automationPolicy!.history(shop.shopDomain);

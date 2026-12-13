@@ -417,6 +417,7 @@ export const ModelName = {
   UsagePricingRevision: 'UsagePricingRevision',
   AiBudgetProfile: 'AiBudgetProfile',
   AutomationPolicy: 'AutomationPolicy',
+  AutomationApprovalDecision: 'AutomationApprovalDecision',
   AutomationSimulation: 'AutomationSimulation',
   AutomationRun: 'AutomationRun'
 } as const
@@ -434,7 +435,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "shop" | "shopSettings" | "aiConfiguration" | "language" | "shopLanguage" | "shopMarket" | "translationResource" | "translationField" | "translationState" | "themeTranslationDraft" | "translationJob" | "translationJobItem" | "translationUsageEvent" | "translationChangeEvent" | "glossary" | "glossaryEntry" | "usagePricingProfile" | "usagePricingRevision" | "aiBudgetProfile" | "automationPolicy" | "automationSimulation" | "automationRun"
+    modelProps: "shop" | "shopSettings" | "aiConfiguration" | "language" | "shopLanguage" | "shopMarket" | "translationResource" | "translationField" | "translationState" | "themeTranslationDraft" | "translationJob" | "translationJobItem" | "translationUsageEvent" | "translationChangeEvent" | "glossary" | "glossaryEntry" | "usagePricingProfile" | "usagePricingRevision" | "aiBudgetProfile" | "automationPolicy" | "automationApprovalDecision" | "automationSimulation" | "automationRun"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1918,6 +1919,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    AutomationApprovalDecision: {
+      payload: Prisma.$AutomationApprovalDecisionPayload<ExtArgs>
+      fields: Prisma.AutomationApprovalDecisionFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.AutomationApprovalDecisionFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationApprovalDecisionPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.AutomationApprovalDecisionFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationApprovalDecisionPayload>
+        }
+        findFirst: {
+          args: Prisma.AutomationApprovalDecisionFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationApprovalDecisionPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.AutomationApprovalDecisionFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationApprovalDecisionPayload>
+        }
+        findMany: {
+          args: Prisma.AutomationApprovalDecisionFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationApprovalDecisionPayload>[]
+        }
+        create: {
+          args: Prisma.AutomationApprovalDecisionCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationApprovalDecisionPayload>
+        }
+        createMany: {
+          args: Prisma.AutomationApprovalDecisionCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.AutomationApprovalDecisionCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationApprovalDecisionPayload>[]
+        }
+        delete: {
+          args: Prisma.AutomationApprovalDecisionDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationApprovalDecisionPayload>
+        }
+        update: {
+          args: Prisma.AutomationApprovalDecisionUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationApprovalDecisionPayload>
+        }
+        deleteMany: {
+          args: Prisma.AutomationApprovalDecisionDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.AutomationApprovalDecisionUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.AutomationApprovalDecisionUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationApprovalDecisionPayload>[]
+        }
+        upsert: {
+          args: Prisma.AutomationApprovalDecisionUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AutomationApprovalDecisionPayload>
+        }
+        aggregate: {
+          args: Prisma.AutomationApprovalDecisionAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateAutomationApprovalDecision>
+        }
+        groupBy: {
+          args: Prisma.AutomationApprovalDecisionGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AutomationApprovalDecisionGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.AutomationApprovalDecisionCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AutomationApprovalDecisionCountAggregateOutputType> | number
+        }
+      }
+    }
     AutomationSimulation: {
       payload: Prisma.$AutomationSimulationPayload<ExtArgs>
       fields: Prisma.AutomationSimulationFieldRefs
@@ -2455,6 +2530,8 @@ export const AutomationPolicyScalarFieldEnum = {
   enabled: 'enabled',
   autoApprove: 'autoApprove',
   autoPublish: 'autoPublish',
+  autoApproveStrict: 'autoApproveStrict',
+  approvalEnabledAt: 'approvalEnabledAt',
   targetLocale: 'targetLocale',
   nextRunAt: 'nextRunAt',
   lockedUntil: 'lockedUntil',
@@ -2465,6 +2542,20 @@ export const AutomationPolicyScalarFieldEnum = {
 } as const
 
 export type AutomationPolicyScalarFieldEnum = (typeof AutomationPolicyScalarFieldEnum)[keyof typeof AutomationPolicyScalarFieldEnum]
+
+
+export const AutomationApprovalDecisionScalarFieldEnum = {
+  id: 'id',
+  shopId: 'shopId',
+  jobId: 'jobId',
+  itemId: 'itemId',
+  decision: 'decision',
+  reason: 'reason',
+  sourceDigest: 'sourceDigest',
+  createdAt: 'createdAt'
+} as const
+
+export type AutomationApprovalDecisionScalarFieldEnum = (typeof AutomationApprovalDecisionScalarFieldEnum)[keyof typeof AutomationApprovalDecisionScalarFieldEnum]
 
 
 export const AutomationSimulationScalarFieldEnum = {
@@ -2956,6 +3047,7 @@ export type GlobalOmitConfig = {
   usagePricingRevision?: Prisma.UsagePricingRevisionOmit
   aiBudgetProfile?: Prisma.AiBudgetProfileOmit
   automationPolicy?: Prisma.AutomationPolicyOmit
+  automationApprovalDecision?: Prisma.AutomationApprovalDecisionOmit
   automationSimulation?: Prisma.AutomationSimulationOmit
   automationRun?: Prisma.AutomationRunOmit
 }

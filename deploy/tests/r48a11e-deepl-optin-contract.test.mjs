@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=p=>readFileSync(p,'utf8');
-test('DeepL is opt-in and approval and publishing remain disabled',()=>{
+test('DeepL remains opt-in and auto publishing stays disabled',()=>{
  const s=read('backend/src/translation-jobs/automation-policy.service.ts');
  assert.match(s, /current\?\.mode === 'DEEPL' && current.enabled/);
- assert.match(s,/autoApprove: false, autoPublish: false/);
+ assert.match(s,/autoApprove: false, autoApproveStrict: true, autoPublish: false/);
  assert.match(s,/maxAttemptsOverride|enqueue\(job.id,domain,undefined,1\)/);
 });
 test('DeepL jobs reuse the guarded job system with idempotent key and manual-only origin',()=>{

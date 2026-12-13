@@ -461,6 +461,7 @@ export type TranslationJobItemWhereInput = {
   job?: Prisma.XOR<Prisma.TranslationJobScalarRelationFilter, Prisma.TranslationJobWhereInput>
   field?: Prisma.XOR<Prisma.TranslationFieldScalarRelationFilter, Prisma.TranslationFieldWhereInput>
   usageEvents?: Prisma.TranslationUsageEventListRelationFilter
+  approvalDecision?: Prisma.XOR<Prisma.AutomationApprovalDecisionNullableScalarRelationFilter, Prisma.AutomationApprovalDecisionWhereInput> | null
 }
 
 export type TranslationJobItemOrderByWithRelationInput = {
@@ -504,6 +505,7 @@ export type TranslationJobItemOrderByWithRelationInput = {
   job?: Prisma.TranslationJobOrderByWithRelationInput
   field?: Prisma.TranslationFieldOrderByWithRelationInput
   usageEvents?: Prisma.TranslationUsageEventOrderByRelationAggregateInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionOrderByWithRelationInput
 }
 
 export type TranslationJobItemWhereUniqueInput = Prisma.AtLeast<{
@@ -551,6 +553,7 @@ export type TranslationJobItemWhereUniqueInput = Prisma.AtLeast<{
   job?: Prisma.XOR<Prisma.TranslationJobScalarRelationFilter, Prisma.TranslationJobWhereInput>
   field?: Prisma.XOR<Prisma.TranslationFieldScalarRelationFilter, Prisma.TranslationFieldWhereInput>
   usageEvents?: Prisma.TranslationUsageEventListRelationFilter
+  approvalDecision?: Prisma.XOR<Prisma.AutomationApprovalDecisionNullableScalarRelationFilter, Prisma.AutomationApprovalDecisionWhereInput> | null
 }, "id" | "jobId_fieldId">
 
 export type TranslationJobItemOrderByWithAggregationInput = {
@@ -675,6 +678,7 @@ export type TranslationJobItemCreateInput = {
   job: Prisma.TranslationJobCreateNestedOneWithoutItemsInput
   field: Prisma.TranslationFieldCreateNestedOneWithoutJobItemsInput
   usageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutItemInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionCreateNestedOneWithoutItemInput
 }
 
 export type TranslationJobItemUncheckedCreateInput = {
@@ -715,6 +719,7 @@ export type TranslationJobItemUncheckedCreateInput = {
   updatedAt?: Date | string
   regeneratedItems?: Prisma.TranslationJobItemUncheckedCreateNestedManyWithoutRegeneratedFromItemInput
   usageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutItemInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedOneWithoutItemInput
 }
 
 export type TranslationJobItemUpdateInput = {
@@ -755,6 +760,7 @@ export type TranslationJobItemUpdateInput = {
   job?: Prisma.TranslationJobUpdateOneRequiredWithoutItemsNestedInput
   field?: Prisma.TranslationFieldUpdateOneRequiredWithoutJobItemsNestedInput
   usageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutItemNestedInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUpdateOneWithoutItemNestedInput
 }
 
 export type TranslationJobItemUncheckedUpdateInput = {
@@ -795,6 +801,7 @@ export type TranslationJobItemUncheckedUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   regeneratedItems?: Prisma.TranslationJobItemUncheckedUpdateManyWithoutRegeneratedFromItemNestedInput
   usageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutItemNestedInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUncheckedUpdateOneWithoutItemNestedInput
 }
 
 export type TranslationJobItemCreateManyInput = {
@@ -1050,6 +1057,11 @@ export type TranslationJobItemSumOrderByAggregateInput = {
   aiReviewScore?: Prisma.SortOrder
 }
 
+export type TranslationJobItemScalarRelationFilter = {
+  is?: Prisma.TranslationJobItemWhereInput
+  isNot?: Prisma.TranslationJobItemWhereInput
+}
+
 export type TranslationJobItemCreateNestedManyWithoutFieldInput = {
   create?: Prisma.XOR<Prisma.TranslationJobItemCreateWithoutFieldInput, Prisma.TranslationJobItemUncheckedCreateWithoutFieldInput> | Prisma.TranslationJobItemCreateWithoutFieldInput[] | Prisma.TranslationJobItemUncheckedCreateWithoutFieldInput[]
   connectOrCreate?: Prisma.TranslationJobItemCreateOrConnectWithoutFieldInput | Prisma.TranslationJobItemCreateOrConnectWithoutFieldInput[]
@@ -1224,6 +1236,20 @@ export type TranslationJobItemUpdateOneWithoutUsageEventsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.TranslationJobItemUpdateToOneWithWhereWithoutUsageEventsInput, Prisma.TranslationJobItemUpdateWithoutUsageEventsInput>, Prisma.TranslationJobItemUncheckedUpdateWithoutUsageEventsInput>
 }
 
+export type TranslationJobItemCreateNestedOneWithoutApprovalDecisionInput = {
+  create?: Prisma.XOR<Prisma.TranslationJobItemCreateWithoutApprovalDecisionInput, Prisma.TranslationJobItemUncheckedCreateWithoutApprovalDecisionInput>
+  connectOrCreate?: Prisma.TranslationJobItemCreateOrConnectWithoutApprovalDecisionInput
+  connect?: Prisma.TranslationJobItemWhereUniqueInput
+}
+
+export type TranslationJobItemUpdateOneRequiredWithoutApprovalDecisionNestedInput = {
+  create?: Prisma.XOR<Prisma.TranslationJobItemCreateWithoutApprovalDecisionInput, Prisma.TranslationJobItemUncheckedCreateWithoutApprovalDecisionInput>
+  connectOrCreate?: Prisma.TranslationJobItemCreateOrConnectWithoutApprovalDecisionInput
+  upsert?: Prisma.TranslationJobItemUpsertWithoutApprovalDecisionInput
+  connect?: Prisma.TranslationJobItemWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.TranslationJobItemUpdateToOneWithWhereWithoutApprovalDecisionInput, Prisma.TranslationJobItemUpdateWithoutApprovalDecisionInput>, Prisma.TranslationJobItemUncheckedUpdateWithoutApprovalDecisionInput>
+}
+
 export type TranslationJobItemCreateWithoutFieldInput = {
   id?: string
   fallbackUsed?: boolean
@@ -1261,6 +1287,7 @@ export type TranslationJobItemCreateWithoutFieldInput = {
   regeneratedItems?: Prisma.TranslationJobItemCreateNestedManyWithoutRegeneratedFromItemInput
   job: Prisma.TranslationJobCreateNestedOneWithoutItemsInput
   usageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutItemInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionCreateNestedOneWithoutItemInput
 }
 
 export type TranslationJobItemUncheckedCreateWithoutFieldInput = {
@@ -1300,6 +1327,7 @@ export type TranslationJobItemUncheckedCreateWithoutFieldInput = {
   updatedAt?: Date | string
   regeneratedItems?: Prisma.TranslationJobItemUncheckedCreateNestedManyWithoutRegeneratedFromItemInput
   usageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutItemInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedOneWithoutItemInput
 }
 
 export type TranslationJobItemCreateOrConnectWithoutFieldInput = {
@@ -1406,6 +1434,7 @@ export type TranslationJobItemCreateWithoutJobInput = {
   regeneratedItems?: Prisma.TranslationJobItemCreateNestedManyWithoutRegeneratedFromItemInput
   field: Prisma.TranslationFieldCreateNestedOneWithoutJobItemsInput
   usageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutItemInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionCreateNestedOneWithoutItemInput
 }
 
 export type TranslationJobItemUncheckedCreateWithoutJobInput = {
@@ -1445,6 +1474,7 @@ export type TranslationJobItemUncheckedCreateWithoutJobInput = {
   updatedAt?: Date | string
   regeneratedItems?: Prisma.TranslationJobItemUncheckedCreateNestedManyWithoutRegeneratedFromItemInput
   usageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutItemInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedOneWithoutItemInput
 }
 
 export type TranslationJobItemCreateOrConnectWithoutJobInput = {
@@ -1510,6 +1540,7 @@ export type TranslationJobItemCreateWithoutRegeneratedItemsInput = {
   job: Prisma.TranslationJobCreateNestedOneWithoutItemsInput
   field: Prisma.TranslationFieldCreateNestedOneWithoutJobItemsInput
   usageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutItemInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionCreateNestedOneWithoutItemInput
 }
 
 export type TranslationJobItemUncheckedCreateWithoutRegeneratedItemsInput = {
@@ -1549,6 +1580,7 @@ export type TranslationJobItemUncheckedCreateWithoutRegeneratedItemsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   usageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutItemInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedOneWithoutItemInput
 }
 
 export type TranslationJobItemCreateOrConnectWithoutRegeneratedItemsInput = {
@@ -1593,6 +1625,7 @@ export type TranslationJobItemCreateWithoutRegeneratedFromItemInput = {
   job: Prisma.TranslationJobCreateNestedOneWithoutItemsInput
   field: Prisma.TranslationFieldCreateNestedOneWithoutJobItemsInput
   usageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutItemInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionCreateNestedOneWithoutItemInput
 }
 
 export type TranslationJobItemUncheckedCreateWithoutRegeneratedFromItemInput = {
@@ -1632,6 +1665,7 @@ export type TranslationJobItemUncheckedCreateWithoutRegeneratedFromItemInput = {
   updatedAt?: Date | string
   regeneratedItems?: Prisma.TranslationJobItemUncheckedCreateNestedManyWithoutRegeneratedFromItemInput
   usageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutItemInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedOneWithoutItemInput
 }
 
 export type TranslationJobItemCreateOrConnectWithoutRegeneratedFromItemInput = {
@@ -1692,6 +1726,7 @@ export type TranslationJobItemUpdateWithoutRegeneratedItemsInput = {
   job?: Prisma.TranslationJobUpdateOneRequiredWithoutItemsNestedInput
   field?: Prisma.TranslationFieldUpdateOneRequiredWithoutJobItemsNestedInput
   usageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutItemNestedInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUpdateOneWithoutItemNestedInput
 }
 
 export type TranslationJobItemUncheckedUpdateWithoutRegeneratedItemsInput = {
@@ -1731,6 +1766,7 @@ export type TranslationJobItemUncheckedUpdateWithoutRegeneratedItemsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   usageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutItemNestedInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUncheckedUpdateOneWithoutItemNestedInput
 }
 
 export type TranslationJobItemUpsertWithWhereUniqueWithoutRegeneratedFromItemInput = {
@@ -1786,6 +1822,7 @@ export type TranslationJobItemCreateWithoutUsageEventsInput = {
   regeneratedItems?: Prisma.TranslationJobItemCreateNestedManyWithoutRegeneratedFromItemInput
   job: Prisma.TranslationJobCreateNestedOneWithoutItemsInput
   field: Prisma.TranslationFieldCreateNestedOneWithoutJobItemsInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionCreateNestedOneWithoutItemInput
 }
 
 export type TranslationJobItemUncheckedCreateWithoutUsageEventsInput = {
@@ -1825,6 +1862,7 @@ export type TranslationJobItemUncheckedCreateWithoutUsageEventsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   regeneratedItems?: Prisma.TranslationJobItemUncheckedCreateNestedManyWithoutRegeneratedFromItemInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedOneWithoutItemInput
 }
 
 export type TranslationJobItemCreateOrConnectWithoutUsageEventsInput = {
@@ -1880,6 +1918,7 @@ export type TranslationJobItemUpdateWithoutUsageEventsInput = {
   regeneratedItems?: Prisma.TranslationJobItemUpdateManyWithoutRegeneratedFromItemNestedInput
   job?: Prisma.TranslationJobUpdateOneRequiredWithoutItemsNestedInput
   field?: Prisma.TranslationFieldUpdateOneRequiredWithoutJobItemsNestedInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUpdateOneWithoutItemNestedInput
 }
 
 export type TranslationJobItemUncheckedUpdateWithoutUsageEventsInput = {
@@ -1919,6 +1958,183 @@ export type TranslationJobItemUncheckedUpdateWithoutUsageEventsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   regeneratedItems?: Prisma.TranslationJobItemUncheckedUpdateManyWithoutRegeneratedFromItemNestedInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUncheckedUpdateOneWithoutItemNestedInput
+}
+
+export type TranslationJobItemCreateWithoutApprovalDecisionInput = {
+  id?: string
+  fallbackUsed?: boolean
+  primaryErrorMessage?: string | null
+  sourceDigest: string
+  sourceValue: string
+  translatedValue?: string | null
+  status?: $Enums.TranslationJobItemStatus
+  provider?: $Enums.TranslationProvider | null
+  model?: string | null
+  generatedAt?: Date | string | null
+  validatedAt?: Date | string | null
+  validationPassed?: boolean | null
+  validationErrors?: number
+  validationWarnings?: number
+  validationIssues?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  validationVersion?: string | null
+  approvedAt?: Date | string | null
+  approvedValue?: string | null
+  humanReviewedAt?: Date | string | null
+  humanReviewNote?: string | null
+  publishedAt?: Date | string | null
+  aiReviewedAt?: Date | string | null
+  aiReviewPassed?: boolean | null
+  aiReviewScore?: number | null
+  aiReviewIssues?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  aiReviewSuggestedTranslation?: string | null
+  aiReviewErrorMessage?: string | null
+  aiReviewProvider?: $Enums.AiProvider | null
+  aiReviewModel?: string | null
+  errorMessage?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  regeneratedFromItem?: Prisma.TranslationJobItemCreateNestedOneWithoutRegeneratedItemsInput
+  regeneratedItems?: Prisma.TranslationJobItemCreateNestedManyWithoutRegeneratedFromItemInput
+  job: Prisma.TranslationJobCreateNestedOneWithoutItemsInput
+  field: Prisma.TranslationFieldCreateNestedOneWithoutJobItemsInput
+  usageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutItemInput
+}
+
+export type TranslationJobItemUncheckedCreateWithoutApprovalDecisionInput = {
+  id?: string
+  jobId: string
+  fieldId: string
+  fallbackUsed?: boolean
+  primaryErrorMessage?: string | null
+  sourceDigest: string
+  sourceValue: string
+  translatedValue?: string | null
+  status?: $Enums.TranslationJobItemStatus
+  provider?: $Enums.TranslationProvider | null
+  model?: string | null
+  generatedAt?: Date | string | null
+  validatedAt?: Date | string | null
+  validationPassed?: boolean | null
+  validationErrors?: number
+  validationWarnings?: number
+  validationIssues?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  validationVersion?: string | null
+  approvedAt?: Date | string | null
+  approvedValue?: string | null
+  humanReviewedAt?: Date | string | null
+  humanReviewNote?: string | null
+  publishedAt?: Date | string | null
+  aiReviewedAt?: Date | string | null
+  aiReviewPassed?: boolean | null
+  aiReviewScore?: number | null
+  aiReviewIssues?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  aiReviewSuggestedTranslation?: string | null
+  aiReviewErrorMessage?: string | null
+  aiReviewProvider?: $Enums.AiProvider | null
+  aiReviewModel?: string | null
+  regeneratedFromItemId?: string | null
+  errorMessage?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  regeneratedItems?: Prisma.TranslationJobItemUncheckedCreateNestedManyWithoutRegeneratedFromItemInput
+  usageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutItemInput
+}
+
+export type TranslationJobItemCreateOrConnectWithoutApprovalDecisionInput = {
+  where: Prisma.TranslationJobItemWhereUniqueInput
+  create: Prisma.XOR<Prisma.TranslationJobItemCreateWithoutApprovalDecisionInput, Prisma.TranslationJobItemUncheckedCreateWithoutApprovalDecisionInput>
+}
+
+export type TranslationJobItemUpsertWithoutApprovalDecisionInput = {
+  update: Prisma.XOR<Prisma.TranslationJobItemUpdateWithoutApprovalDecisionInput, Prisma.TranslationJobItemUncheckedUpdateWithoutApprovalDecisionInput>
+  create: Prisma.XOR<Prisma.TranslationJobItemCreateWithoutApprovalDecisionInput, Prisma.TranslationJobItemUncheckedCreateWithoutApprovalDecisionInput>
+  where?: Prisma.TranslationJobItemWhereInput
+}
+
+export type TranslationJobItemUpdateToOneWithWhereWithoutApprovalDecisionInput = {
+  where?: Prisma.TranslationJobItemWhereInput
+  data: Prisma.XOR<Prisma.TranslationJobItemUpdateWithoutApprovalDecisionInput, Prisma.TranslationJobItemUncheckedUpdateWithoutApprovalDecisionInput>
+}
+
+export type TranslationJobItemUpdateWithoutApprovalDecisionInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  fallbackUsed?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  primaryErrorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sourceDigest?: Prisma.StringFieldUpdateOperationsInput | string
+  sourceValue?: Prisma.StringFieldUpdateOperationsInput | string
+  translatedValue?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumTranslationJobItemStatusFieldUpdateOperationsInput | $Enums.TranslationJobItemStatus
+  provider?: Prisma.NullableEnumTranslationProviderFieldUpdateOperationsInput | $Enums.TranslationProvider | null
+  model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  generatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  validatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  validationPassed?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  validationErrors?: Prisma.IntFieldUpdateOperationsInput | number
+  validationWarnings?: Prisma.IntFieldUpdateOperationsInput | number
+  validationIssues?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  validationVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approvedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  approvedValue?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  humanReviewedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  humanReviewNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  publishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  aiReviewedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  aiReviewPassed?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  aiReviewScore?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  aiReviewIssues?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  aiReviewSuggestedTranslation?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  aiReviewErrorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  aiReviewProvider?: Prisma.NullableEnumAiProviderFieldUpdateOperationsInput | $Enums.AiProvider | null
+  aiReviewModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  regeneratedFromItem?: Prisma.TranslationJobItemUpdateOneWithoutRegeneratedItemsNestedInput
+  regeneratedItems?: Prisma.TranslationJobItemUpdateManyWithoutRegeneratedFromItemNestedInput
+  job?: Prisma.TranslationJobUpdateOneRequiredWithoutItemsNestedInput
+  field?: Prisma.TranslationFieldUpdateOneRequiredWithoutJobItemsNestedInput
+  usageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutItemNestedInput
+}
+
+export type TranslationJobItemUncheckedUpdateWithoutApprovalDecisionInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  jobId?: Prisma.StringFieldUpdateOperationsInput | string
+  fieldId?: Prisma.StringFieldUpdateOperationsInput | string
+  fallbackUsed?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  primaryErrorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sourceDigest?: Prisma.StringFieldUpdateOperationsInput | string
+  sourceValue?: Prisma.StringFieldUpdateOperationsInput | string
+  translatedValue?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumTranslationJobItemStatusFieldUpdateOperationsInput | $Enums.TranslationJobItemStatus
+  provider?: Prisma.NullableEnumTranslationProviderFieldUpdateOperationsInput | $Enums.TranslationProvider | null
+  model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  generatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  validatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  validationPassed?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  validationErrors?: Prisma.IntFieldUpdateOperationsInput | number
+  validationWarnings?: Prisma.IntFieldUpdateOperationsInput | number
+  validationIssues?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  validationVersion?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approvedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  approvedValue?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  humanReviewedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  humanReviewNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  publishedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  aiReviewedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  aiReviewPassed?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  aiReviewScore?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  aiReviewIssues?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  aiReviewSuggestedTranslation?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  aiReviewErrorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  aiReviewProvider?: Prisma.NullableEnumAiProviderFieldUpdateOperationsInput | $Enums.AiProvider | null
+  aiReviewModel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  regeneratedFromItemId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  regeneratedItems?: Prisma.TranslationJobItemUncheckedUpdateManyWithoutRegeneratedFromItemNestedInput
+  usageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutItemNestedInput
 }
 
 export type TranslationJobItemCreateManyFieldInput = {
@@ -1995,6 +2211,7 @@ export type TranslationJobItemUpdateWithoutFieldInput = {
   regeneratedItems?: Prisma.TranslationJobItemUpdateManyWithoutRegeneratedFromItemNestedInput
   job?: Prisma.TranslationJobUpdateOneRequiredWithoutItemsNestedInput
   usageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutItemNestedInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUpdateOneWithoutItemNestedInput
 }
 
 export type TranslationJobItemUncheckedUpdateWithoutFieldInput = {
@@ -2034,6 +2251,7 @@ export type TranslationJobItemUncheckedUpdateWithoutFieldInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   regeneratedItems?: Prisma.TranslationJobItemUncheckedUpdateManyWithoutRegeneratedFromItemNestedInput
   usageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutItemNestedInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUncheckedUpdateOneWithoutItemNestedInput
 }
 
 export type TranslationJobItemUncheckedUpdateManyWithoutFieldInput = {
@@ -2147,6 +2365,7 @@ export type TranslationJobItemUpdateWithoutJobInput = {
   regeneratedItems?: Prisma.TranslationJobItemUpdateManyWithoutRegeneratedFromItemNestedInput
   field?: Prisma.TranslationFieldUpdateOneRequiredWithoutJobItemsNestedInput
   usageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutItemNestedInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUpdateOneWithoutItemNestedInput
 }
 
 export type TranslationJobItemUncheckedUpdateWithoutJobInput = {
@@ -2186,6 +2405,7 @@ export type TranslationJobItemUncheckedUpdateWithoutJobInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   regeneratedItems?: Prisma.TranslationJobItemUncheckedUpdateManyWithoutRegeneratedFromItemNestedInput
   usageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutItemNestedInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUncheckedUpdateOneWithoutItemNestedInput
 }
 
 export type TranslationJobItemUncheckedUpdateManyWithoutJobInput = {
@@ -2299,6 +2519,7 @@ export type TranslationJobItemUpdateWithoutRegeneratedFromItemInput = {
   job?: Prisma.TranslationJobUpdateOneRequiredWithoutItemsNestedInput
   field?: Prisma.TranslationFieldUpdateOneRequiredWithoutJobItemsNestedInput
   usageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutItemNestedInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUpdateOneWithoutItemNestedInput
 }
 
 export type TranslationJobItemUncheckedUpdateWithoutRegeneratedFromItemInput = {
@@ -2338,6 +2559,7 @@ export type TranslationJobItemUncheckedUpdateWithoutRegeneratedFromItemInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   regeneratedItems?: Prisma.TranslationJobItemUncheckedUpdateManyWithoutRegeneratedFromItemNestedInput
   usageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutItemNestedInput
+  approvalDecision?: Prisma.AutomationApprovalDecisionUncheckedUpdateOneWithoutItemNestedInput
 }
 
 export type TranslationJobItemUncheckedUpdateManyWithoutRegeneratedFromItemInput = {
@@ -2458,6 +2680,7 @@ export type TranslationJobItemSelect<ExtArgs extends runtime.Types.Extensions.In
   job?: boolean | Prisma.TranslationJobDefaultArgs<ExtArgs>
   field?: boolean | Prisma.TranslationFieldDefaultArgs<ExtArgs>
   usageEvents?: boolean | Prisma.TranslationJobItem$usageEventsArgs<ExtArgs>
+  approvalDecision?: boolean | Prisma.TranslationJobItem$approvalDecisionArgs<ExtArgs>
   _count?: boolean | Prisma.TranslationJobItemCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["translationJobItem"]>
 
@@ -2588,6 +2811,7 @@ export type TranslationJobItemInclude<ExtArgs extends runtime.Types.Extensions.I
   job?: boolean | Prisma.TranslationJobDefaultArgs<ExtArgs>
   field?: boolean | Prisma.TranslationFieldDefaultArgs<ExtArgs>
   usageEvents?: boolean | Prisma.TranslationJobItem$usageEventsArgs<ExtArgs>
+  approvalDecision?: boolean | Prisma.TranslationJobItem$approvalDecisionArgs<ExtArgs>
   _count?: boolean | Prisma.TranslationJobItemCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type TranslationJobItemIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -2609,6 +2833,7 @@ export type $TranslationJobItemPayload<ExtArgs extends runtime.Types.Extensions.
     job: Prisma.$TranslationJobPayload<ExtArgs>
     field: Prisma.$TranslationFieldPayload<ExtArgs>
     usageEvents: Prisma.$TranslationUsageEventPayload<ExtArgs>[]
+    approvalDecision: Prisma.$AutomationApprovalDecisionPayload<ExtArgs> | null
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -3052,6 +3277,7 @@ export interface Prisma__TranslationJobItemClient<T, Null = never, ExtArgs exten
   job<T extends Prisma.TranslationJobDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.TranslationJobDefaultArgs<ExtArgs>>): Prisma.Prisma__TranslationJobClient<runtime.Types.Result.GetResult<Prisma.$TranslationJobPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   field<T extends Prisma.TranslationFieldDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.TranslationFieldDefaultArgs<ExtArgs>>): Prisma.Prisma__TranslationFieldClient<runtime.Types.Result.GetResult<Prisma.$TranslationFieldPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   usageEvents<T extends Prisma.TranslationJobItem$usageEventsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.TranslationJobItem$usageEventsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TranslationUsageEventPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  approvalDecision<T extends Prisma.TranslationJobItem$approvalDecisionArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.TranslationJobItem$approvalDecisionArgs<ExtArgs>>): Prisma.Prisma__AutomationApprovalDecisionClient<runtime.Types.Result.GetResult<Prisma.$AutomationApprovalDecisionPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -3581,6 +3807,25 @@ export type TranslationJobItem$usageEventsArgs<ExtArgs extends runtime.Types.Ext
   take?: number
   skip?: number
   distinct?: Prisma.TranslationUsageEventScalarFieldEnum | Prisma.TranslationUsageEventScalarFieldEnum[]
+}
+
+/**
+ * TranslationJobItem.approvalDecision
+ */
+export type TranslationJobItem$approvalDecisionArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the AutomationApprovalDecision
+   */
+  select?: Prisma.AutomationApprovalDecisionSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the AutomationApprovalDecision
+   */
+  omit?: Prisma.AutomationApprovalDecisionOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AutomationApprovalDecisionInclude<ExtArgs> | null
+  where?: Prisma.AutomationApprovalDecisionWhereInput
 }
 
 /**

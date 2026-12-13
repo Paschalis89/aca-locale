@@ -30,9 +30,9 @@ test('scheduler retains 11D detection baseline and keeps approval and publicatio
  const m=read('backend/prisma/migrations/20261213150000_automation_scheduler/migration.sql');
  assert.match(m,/CHECK \("mode" = 'DETECT' AND "autoApprove" = false AND "autoPublish" = false\)/);
  const s=read('backend/src/translation-jobs/automation-policy.service.ts');
- assert.match(s,/v.autoApprove !== false/);
+ assert.match(s,/typeof v.autoApprove !== 'boolean'/);
  assert.match(s,/v.autoPublish !== false/);
- assert.match(s,/v.autoApprove !== false/);
+ assert.match(s,/typeof v.autoApprove !== 'boolean'/);
  assert.match(s,/current\?\.mode === 'DEEPL'/);
 });
 test('real manual runs and audited scheduler API, no unauthenticated access',()=>{

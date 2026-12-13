@@ -25,9 +25,9 @@ test('event history is backend-sourced and exposes DeepL job links without synth
  assert.match(source,/setAutomationView\('events'\)/);
 });
 test('existing paid and approval safety controls remain',()=>{
- assert.match(source,/autoApprove:false, autoPublish:false/);
+ assert.match(source,/autoApprove:automationAutoApprove, autoApproveStrict:true, autoPublish:false/);
  assert.match(source,/automationMode === 'FULL'/);
  assert.match(source,/automationSchedulerEnabled/);
  assert.match(source,/Deepl|DeepL/);
- assert.match(source,/non abilitano alcuna operazione Shopify/);
+ assert.match(source,/Non pubblica mai su Shopify/);
 });

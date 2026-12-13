@@ -124,6 +124,7 @@ model Shop {
   automationPolicy AutomationPolicy?
   automationSimulations AutomationSimulation[]
   automationRuns AutomationRun[]
+  approvalDecisions AutomationApprovalDecision[]
 
   @@index([status])
 }
@@ -386,6 +387,7 @@ model TranslationJob {
 
   items       TranslationJobItem[]
   usageEvents TranslationUsageEvent[]
+  approvalDecisions AutomationApprovalDecision[]
 
   @@index([shopId, status])
   @@index([shopId, targetLocale])
@@ -468,6 +470,7 @@ model TranslationJobItem {
   field TranslationField @relation(fields: [fieldId], references: [id], onDelete: Cascade)
 
   usageEvents TranslationUsageEvent[]
+  approvalDecision AutomationApprovalDecision?
 
   @@unique([jobId, fieldId])
   @@index([jobId, status])
@@ -660,6 +663,9 @@ model AutomationPolicy {
   enabled Boolean @default(false)
   autoApprove Boolean @default(false)
   autoPublish Boolean @default(false)
+  // 11F: deterministic-only approval; publication remains manual.
+  autoApproveStrict Boolean @default(true)
+  approvalEnabledAt DateTime?
   targetLocale String @default("en")
   nextRunAt DateTime?
   lockedUntil DateTime?
@@ -668,6 +674,23 @@ model AutomationPolicy {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+}
+
+// 11F - immutable, tenant-scoped outcome of a deterministic approval evaluation.
+model AutomationApprovalDecision {
+  id String @id @default(cuid())
+  shopId String
+  jobId String
+  itemId String @unique
+  decision String
+  reason String
+  sourceDigest String
+  createdAt DateTime @default(now())
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  job TranslationJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  item TranslationJobItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  @@index([shopId, createdAt])
+  @@index([jobId, createdAt])
 }
 
 // Auditable read-only preview of stored webhook records, NOT a Shopify API scan.
