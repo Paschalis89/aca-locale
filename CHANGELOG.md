@@ -2,6 +2,14 @@
 
 This file tracks **ACA Locale project** milestones, not upstream Shopify/NestJS template release notes. For exact source changes and dates use `git log --oneline --decorate`.
 
+## R4.8A.12A — System workspaces restyle
+
+- Separate Usage, Budget and Settings in the existing embedded dashboard; preserve versioned rates, historical preview, advisory budget and real usage snapshots.
+- Show missing cost coverage as incomplete, with a daily known-cost trend and separate current-month UTC advisory budget.
+- Read actual saved provider settings instead of deriving the form from job history.
+- Expose only the existing mandatory human-review switch via a tenant-authenticated, guarded settings endpoint; keep global automation/publication switches read-only. Recheck the merchant guard during strict approval. No new migration or automatic publication.
+- Manual browser and production QA pending; no dependency or Shopify scope changes.
+
 ## Unreleased — documentation and repository maintenance
 
 - Remove generated TypeScript build cache from Git tracking (`0ada7b1`).

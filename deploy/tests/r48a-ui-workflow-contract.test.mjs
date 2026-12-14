@@ -6,7 +6,7 @@ const between=(a,b)=>{const x=src.indexOf(a),y=src.indexOf(b,x+1);assert.ok(x>=0
 const scanner=between('{activeTab === "scanner" ? (\n          <Card', '{activeTab === "seo" ? (');
 const jobs=between('{activeTab === "jobs" ? (', '{activeTab === "review" ? (\n          <div className="aca-layout-review">');
 const review=between('{activeTab === "review" ? (\n          <div className="aca-layout-review">', '{activeTab === "markets" ? (');
-const settings=between('{activeTab === "settings" ? (', '<Card title={uiTranslate("Usage Pricing (USD)"');
+const settings=between('{activeTab === "settings" ? (', '{activeTab === "budget" ? (');
 test('Theme inventory belongs to Settings; scanner retains category audit',()=>{
   assert.match(settings,/Temi disponibili su Shopify/);
   assert.match(settings,/loadShopifyThemeInventory/);

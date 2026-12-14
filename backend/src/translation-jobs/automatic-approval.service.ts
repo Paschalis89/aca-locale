@@ -61,10 +61,12 @@ export class AutomaticApprovalService {
 
       try {
         const changed = await this.prisma.$transaction(async tx => {
-          // Recheck the switch inside the same transaction. Turning it off
-          // immediately prevents future decisions from being committed.
+          // Recheck both the policy and the newly editable merchant guard
+          // before attempting each item; never relax the 11F criteria.
           const live = await tx.automationPolicy.findUnique({ where: { shopId: job.shopId } });
           if (!live?.enabled || !live.autoApprove || !live.autoApproveStrict || live.autoPublish || live.mode !== 'DEEPL' || !live.approvalEnabledAt || job.createdAt < live.approvalEnabledAt) return false;
+          const settings = await tx.shopSettings.findUnique({ where: { shopId: job.shopId }, select: { requireHumanReview: true, autoPublish: true } });
+          if (settings?.requireHumanReview !== false || settings.autoPublish !== false) return false;
           const exists = await tx.automationApprovalDecision.findUnique({ where: { itemId: item.id } });
           if (exists) return false;
           if (reason === 'STRICT_VALIDATION_PASSED') {
@@ -74,6 +76,7 @@ export class AutomaticApprovalService {
                 sourceDigest: item.sourceDigest,
                 validationPassed: true, validationErrors: 0, validationWarnings: 0,
                 approvedAt: null, publishedAt: null,
+                job: { shop: { settings: { is: { requireHumanReview: false, autoPublish: false } } } },
                 field: { sourceDigest: item.sourceDigest, sourceValue: item.sourceValue, deletedAt: null, resource: { deletedAt: null } },
               },
               data: { status: 'APPROVED', approvedValue: item.translatedValue, approvedAt: new Date(), humanReviewedAt: null },

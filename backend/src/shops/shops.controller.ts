@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Patch, UseGuards } from '@nestjs/common';
 
 import {
   ApiBearerAuth,
@@ -38,5 +38,10 @@ export class ShopsController {
     context: ShopifyAuthContext,
   ) {
     return this.shopsService.ensureShop(context.shopDomain);
+  }
+  @Patch('current')
+  @UseGuards(ShopifyAuthGuard)
+  updateReviewSettings(@CurrentShop() context: ShopifyAuthContext, @Body() body: unknown) {
+    return this.shopsService.updateReviewSettings(context.shopDomain, body);
   }
 }

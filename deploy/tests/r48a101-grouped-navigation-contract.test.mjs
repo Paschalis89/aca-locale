@@ -5,7 +5,7 @@ const src = readFileSync("app/routes/app._index.tsx", "utf8");
 test("menu groups match ACA navigation plan", () => {
  assert.match(src, /ids: \["overview", "scanner", "jobs", "review"\]/);
  assert.match(src, /ids: \["seo", "automations", "glossary"\]/);
- assert.match(src, /ids: \["markets", "ai-core", "usage", "operations", "settings"\]/);
+ assert.match(src, /ids: \["markets", "ai-core", "usage", "budget", "operations", "settings"\]/);
  assert.doesNotMatch(src, /ids: \["seo", "markets"\]/);
 });
 test("automation workspace remains available and does not enqueue translations", () => {

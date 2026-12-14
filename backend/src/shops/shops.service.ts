@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 
 import { PrismaService } from '../database/prisma.service.js';
 
@@ -94,6 +94,48 @@ export class ShopsService {
         settings: true,
         aiConfiguration: true,
       },
+    });
+  }
+
+  // 12A: only the existing human-review guard is editable. No global
+  // automation switch, provider setting, job or Shopify mutation is exposed.
+  async updateReviewSettings(shopifyDomain: string, body: unknown) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 || typeof (body as { requireHumanReview?: unknown }).requireHumanReview !== 'boolean') {
+      throw new BadRequestException('Only requireHumanReview (boolean) can be changed.');
+    }
+    const requireHumanReview = (body as { requireHumanReview: boolean }).requireHumanReview;
+    return this.prisma.$transaction(async tx => {
+      const shop = await tx.shop.findUnique({ where: { shopifyDomain }, include: { settings: true, automationPolicy: true } });
+      if (!shop?.settings) throw new ConflictException('Shop settings unavailable.');
+      const policy = shop.automationPolicy;
+      if (!requireHumanReview) {
+        if (shop.status !== 'ACTIVE' || !policy || policy.enabled || policy.mode !== 'DEEPL' || !policy.autoApprove || !policy.autoApproveStrict || !policy.approvalEnabledAt || policy.autoPublish || shop.settings.autoPublish || shop.settings.autoTranslate || (policy.lockedUntil && policy.lockedUntil > new Date())) {
+          throw new ConflictException('Disable scheduling, save strict DeepL approval first, and keep global automatic translation/publication off.');
+        }
+        const [activeJobs, activeScans] = await Promise.all([
+          tx.translationJob.count({ where: { shopId: shop.id, status: { in: ['QUEUED', 'RUNNING'] } } }),
+          tx.automationRun.count({ where: { shopId: shop.id, status: 'RUNNING' } }),
+        ]);
+        if (activeJobs || activeScans) throw new ConflictException('Wait for active jobs and scans to finish before changing human review.');
+      }
+      // Repeat the safety predicates at the write. Restoring human review is
+      // always allowed, even if the scheduler is on.
+      const updated = await tx.shopSettings.updateMany({
+        where: {
+          shopId: shop.id,
+          ...(requireHumanReview ? {} : {
+            autoTranslate: false, autoPublish: false,
+            shop: { is: { shopifyDomain, status: 'ACTIVE' as const, automationPolicy: { is: {
+              enabled: false, mode: 'DEEPL', autoApprove: true, autoApproveStrict: true,
+              autoPublish: false, approvalEnabledAt: { not: null },
+              OR: [{ lockedUntil: null }, { lockedUntil: { lt: new Date() } }],
+            } } } },
+          }),
+        },
+        data: { requireHumanReview },
+      });
+      if (updated.count !== 1) throw new ConflictException('Safety settings changed. Refresh and retry.');
+      return { settings: await tx.shopSettings.findUniqueOrThrow({ where: { shopId: shop.id } }) };
     });
   }
 

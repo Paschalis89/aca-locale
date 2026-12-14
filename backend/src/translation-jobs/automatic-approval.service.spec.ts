@@ -16,6 +16,7 @@ const job = { id: 'job-1', shopId: 'shop-1', origin: 'MANUAL', automationKey: 'D
 function make(p = policy, j: any = job) {
   const tx = {
     automationPolicy: { findUnique: vi.fn().mockResolvedValue(p) },
+    shopSettings: { findUnique: vi.fn().mockResolvedValue({ requireHumanReview: false, autoPublish: false }) },
     automationApprovalDecision: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({}) },
     translationJobItem: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
   };
@@ -72,6 +73,12 @@ describe('11F strict automatic approval', () => {
   it('stops if kill switch changes while evaluating', async () => {
     const { service, tx } = make();
     tx.automationPolicy.findUnique.mockResolvedValue({ ...policy, autoApprove: false });
+    expect((await service.evaluate('shop.myshopify.com', 'job-1')).approved).toBe(0);
+    expect(tx.translationJobItem.updateMany).not.toHaveBeenCalled();
+  });
+  it('rechecks the merchant review guard during item evaluation', async () => {
+    const { service, tx } = make();
+    tx.shopSettings.findUnique.mockResolvedValue({ requireHumanReview: true, autoPublish: false });
     expect((await service.evaluate('shop.myshopify.com', 'job-1')).approved).toBe(0);
     expect(tx.translationJobItem.updateMany).not.toHaveBeenCalled();
   });

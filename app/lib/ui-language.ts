@@ -465,7 +465,7 @@ const IT: Record<string, string> = {
   "Selecting a model only fills the Translation Engine or AI Review form. Press Save Configuration separately to update future jobs. Existing jobs are not changed.": "La scelta del modello compila soltanto il modulo Motore di traduzione o Revisione IA. Premi Salva configurazione per aggiornare i lavori futuri. I lavori esistenti non cambiano.",
   "Configuration changes affect only new jobs. Existing jobs keep their snapshotted provider and model history.": "Le modifiche si applicano solo ai nuovi lavori. Quelli esistenti conservano lo storico provider/modello originale.",
   "AI usage & pricing status": "Stato consumi e tariffe IA",
-  "Provider credentials are managed securely on the backend. Edit versioned usage prices in Settings → Usage Pricing. Historical unpriced events remain unchanged.": "Le credenziali dei provider sono gestite sul backend. Modifica le tariffe nella sezione Impostazioni → Tariffe consumi. Gli eventi storici senza prezzo non cambiano.",
+  "Provider credentials are managed securely on the backend. Edit versioned usage prices in Budget → Usage Pricing. Historical unpriced events remain unchanged.": "Le credenziali dei provider sono gestite sul backend. Modifica le tariffe nella sezione Budget → Tariffe consumi. Gli eventi storici senza prezzo non cambiano.",
   "Cost estimate is incomplete:": "Stima costi incompleta:",
   "unpriced events. Open Usage for details.": "eventi senza prezzo. Apri Consumi per i dettagli.",
   "completed ·": "completati ·",

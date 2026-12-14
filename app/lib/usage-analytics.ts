@@ -12,3 +12,8 @@ export function formatUsageUsd(microusd?: number | null): string {
 export function usageHasUnpricedCosts(totals?: { unpricedEvents?: number } | null): boolean {
   return (totals?.unpricedEvents ?? 0) > 0;
 }
+
+/** Unknown pricing is not an explicit zero-dollar rate. */
+export function formatKnownUsageCost(totals: { events: number; costedEvents: number; estimatedCostMicrousd: number }): string {
+  return totals.events > 0 && totals.costedEvents === 0 ? "—" : formatUsageUsd(totals.estimatedCostMicrousd);
+}

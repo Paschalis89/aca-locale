@@ -5,7 +5,7 @@ import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 
 import { authenticate } from "../shopify.server";
-import { formatUsageUsd, usageHasUnpricedCosts } from "../lib/usage-analytics";
+import { formatUsageUsd, formatKnownUsageCost, usageHasUnpricedCosts } from "../lib/usage-analytics";
 import { pricingRowsFromRules, rulesFromPricingRows, type PricingEditorRow } from "../lib/usage-pricing-editor";
 import { qualitySnapshot } from "../lib/translation-quality";
 import { auditSeoField, summarizeSeoAudit } from "../lib/international-seo";
@@ -37,6 +37,7 @@ type AppTab =
   | "ai-core"
   | "glossary"
   | "usage"
+  | "budget"
   | "settings"
   | "operations"
   | "automations";
@@ -415,6 +416,7 @@ const tabs: Array<{ id: AppTab; label: string; short: string }> = [
   { id: "ai-core", label: "ACA AI Core", short: "AI Core" },
   { id: "glossary", label: "Glossary", short: "Terms" },
   { id: "usage", label: "Usage", short: "Usage" },
+  { id: "budget", label: "Budget", short: "Budget" },
   { id: "operations", label: "Operations", short: "Ops" },
   { id: "automations", label: "Automazioni", short: "Automazioni" },
   { id: "settings", label: "Settings", short: "Settings" },
@@ -468,6 +470,12 @@ export default function Index() {
   };
 
   const [activeTab, setActiveTab] = useState<AppTab>("overview");
+  const [budgetPricingFocus, setBudgetPricingFocus] = useState(false);
+  const [shopReviewSettings, setShopReviewSettings] = useState<{ requireHumanReview: boolean; autoTranslate: boolean; autoPublish: boolean; enableAiReview: boolean } | null>(null);
+  const [shopReviewRequired, setShopReviewRequired] = useState(true);
+  const [shopTimezone, setShopTimezone] = useState<string | null>(null);
+  const [shopReviewBusy, setShopReviewBusy] = useState(false);
+  const [shopReviewError, setShopReviewError] = useState<string | null>(null);
   const [operations, setOperations] = useState<OperationsSnapshot | null>(null);
   const [operationsLoading, setOperationsLoading] = useState(false);
   const [operationsError, setOperationsError] = useState<string | null>(null);
@@ -619,6 +627,10 @@ export default function Index() {
     fallbackModel: "gpt-6-luna",
   });
 
+  const [aiConfigurationLoaded, setAiConfigurationLoaded] = useState(false);
+  const [aiConfigurationLoading, setAiConfigurationLoading] = useState(false);
+  const [aiConfigurationError, setAiConfigurationError] = useState<string | null>(null);
+
   const [aiProviderHealth, setAiProviderHealth] = useState<AiProviderHealthRow[] | null>(null);
   const [aiProviderHealthError, setAiProviderHealthError] = useState<string | null>(null);
   const [aiProviderHealthCheckedAt, setAiProviderHealthCheckedAt] = useState<string | null>(null);
@@ -627,6 +639,8 @@ export default function Index() {
   const [aiCatalogProviderFilter, setAiCatalogProviderFilter] = useState("ALL");
   const [aiCatalogSearch, setAiCatalogSearch] = useState("");
 
+  const [pricingLoaded, setPricingLoaded] = useState(false);
+  const [pricingLoading, setPricingLoading] = useState(false);
   const [pricingVersion, setPricingVersion] = useState(0);
   const [pricingSource, setPricingSource] = useState("ENVIRONMENT");
   const [pricingRulesText, setPricingRulesText] = useState("{}");
@@ -993,7 +1007,59 @@ export default function Index() {
     shopify.toast.show(`Selected ${modelId} for ${target}. Save Configuration to apply to future jobs.`);
   };
 
+  const loadAiConfiguration = async () => {
+    setAiConfigurationLoading(true);
+    setAiConfigurationError(null);
+    try {
+      const data = await apiCall("/api/backend/ai-configuration", {}, false);
+      if (typeof data.translationProvider !== "string" || typeof data.reviewProvider !== "string") throw new Error(language === "it" ? "Configurazione provider non disponibile." : "Provider configuration unavailable.");
+      setAiConfiguration({ translationProvider: data.translationProvider, translationModel: data.translationModel ?? "", reviewProvider: data.reviewProvider, reviewModel: data.reviewModel ?? "", fallbackProvider: data.fallbackProvider ?? "", fallbackModel: data.fallbackModel ?? "" });
+      setAiConfigurationLoaded(true);
+    } catch (error) {
+      setAiConfigurationLoaded(false);
+      setAiConfigurationError(error instanceof Error ? error.message : String(error));
+    } finally { setAiConfigurationLoading(false); }
+  };
+
+  const openBudgetPricing = () => { setBudgetPricingFocus(true); setActiveTab("budget"); };
+  useEffect(() => {
+    if (activeTab === "budget" && budgetPricingFocus) {
+      document.getElementById("aca-budget-pricing")?.scrollIntoView({ block: "start" });
+      setBudgetPricingFocus(false);
+    }
+  }, [activeTab, budgetPricingFocus]);
+
+  const loadShopReviewSettings = async () => {
+    setShopReviewBusy(true);
+    setShopReviewError(null);
+    try {
+      const data = await apiCall("/api/backend/shops/current", {}, false);
+      if (typeof data.settings?.requireHumanReview !== "boolean") throw new Error(language === "it" ? "Impostazioni negozio non disponibili." : "Shop settings unavailable.");
+      setShopReviewSettings(data.settings);
+      setShopReviewRequired(data.settings.requireHumanReview);
+      setShopTimezone(typeof data.ianaTimezone === "string" ? data.ianaTimezone : null);
+    } catch (error) {
+      setShopReviewSettings(null);
+      setShopTimezone(null);
+      setShopReviewError(error instanceof Error ? error.message : String(error));
+    } finally { setShopReviewBusy(false); }
+  };
+  const saveShopReviewSettings = async () => {
+    if (!shopReviewSettings || shopReviewBusy) return;
+    if (!shopReviewRequired && !window.confirm(language === "it" ? "Consentire l’approvazione automatica rigorosa per i soli nuovi lavori idonei? La pubblicazione resta manuale." : "Allow strict auto approval of eligible new jobs only? Publishing remains manual.")) return;
+    setShopReviewBusy(true);
+    setShopReviewError(null);
+    try {
+      const data = await apiCall("/api/backend/shops/current", { method: "PATCH", body: JSON.stringify({ requireHumanReview: shopReviewRequired }) }, false);
+      setShopReviewSettings(data.settings);
+      setShopReviewRequired(data.settings.requireHumanReview);
+    } catch (error) { setShopReviewError(error instanceof Error ? error.message : String(error)); }
+    finally { setShopReviewBusy(false); }
+  };
+
   const loadPricing = async () => {
+    setPricingLoading(true);
+    setPricingLoaded(false);
     try {
       const data = await apiCall("/api/backend/usage-pricing", {}, false);
       setPricingVersion(data.version ?? 0);
@@ -1004,12 +1070,14 @@ export default function Index() {
       setPricingHistory(data.history ?? []);
       setPricingError(null);
       setPricingPreview(null);
+      setPricingLoaded(true);
     } catch (error) {
       setPricingError(error instanceof Error ? error.message : "Unable to load pricing.");
-    }
+    } finally { setPricingLoading(false); }
   };
 
   const previewPricing = async () => {
+    if (!pricingLoaded || pricingLoading) return;
     let rules: unknown;
     try {
       rules = pricingAdvanced ? JSON.parse(pricingRulesText) : rulesFromPricingRows(pricingRows);
@@ -1028,6 +1096,7 @@ export default function Index() {
   };
 
   const savePricing = async () => {
+    if (!pricingLoaded || pricingLoading) return;
     let rules: unknown;
     try {
       rules = pricingAdvanced ? JSON.parse(pricingRulesText) : rulesFromPricingRows(pricingRows);
@@ -1081,6 +1150,7 @@ export default function Index() {
   };
 
   const saveAiBudget = async () => {
+    if (!aiBudget) return;
     const value = Number(aiBudgetInput);
     if (!aiBudgetInput.trim() || !/^\d+(?:\.\d{1,2})?$/.test(aiBudgetInput.trim()) || !Number.isFinite(value) || value > 1000000) {
       setAiBudgetError("Enter a valid monthly USD budget with up to two decimals. Use 0 to disable alerts.");
@@ -1120,6 +1190,7 @@ export default function Index() {
     void loadJobs(false);
     void loadUsage();
     void loadAiBudget();
+    void loadAiConfiguration();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1136,8 +1207,12 @@ export default function Index() {
     if (activeTab === "review") { void loadThemeDrafts(); }
     if (activeTab === "operations") void loadOperations();
     if (activeTab === "markets") void loadMarketSnapshot();
-    if (activeTab === "settings") { void loadPricing(); void loadAiBudget(); }
-    if (activeTab === "usage") void loadAiBudget();
+    if (activeTab === "settings") {
+      void loadShopReviewSettings();
+      if (!aiConfigurationLoaded && !aiConfigurationLoading) void loadAiConfiguration();
+    }
+    if (activeTab === "budget") { if (!pricingDirty) void loadPricing(); void loadAiBudget(); void loadUsage(); }
+    if (activeTab === "usage") void loadUsage();
     if (activeTab === "glossary" && !glossary && !loadingGlossary) {
       void loadGlossary();
     }
@@ -1220,20 +1295,6 @@ export default function Index() {
     );
     setSelectedItemId(selectedItem?.id ?? "");
   }, [selectedItem]);
-
-  useEffect(() => {
-    const latest = jobs[0];
-    if (!latest) return;
-
-    setAiConfiguration((current) => ({
-      translationProvider: latest.provider ?? current.translationProvider,
-      translationModel: latest.model ?? "",
-      reviewProvider: latest.reviewProvider ?? current.reviewProvider,
-      reviewModel: latest.reviewModel ?? current.reviewModel,
-      fallbackProvider: latest.fallbackProvider ?? current.fallbackProvider,
-      fallbackModel: latest.fallbackModel ?? "",
-    }));
-  }, [jobs]);
 
   const dashboardStats = useMemo(() => {
     const totalJobs = jobs.length;
@@ -2095,6 +2156,7 @@ export default function Index() {
   };
 
   const saveAiConfiguration = async () => {
+    if (!aiConfigurationLoaded || aiConfigurationLoading) return;
     await runAction(
       "save-ai-config",
       async () => {
@@ -2412,7 +2474,7 @@ export default function Index() {
         {([
           { title: language === "it" ? "Flusso traduzioni" : "Translation workflow", ids: ["overview", "scanner", "jobs", "review"] },
           { title: language === "it" ? "Ottimizzazione" : "Optimization", ids: ["seo", "automations", "glossary"] },
-          { title: language === "it" ? "Sistema" : "System", ids: ["markets", "ai-core", "usage", "operations", "settings"] },
+          { title: language === "it" ? "Sistema" : "System", ids: ["markets", "ai-core", "usage", "budget", "operations", "settings"] },
         ] as Array<{ title: string; ids: AppTab[] }>).map((group) => (
           <div className="aca-nav-group" key={group.title}>
             <span className="aca-nav-group-title">{group.title}</span>
@@ -3344,6 +3406,7 @@ export default function Index() {
                 <h2>{language === 'it' ? '3. Controlli di approvazione e pubblicazione' : '3. Approval and publishing controls'}</h2>
                 <p className="aca-automation-sub">{language === 'it' ? 'Approvazione rigorosa disponibile con consenso esplicito. Non pubblica mai su Shopify.' : 'Strict opt-in approval is available. It never publishes to Shopify.'}</p>
                 <label className="aca-automation-toggle-preview"><input type="checkbox" checked={automationAutoApprove} disabled={automationBusy || automationMode !== 'DEEPL'} onChange={e=>setAutomationAutoApprove(e.target.checked)}/><span><strong>{language === 'it' ? 'Approvazione automatica rigorosa (11F)' : 'Strict automatic approval (11F)'}</strong><small>{language === 'it' ? 'Solo nuovi lavori DeepL, sorgente invariata e validazione senza errori o avvisi. Richiede anche Impostazioni negozio: revisione umana non obbligatoria e pubblicazione automatica spenta. I campi esclusi restano in Revisione.' : 'Only future DeepL jobs with unchanged source and zero validation issues. Shop settings must allow non-mandatory human review and disable auto publishing. Excluded items remain for human review.'}</small></span></label>
+                <div className="aca-actions"><button type="button" className="aca-btn" onClick={() => setActiveTab("settings")}>{language === 'it' ? 'Apri sicurezza traduzioni' : 'Open translation safety settings'}</button></div>
                 {automationAutoApprove && automationSchedulerEnabled && !automationPersistedAutoApprove ? <div className="aca-automation-safety-warning" role="status">{language==='it'?'Per attivare l’approvazione automatica, disattiva lo scheduler e salva. Potrai riattivarlo con un altro salvataggio.':'Disable scheduling and save strict approval first, then re-enable scheduling separately.'}<button type="button" className="aca-btn" onClick={()=>setAutomationView('schedule')}>{language==='it'?'Vai a Pianificazione':'Go to Scheduling'}</button></div>:null}
                 <label className="aca-automation-toggle-preview"><input type="checkbox" checked={false} disabled readOnly/><span><strong>{language === 'it' ? 'Pubblicazione automatica (proposta)' : 'Automatic publishing (draft)'}</strong><small>{language === 'it' ? 'Richiederà digest Shopify, controllo versioni e blocco sovrascritture.' : 'Requires Shopify digest, freshness and overwrite protections.'}</small></span></label>
                 <div className="aca-automation-guide">{language === 'it' ? '11F: l’approvazione automatica è opzionale e auditata. 11G: la pubblicazione automatica resta disattivata.' : '11F: automatic approval is optional and audited. 11G: automatic publishing remains disabled.'}</div>
@@ -4549,10 +4612,8 @@ export default function Index() {
         ) : null}
 
         {activeTab === "usage" ? (
-          <Card
-            title={uiTranslate("Usage & Cost Monitoring", language)}
-            subtitle="30-day translation and AI review consumption."
-          >
+          <div className="aca-system-workspace">
+            <SystemHeading title={language === "it" ? "Consumi" : "Usage"} subtitle={language === "it" ? "Monitora utilizzo, costi stimati e copertura delle tariffe negli ultimi 30 giorni." : "Monitor usage, estimated costs and pricing coverage over the last 30 days."} />
             <div className="aca-actions" style={{ marginBottom: 18 }}>
               <ActionButton
                 label={uiTranslate("Refresh Usage", language)}
@@ -4560,6 +4621,7 @@ export default function Index() {
                 busyAction={busyAction}
                 onClick={() => void runAction("refresh-usage", loadUsage, "Usage refreshed.")}
               />
+              <button type="button" className="aca-btn" onClick={openBudgetPricing}>{language === "it" ? "Configura tariffe" : "Configure pricing"}</button>
             </div>
 
             {loadingUsage ? (
@@ -4568,19 +4630,19 @@ export default function Index() {
               <p style={{ ...mutedTextStyle, color: ACA.danger }}>{usageError}</p>
             ) : usageSummary ? (
               <>
-                <div className="aca-stat-grid-4">
-                  <MiniStat label={uiTranslate("Estimated cost (30 days)", language)} value={formatUsd(usageSummary.totals?.estimatedCostMicrousd)} />
+                <div className="aca-system-kpis aca-system-usage-kpis">
+                  <MiniStat label={language === "it" ? "Costo noto (30 gg)" : "Known cost (30 days)"} value={formatKnownUsageCost(usageSummary.totals)} />
                   <MiniStat label={uiTranslate("Billed characters", language)} value={(usageSummary.totals?.billedCharacters ?? 0).toLocaleString()} />
                   <MiniStat label={uiTranslate("LLM input tokens", language)} value={(usageSummary.totals?.inputTokens ?? 0).toLocaleString()} />
                   <MiniStat label={uiTranslate("LLM output tokens", language)} value={(usageSummary.totals?.outputTokens ?? 0).toLocaleString()} />
-                </div>
-                <div className="aca-stat-grid-4" style={{ marginTop: 10 }}>
                   <MiniStat label={uiTranslate("Provider calls", language)} value={String(usageSummary.totals?.events ?? 0)} />
                   <MiniStat label={uiTranslate("Successful", language)} value={String(usageSummary.totals?.successfulEvents ?? 0)} />
                   <MiniStat label={uiTranslate("Failed", language)} value={String(usageSummary.totals?.failedEvents ?? 0)} />
-                  <MiniStat label="Unpriced calls" value={String(usageSummary.totals?.unpricedEvents ?? 0)} />
+                  <MiniStat label={language === "it" ? "Chiamate senza prezzo" : "Unpriced calls"} value={String(usageSummary.totals?.unpricedEvents ?? 0)} />
                 </div>
-                <h3 style={{ marginTop: 24, color: ACA.blue }}><UiText value="Usage by stage" /></h3>
+                {(usageHasUnpricedCosts(usageSummary.totals) || usageSummary.totals.usageUnknownEvents > 0) ? <InfoCallout tone="orange">{language === "it" ? `${usageSummary.totals.unpricedEvents} eventi senza prezzo, ${usageSummary.totals.usageUnknownEvents} con consumo sconosciuto. Il costo noto è incompleto. Configura le tariffe in Budget; lo storico resta invariato.` : `${usageSummary.totals.unpricedEvents} unpriced events, ${usageSummary.totals.usageUnknownEvents} with unknown usage. Known cost is incomplete. Configure rates in Budget; historical events are unchanged.`}</InfoCallout> : null}
+                <div className="aca-system-detail"><div className="aca-system-workspace">
+                <Card title={uiTranslate("Usage by stage", language)}>
                 <div className="aca-item-table-wrap">
                   <table style={tableStyle}>
                     <thead><tr>
@@ -4595,12 +4657,13 @@ export default function Index() {
                         <td style={tableBodyCellStyle}>{row.billedCharacters.toLocaleString()}</td>
                         <td style={tableBodyCellStyle}>{row.inputTokens.toLocaleString()}</td>
                         <td style={tableBodyCellStyle}>{row.outputTokens.toLocaleString()}</td>
-                        <td style={tableBodyCellStyle}>{formatUsd(row.estimatedCostMicrousd)}{row.unpricedEvents > 0 ? ` · ${row.unpricedEvents} unpriced` : ""}</td>
+                        <td style={tableBodyCellStyle}>{formatKnownUsageCost(row)}{row.unpricedEvents > 0 || row.usageUnknownEvents > 0 ? (language === "it" ? " · incompleto" : " · incomplete") : ""}</td>
                       </tr>
                     ))}</tbody>
                   </table>
                 </div>
-                <h3 style={{ marginTop: 24, color: ACA.blue }}><UiText value="Usage by provider and model" /></h3>
+                </Card>
+                <Card title={uiTranslate("Usage by provider and model", language)}>
                 <div className="aca-item-table-wrap">
                   <table style={tableStyle}>
                     <thead><tr>
@@ -4617,25 +4680,57 @@ export default function Index() {
                         <td style={tableBodyCellStyle}>{row.billedCharacters.toLocaleString()}</td>
                         <td style={tableBodyCellStyle}>{row.inputTokens.toLocaleString()}</td>
                         <td style={tableBodyCellStyle}>{row.outputTokens.toLocaleString()}</td>
-                        <td style={tableBodyCellStyle}>{formatUsd(row.estimatedCostMicrousd)}{row.unpricedEvents > 0 ? " · incomplete" : ""}</td>
+                        <td style={tableBodyCellStyle}>{formatKnownUsageCost(row)}{row.unpricedEvents > 0 || row.usageUnknownEvents > 0 ? (language === "it" ? " · incompleto" : " · incomplete") : ""}</td>
                       </tr>
                     ))}</tbody>
                   </table>
                 </div>
-                <InfoCallout tone={usageHasUnpricedCosts(usageSummary.totals) ? "orange" : "blue"} style={{ marginTop: 18 }}>
-                  {usageHasUnpricedCosts(usageSummary.totals)
-                    ? `${usageSummary.totals.unpricedEvents} usage events have no configured price. The displayed total is incomplete; configure versioned Usage Pricing in Settings. Historical unpriced events remain unchanged.`
-                    : "Costs are estimates based on the pricing version saved with each usage event, not provider invoices. Tiny amounts use up to six decimals."}
-                </InfoCallout>
+
+                </Card></div>
+                <div className="aca-system-workspace"><Card title={language === "it" ? "Copertura prezzi" : "Pricing coverage"} subtitle={language === "it" ? "Costi registrati negli ultimi 30 giorni." : "Recorded costs over the last 30 days."}>
+                  <CostCoverage total={usageSummary.totals.events} priced={usageSummary.totals.costedEvents} incomplete={usageSummary.totals.unpricedEvents > 0 || usageSummary.totals.usageUnknownEvents > 0} />
+                </Card>
+                <Card title={language === "it" ? "Azioni rapide" : "Quick actions"}>
+                  <div className="aca-column-stack">
+                    <ActionButton label={uiTranslate("Refresh Usage", language)} actionKey="refresh-usage" busyAction={busyAction} onClick={() => void runAction("refresh-usage", loadUsage, "Usage refreshed.")} primary />
+                    <button type="button" className="aca-btn" onClick={openBudgetPricing}>{language === "it" ? "Configura tariffe" : "Configure pricing"}</button>
+                  </div>
+                </Card></div></div>
               </>
             ) : (
               <EmptyState title={uiTranslate("No usage data", language)} text="Usage events appear after translations or AI reviews are executed." />
             )}
-          </Card>
+          </div>
         ) : null}
 
         {activeTab === "settings" ? (
-          <div className="aca-layout-two">
+          <div className="aca-system-workspace">
+            <SystemHeading title={language === "it" ? "Impostazioni" : "Settings"} subtitle={language === "it" ? "Configura il negozio, i provider e la revisione delle traduzioni." : "Configure shop, providers and translation review."} />
+            <Card title={language === "it" ? "Configurazione generale · Sicurezza traduzioni" : "General configuration · Translation safety"}>
+              <div className="aca-form-grid-2" style={{ marginBottom: 16 }}>
+                <Field label={language === "it" ? "Lingua interfaccia" : "Interface language"}>
+                  <select value={language} onChange={event => changeUiLanguage(event.target.value as UiLanguage)} style={inputStyle}><option value="it">Italiano</option><option value="en">English</option></select>
+                </Field>
+                <MiniStat label={language === "it" ? "Fuso orario Shopify (sola lettura)" : "Shopify timezone (read-only)"} value={shopTimezone ?? "—"} />
+              </div>
+              {shopReviewError ? <InfoCallout tone="orange">{shopReviewError}</InfoCallout> : null}
+              {shopReviewBusy && !shopReviewSettings ? <p className="aca-muted-small">{language === "it" ? "Caricamento impostazioni…" : "Loading shop settings…"}</p> : null}
+              {shopReviewSettings ? <>
+                <div className="aca-system-kpis">
+                  <MiniStat label={language === "it" ? "Traduzione automatica globale" : "Global auto translation"} value={shopReviewSettings.autoTranslate ? (language === "it" ? "Attiva" : "Enabled") : (language === "it" ? "Spenta" : "Disabled")} />
+                  <MiniStat label={language === "it" ? "Pubblicazione automatica globale" : "Global auto publication"} value={shopReviewSettings.autoPublish ? (language === "it" ? "Attiva" : "Enabled") : (language === "it" ? "Spenta" : "Disabled")} />
+                  <MiniStat label={language === "it" ? "Revisione IA globale" : "Global AI review"} value={shopReviewSettings.enableAiReview ? (language === "it" ? "Attiva" : "Enabled") : (language === "it" ? "Spenta" : "Disabled")} />
+                </div>
+                <label className="aca-system-check"><input type="checkbox" checked={shopReviewRequired} onChange={e => setShopReviewRequired(e.target.checked)} disabled={shopReviewBusy} />{language === "it" ? "Revisione umana obbligatoria" : "Require human review"}</label>
+                <p className="aca-muted-small">{language === "it" ? "Per consentire l’approvazione rigorosa 11F, prima salva il consenso esplicito in Automazioni con lo scheduler spento, poi disattiva la revisione umana obbligatoria. La pubblicazione resta manuale; gli altri interruttori globali sono in sola lettura." : "To allow strict 11F approval, first save the explicit opt-in in Automations with scheduling disabled, then turn off mandatory human review. Publishing remains manual; other global switches are read-only."}</p>
+                <button type="button" className="aca-btn" disabled={shopReviewBusy || shopReviewRequired === shopReviewSettings.requireHumanReview} onClick={() => void saveShopReviewSettings()}>{language === "it" ? "Salva revisione umana" : "Save human review"}</button>
+              </> : null}
+              <div className="aca-actions" style={{ marginTop: 12 }}>
+                <button type="button" className="aca-mini-action" disabled={shopReviewBusy} onClick={() => void loadShopReviewSettings()}>{language === "it" ? "Aggiorna impostazioni negozio" : "Refresh shop settings"}</button>
+                <button type="button" className="aca-mini-action" onClick={() => setActiveTab("automations")}>{language === "it" ? "Apri automazioni" : "Open automations"}</button>
+              </div>
+            </Card>
+            <div className="aca-layout-two">
             <Card title={language === "it" ? "Temi disponibili su Shopify" : "Available Shopify themes"}
               subtitle={language === "it" ? "Inventario in sola lettura dei temi, incluso il tema MAIN. La scansione dei contenuti rimane in Scansione negozio." : "Read-only Shopify theme inventory, including MAIN. Content auditing remains in Shop scanner."}>
             <div style={{ marginBottom: 16, border: "1px solid #cfd7e5", borderRadius: 12, padding: 16 }}>
@@ -4682,10 +4777,10 @@ export default function Index() {
                         <th style={tableHeadCellStyle}>{language === "it" ? "Ruolo" : "Role"}</th>
                         <th style={tableHeadCellStyle}>{language === "it" ? "Ultimo aggiornamento" : "Last updated"}</th>
                       </tr></thead>
-                      <tbody>{shopifyThemes.themes.map(theme => (
+                      <tbody>{[...shopifyThemes.themes].sort((a,b) => Number(b.role === "MAIN") - Number(a.role === "MAIN")).map(theme => (
                         <tr key={theme.id}>
                           <td style={tableBodyCellStyle}><strong>{theme.name}</strong><div style={{ fontSize: 11, color: ACA.textSoft, overflowWrap: "anywhere" }}>{theme.id}</div></td>
-                          <td style={tableBodyCellStyle}>{theme.role === "MAIN" ? (language === "it" ? "Pubblicato (MAIN)" : "Published (MAIN)") : theme.role}</td>
+                          <td style={tableBodyCellStyle}>{theme.role === "MAIN" ? <span className="aca-market-primary-badge">{language === "it" ? "Pubblicato (MAIN)" : "Published (MAIN)"}</span> : theme.role}</td>
                           <td style={tableBodyCellStyle}>{theme.updatedAt ? new Date(theme.updatedAt).toLocaleString(language === "it" ? "it-IT" : "en-US") : "—"}</td>
                         </tr>
                       ))}</tbody>
@@ -4700,154 +4795,9 @@ export default function Index() {
               </p>
             </div>
             </Card>
-            <Card title={uiTranslate("Usage Pricing (USD)", language)} subtitle="Versioned rates per 1,000,000 billable units; applies only to future provider events.">
-              <div className="aca-column-stack">
-                <p className="aca-muted-small"><UiText value="Source:" /> {pricingSource} <UiText value="· Version" /> {pricingVersion}<UiText value=". Enter the contractual USD rates for your own providers. No prices are imported automatically." /></p>
-                <div className="aca-actions">
-                  <button type="button" className="aca-mini-action" onClick={switchPricingEditor}>
-                    {pricingAdvanced ? "Use guided editor" : "Advanced: edit JSON"}
-                  </button>
-                  {!pricingAdvanced ? <button type="button" className="aca-mini-action" onClick={() => { setPricingRows((current) => [...current, { provider: "DEEPL", model: "*", charactersPerMillionUsd: "", inputPerMillionUsd: "", outputPerMillionUsd: "" }]); setPricingDirty(true); setPricingPreview(null); }}><UiText value="+ Add provider / model" /></button> : null}
-                </div>
-                {pricingAdvanced ? (
-                  <Field label="Pricing JSON: PROVIDER:model or PROVIDER:*">
-                    <textarea aria-label="Versioned usage pricing JSON" value={pricingRulesText}
-                      onChange={(event) => { setPricingRulesText(event.target.value); setPricingDirty(true); setPricingPreview(null); }}
-                      rows={11} spellCheck={false} style={{ ...inputStyle, fontFamily: "monospace", width: "100%" }} />
-                  </Field>
-                ) : (
-                  <div style={{ overflowX: "auto" }}>
-                    <table className="aca-pricing-table">
-                      <thead><tr><th><UiText value="Provider" /></th><th><UiText value="Model (* = all)" /></th><th><UiText value="Characters / 1M" /></th><th><UiText value="Input tokens / 1M" /></th><th><UiText value="Output tokens / 1M" /></th><th><UiText value="Action" /></th></tr></thead>
-                      <tbody>
-                        {pricingRows.map((row, index) => (
-                          <tr key={index}>
-                            <td><select aria-label={`Pricing provider ${index + 1}`} value={row.provider} onChange={(event) => editPricingRow(index, { provider: event.target.value })} style={inputStyle}>
-                              {Array.from(new Set(["DEEPL", "OPENAI", "ANTHROPIC", "GOOGLE", "MISTRAL", row.provider])).map((provider) => <option key={provider} value={provider}>{provider}</option>)}
-                            </select></td>
-                            <td><input aria-label={`Pricing model ${index + 1}`} value={row.model} onChange={(event) => editPricingRow(index, { model: event.target.value })} style={inputStyle} placeholder="* or exact model" /></td>
-                            {(["charactersPerMillionUsd", "inputPerMillionUsd", "outputPerMillionUsd"] as const).map((key) => (
-                              <td key={key}><input aria-label={`${key} row ${index + 1}`} type="number" min="0" max="100000" step="any" value={row[key]}
-                                onChange={(event) => editPricingRow(index, { [key]: event.target.value })} style={{ ...inputStyle, minWidth: 100 }} placeholder="—" /></td>
-                            ))}
-                            <td><button type="button" className="aca-mini-action" aria-label={`Remove pricing row ${index + 1}`} onClick={() => { setPricingRows((current) => current.filter((_, i) => i !== index)); setPricingDirty(true); setPricingPreview(null); }}><UiText value="Remove" /></button></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    {!pricingRows.length ? <p className="aca-muted-small"><UiText value="No rates configured. Add a provider and model to start. Empty rate fields are not charged at zero." /></p> : null}
-                  </div>
-                )}
-                <p className="aca-muted-small"><UiText value="Use * only when the same price applies to all models of a provider. Blank fields mean that rate is not configured. A numerical 0 is an explicit zero-dollar rate." /></p>
-                {pricingError ? <p role="alert" style={{ color: ACA.danger }}>{pricingError}</p> : null}
-                <div className="aca-actions">
-                  <ActionButton label="Preview historical usage (no save)" actionKey="preview-usage-pricing" busyAction={busyAction} onClick={() => void previewPricing()} />
-                  <ActionButton label="Save new pricing version" actionKey="save-usage-pricing" busyAction={busyAction} onClick={() => void savePricing()} />
-                  <button className="aca-mini-action" type="button" onClick={() => void loadPricing()}><UiText value="Discard edits / Refresh" /></button>
-                  {pricingDirty ? <span className="aca-muted-small"><UiText value="Unsaved changes" /></span> : null}
-                </div>
-                {pricingPreview ? (
-                  <div role="status" style={{ border: `1px solid ${ACA.line}`, padding: 12, borderRadius: 8 }}>
-                    <strong><UiText value="30-day cost simulation — not saved" /></strong>
-                    <p className="aca-muted-small"><UiText value="Previewed" /> {pricingPreview.sampledEvents} <UiText value="of" /> {pricingPreview.totalEvents} <UiText value="events. Priced:" /> {pricingPreview.costedEvents}<UiText value="; unpriced:" /> {pricingPreview.unpricedEvents}<UiText value="; usage unknown:" /> {pricingPreview.unknownUsageEvents}.</p>
-                    <p style={{ fontWeight: 700 }}><UiText value="Simulated USD $" />{pricingPreview.estimatedCostUsd.toFixed(6)} {pricingPreview.complete ? "(complete for observed events)" : "(INCOMPLETE — not an invoice)"}</p>
-                    <h4 style={{ marginTop: 12, color: ACA.blue }}><UiText value="Cost intelligence — simulated rates only" /></h4>
-                    <div className="aca-actions">
-                      <span className="aca-muted-small"><UiText value="Priced coverage:" /> {pricingPreview.costCoveragePercent?.toFixed(2) ?? "—"}<UiText value="% of recorded events" /></span>
-                      <span className="aca-muted-small"><UiText value="30-day cost lower bound: $" />{pricingPreview.lowerBound30DayUsd?.toFixed(6) ?? pricingPreview.estimatedCostUsd.toFixed(6)}</span>
-                    </div>
-                    <p className="aca-muted-small">{pricingPreview.projected30DayUsd === null || pricingPreview.projected30DayUsd === undefined
-                      ? "Forecast unavailable: some events have missing prices, unknown usage or truncated history. The known amount is only a lower bound."
-                      : `Observed 30-day run-rate: $${pricingPreview.projected30DayUsd.toFixed(6)}; illustrative current-month run-rate: $${pricingPreview.projectedMonthUsd?.toFixed(6) ?? "—"}. Assumes the last 30 days repeat daily; not an invoice forecast.`}</p>
-                    {aiBudget?.monthlyBudgetUsd ? (
-                      <p className="aca-muted-small"><UiText value="Simulated share of the $" />{aiBudget.monthlyBudgetUsd.toFixed(2)} <UiText value="USD advisory monthly budget:" /> {(pricingPreview.estimatedCostUsd / aiBudget.monthlyBudgetUsd * 100).toFixed(2)}% {pricingPreview.complete ? "(observed 30-day comparison)" : "(minimum only — incomplete)"}<UiText value=". This does not change budget alerts." /></p>
-                    ) : null}
-                    {(pricingPreview.missingRateKeys?.length ?? 0) > 0 ? (
-                      <div><strong><UiText value="Missing pricing entries" /></strong><p className="aca-muted-small"><UiText value="Configure contractual rates for these observed provider/model pairs. No automatic prices are imported." /></p>
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{pricingPreview.missingRateKeys?.map((key) => <span key={key} style={{ border: `1px solid ${ACA.line}`, borderRadius: 6, padding: "4px 8px", fontSize: 12 }}>{key}</span>)}</div>
-                        {pricingPreview.missingRateKeysTruncated ? <p className="aca-muted-small"><UiText value="Additional missing keys are not shown." /></p> : null}
-                      </div>
-                    ) : null}
-                    {(pricingPreview.byProviderModel?.length ?? 0) > 0 ? (
-                      <div style={{ overflowX: "auto", marginTop: 12 }}><table className="aca-pricing-table"><thead><tr><th><UiText value="Provider" /></th><th><UiText value="Model" /></th><th><UiText value="Stage" /></th><th><UiText value="Events" /></th><th><UiText value="Priced" /></th><th><UiText value="Unpriced" /></th><th><UiText value="Unknown usage" /></th><th><UiText value="Known USD" /></th></tr></thead>
-                        <tbody>{pricingPreview.byProviderModel?.map((g, index) => <tr key={`${g.provider}:${g.model}:${g.stage}:${index}`}><td>{g.provider}</td><td>{g.model ?? "—"}</td><td>{g.stage}</td><td>{g.events}</td><td>{g.priced}</td><td>{g.unpriced}</td><td>{g.unknownUsage}</td><td>${g.estimatedCostUsd.toFixed(6)}</td></tr>)}</tbody></table>
-                        {pricingPreview.groupsTruncated ? <p role="alert"><UiText value="Only the first 50 provider/model groups are displayed." /></p> : null}
-                      </div>
-                    ) : null}
-                    {pricingPreview.truncated ? <p role="alert"><UiText value="More than 10,000 events in the period: this preview covers only the most recent 10,000." /></p> : null}
-                    <p className="aca-muted-small"><UiText value="These rates are only simulated against recorded usage. Historical event costs and provider invoices are unchanged." /></p>
-                  </div>
-                ) : null}
-                <p className="aca-muted-small"><UiText value="Historical cost snapshots remain unchanged. Recent revisions:" /> {pricingHistory.length ? pricingHistory.map((h) => `v${h.version}`).join(", ") : "none"}.</p>
-              </div>
-            </Card>
-            <Card title={uiTranslate("AI Budget & Reliability", language)} subtitle="Monthly UTC advisory budget and observed provider failures. No automatic restrictions on jobs.">
-              <div className="aca-column-stack">
-                <p className="aca-muted-small"><UiText value="Budget month:" /> {aiBudget?.month ?? "loading"} <UiText value="(UTC) · Version" /> {aiBudget?.version ?? 0}<UiText value=". USD. Enter 0 to disable budget alerts." /></p>
-                <div className="aca-actions" style={{ alignItems: "end" }}>
-                  <Field label={uiTranslate("Monthly AI budget (USD)", language)}>
-                    <input aria-label={uiTranslate("Monthly AI advisory budget USD", language)} type="number" min="0" max="1000000" step="0.01" value={aiBudgetInput}
-                      onChange={(event) => setAiBudgetInput(event.target.value)} style={{ ...inputStyle, maxWidth: 220 }} />
-                  </Field>
-                  <ActionButton label={uiTranslate("Save budget", language)} actionKey="save-ai-budget" busyAction={busyAction} onClick={() => void saveAiBudget()} />
-                  <button type="button" className="aca-mini-action" onClick={() => void loadAiBudget()}><UiText value="Refresh" /></button>
-                </div>
-                {aiBudgetError ? <p role="alert" style={{ color: ACA.danger }}>{aiBudgetError}</p> : null}
-                {aiBudget ? <>
-                  <div className="aca-stat-grid-3">
-                    <MiniStat label={uiTranslate("Known estimated USD", language)} value={`$${aiBudget.estimatedCostUsd.toFixed(6)}`} />
-                    <MiniStat label={uiTranslate("Budget used (minimum)", language)} value={aiBudget.percentOfBudget === null ? "Not configured" : `${aiBudget.percentOfBudget}%`} />
-                    <MiniStat label={uiTranslate("Provider failures", language)} value={String(aiBudget.failedEvents)} />
-                  </div>
-                  {aiBudget.threshold !== "NOT_CONFIGURED" && aiBudget.threshold !== "BELOW_50" ? (
-                    <InfoCallout tone="orange"><UiText value="Budget threshold reached:" /> {aiBudget.threshold === "OVER_100" ? "100%+" : aiBudget.threshold === "OVER_80" ? "80%+" : "50%+"} <UiText value="of the monthly limit based on known estimated costs." /></InfoCallout>
-                  ) : null}
-                  {aiBudget.incomplete ? <InfoCallout tone="orange"><UiText value="Incomplete cost coverage:" /> {aiBudget.unpricedEvents} <UiText value="unpriced events," /> {aiBudget.unknownUsageEvents} <UiText value="unknown-usage events" />{aiBudget.truncated ? ", and more than 10,000 events" : ""}<UiText value=". Total spend may be higher than shown; do not treat the percentage as final." /></InfoCallout> : null}
-                  <p className="aca-muted-small">{aiBudget.totalEvents} <UiText value="calls this month. Notifications are derived from recorded usage on every refresh; no email alerts and no automatic blocking." /></p>
-                  <strong><UiText value="Operational alerts (current UTC month)" /></strong>
-                  {(aiBudget.alerts ?? []).length ? (aiBudget.alerts ?? []).map((alert) => (
-                    <div key={alert.code} role="status" style={{ border: "1px solid #e4d8b9", borderRadius: 8, padding: 10, marginBottom: 6 }}>
-                      <strong>{alert.severity}: {alert.title}</strong>
-                      <p className="aca-muted-small">{alert.detail}</p>
-                    </div>
-                  )) : <p className="aca-muted-small"><UiText value="No active operational alerts." /></p>}
-                  <div className="aca-stat-grid-3">
-                    <MiniStat label={uiTranslate("Recorded fallback events", language)} value={String(aiBudget.fallbackEvents ?? 0)} />
-                    <MiniStat label={uiTranslate("Recent failures available", language)} value={String(aiBudget.recentFailures?.length ?? 0)} />
-                    <MiniStat label={uiTranslate("Alerts delivery", language)} value="In-app only" />
-                  </div>
-                  <strong><UiText value="Recent provider errors (up to 30, current UTC month)" /></strong>
-                  <p className="aca-muted-small"><UiText value="Error categories are classified server-side. Raw exception messages, prompts and credentials are never exposed in this table. Existing fallback policy remains unchanged." /></p>
-                  <div style={{ overflowX: "auto" }}>
-                    <table className="aca-pricing-table"><thead><tr><th><UiText value="Time (UTC)" /></th><th><UiText value="Provider" /></th><th><UiText value="Model" /></th><th><UiText value="Stage" /></th><th><UiText value="Category" /></th><th><UiText value="Fallback" /></th></tr></thead><tbody>
-                      {(aiBudget.recentFailures ?? []).map((entry) => <tr key={entry.id}>
-                        <td>{new Date(entry.createdAt).toLocaleString("en-GB", { timeZone: "UTC" })}</td>
-                        <td>{entry.provider}</td><td>{entry.model ?? "(none)"}</td><td>{entry.stage}</td><td>{entry.category}</td><td>{entry.fallback ? "Yes" : "No"}</td>
-                      </tr>)}
-                    </tbody></table>
-                    {!aiBudget.recentFailures?.length ? <p className="aca-muted-small"><UiText value="No recorded provider failures this month." /></p> : null}
-                    {aiBudget.failureHistoryTruncated ? <p className="aca-muted-small"><UiText value="Showing the latest 30 failed events." /></p> : null}
-                  </div>
-                  <div style={{ overflowX: "auto" }}>
-                    <table className="aca-pricing-table"><thead><tr><th><UiText value="Provider" /></th><th><UiText value="Calls" /></th><th><UiText value="Failures" /></th><th><UiText value="Unpriced" /></th><th><UiText value="Known USD" /></th></tr></thead>
-                      <tbody>{aiBudget.byProvider.map((entry) => <tr key={entry.provider}>
-                        <td>{entry.provider}</td><td>{entry.events}</td><td>{entry.failed}</td><td>{entry.unpriced}</td><td>${entry.estimatedCostUsd.toFixed(6)}</td>
-                      </tr>)}</tbody>
-                    </table>
-                    {!aiBudget.byProvider.length ? <p className="aca-muted-small"><UiText value="No recorded events this month." /></p> : null}
-                  </div>
-                  <strong><UiText value="Model reliability (up to 30 models)" /></strong>
-                  <div style={{ overflowX: "auto" }}>
-                    <table className="aca-pricing-table"><thead><tr><th><UiText value="Provider" /></th><th><UiText value="Model" /></th><th><UiText value="Calls" /></th><th><UiText value="Failures" /></th><th><UiText value="Known USD" /></th></tr></thead><tbody>
-                      {aiBudget.byModel.map((entry) => <tr key={`${entry.provider}:${entry.model}`}><td>{entry.provider}</td><td>{entry.model}</td><td>{entry.events}</td><td>{entry.failed}</td><td>${entry.estimatedCostUsd.toFixed(6)}</td></tr>)}
-                    </tbody></table>
-                  </div>
-                </> : <p className="aca-muted-small"><UiText value="Budget status not loaded." /></p>}
-              </div>
-            </Card>
             <Card
               title={uiTranslate("AI Provider Management", language)}
-              subtitle="Manual credential checks and live model discovery; no AI generations or configuration changes."
+              subtitle={language === "it" ? "Verifiche manuali delle connessioni e catalogo modelli; nessuna generazione IA." : "Manual credential checks and live model discovery; no AI generations or configuration changes."}
             >
               <div className="aca-column-stack">
                 <div className="aca-actions">
@@ -4900,9 +4850,9 @@ export default function Index() {
                           {models.slice(0, 25).map((model) => (
                             <div key={model.id} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: `1px solid ${ACA.line}` }}>
                               <div style={{ flex: "1 1 190px", minWidth: 0 }}><strong>{model.name}</strong><div className="aca-muted-small">{model.id}</div></div>
-                              <button type="button" className="aca-mini-action" onClick={() => chooseAiCatalogModel(provider.provider, model.id, "translation")}><UiText value="Use for translation" /></button>
-                              <button type="button" className="aca-mini-action" onClick={() => chooseAiCatalogModel(provider.provider, model.id, "fallback")}><UiText value="Use as fallback" /></button>
-                              <button type="button" className="aca-mini-action" onClick={() => chooseAiCatalogModel(provider.provider, model.id, "review")}><UiText value="Use for review" /></button>
+                              <button type="button" className="aca-mini-action" disabled={!aiConfigurationLoaded || aiConfigurationLoading || Boolean(busyAction)} onClick={() => chooseAiCatalogModel(provider.provider, model.id, "translation")}><UiText value="Use for translation" /></button>
+                              <button type="button" className="aca-mini-action" disabled={!aiConfigurationLoaded || aiConfigurationLoading || Boolean(busyAction)} onClick={() => chooseAiCatalogModel(provider.provider, model.id, "fallback")}><UiText value="Use as fallback" /></button>
+                              <button type="button" className="aca-mini-action" disabled={!aiConfigurationLoaded || aiConfigurationLoading || Boolean(busyAction)} onClick={() => chooseAiCatalogModel(provider.provider, model.id, "review")}><UiText value="Use for review" /></button>
                             </div>
                           ))}
                           {models.length > 25 ? <p className="aca-muted-small"><UiText value="Showing the first 25 matches. Narrow the search to see more." /></p> : null}
@@ -4917,9 +4867,14 @@ export default function Index() {
 
             <Card
               title={uiTranslate("Translation Engine", language)}
-              subtitle="Choose the primary translation provider and fallback used for future jobs."
+              subtitle={language === "it" ? "Scegli il provider principale e il fallback dei nuovi lavori." : "Choose the primary translation provider and fallback used for future jobs."}
             >
-              <div className="aca-form-grid-2">
+              {aiConfigurationError ? <InfoCallout tone="orange">{aiConfigurationError}</InfoCallout> : null}
+              <div className="aca-actions" style={{ marginBottom: 12 }}>
+                <button type="button" className="aca-mini-action" disabled={aiConfigurationLoading || Boolean(busyAction)} onClick={() => void loadAiConfiguration()}>{language === "it" ? "Ricarica configurazione salvata" : "Reload saved configuration"}</button>
+                {aiConfigurationLoading ? <span className="aca-muted-small">{language === "it" ? "Caricamento…" : "Loading…"}</span> : null}
+              </div>
+              <fieldset disabled={!aiConfigurationLoaded || aiConfigurationLoading || Boolean(busyAction)} className="aca-system-fieldset"><div className="aca-form-grid-2">
                 <Field label={uiTranslate("Translation provider", language)}>
                   <select
                     value={aiConfiguration.translationProvider}
@@ -4982,14 +4937,14 @@ export default function Index() {
                     style={{ ...inputStyle, opacity: !aiConfiguration.fallbackProvider || aiConfiguration.fallbackProvider === "DEEPL" ? 0.6 : 1 }}
                   />
                 </Field>
-              </div>
+              </div></fieldset>
             </Card>
 
             <Card
               title={uiTranslate("AI Review", language)}
-              subtitle="Configure the quality reviewer snapshotted when new jobs are created."
+              subtitle={language === "it" ? "Configura il revisore di qualità per i nuovi lavori." : "Configure the quality reviewer snapshotted when new jobs are created."}
             >
-              <div className="aca-form-grid-2">
+              <fieldset disabled={!aiConfigurationLoaded || aiConfigurationLoading || Boolean(busyAction)} className="aca-system-fieldset"><div className="aca-form-grid-2">
                 <Field label={uiTranslate("Review provider", language)}>
                   <select
                     value={aiConfiguration.reviewProvider}
@@ -5018,7 +4973,7 @@ export default function Index() {
                     style={inputStyle}
                   />
                 </Field>
-              </div>
+              </div></fieldset>
 
               <div className="aca-actions" style={{ marginTop: 18 }}>
                 <ActionButton
@@ -5026,6 +4981,7 @@ export default function Index() {
                   actionKey="save-ai-config"
                   busyAction={busyAction}
                   onClick={saveAiConfiguration}
+                  disabled={!aiConfigurationLoaded || aiConfigurationLoading}
                   primary
                 />
               </div>
@@ -5035,21 +4991,196 @@ export default function Index() {
                   <UiText value="Configuration changes affect only new jobs. Existing jobs keep their snapshotted provider and model history." />
                 </InfoCallout>
               </div>
-              <div style={{ marginTop: 18 }}>
-                <h3 style={{ color: ACA.blue }}><UiText value="AI usage & pricing status" /></h3>
-                <div className="aca-stat-grid-3">
-                  <MiniStat label={uiTranslate("Recorded calls (30d)", language)} value={String(usageSummary?.totals?.events ?? 0)} />
-                  <MiniStat label="Unpriced calls" value={String(usageSummary?.totals?.unpricedEvents ?? 0)} />
-                  <MiniStat label={uiTranslate("Estimated spend", language)} value={formatUsd(usageSummary?.totals?.estimatedCostMicrousd)} />
+            </Card>
+          </div></div>
+        ) : null}
+        {activeTab === "budget" ? (
+          <div className="aca-system-workspace">
+            <SystemHeading title="Budget" subtitle={language === "it" ? "Gestisci budget indicativo, tariffe versionate e avvisi sui costi." : "Manage advisory budget, versioned pricing and cost alerts."} />
+            {aiBudgetError ? <InfoCallout tone="orange">{aiBudgetError}</InfoCallout> : null}
+            {aiBudget && !aiBudgetError ? <>
+              <div className="aca-system-kpis">
+                <MiniStat label={language === "it" ? "Budget mensile (UTC)" : "Monthly budget (UTC)"} value={`$${aiBudget.monthlyBudgetUsd.toFixed(2)}`} />
+                <MiniStat label={language === "it" ? "Spesa nota" : "Known spend"} value={knownBudgetCost(aiBudget)} />
+                <MiniStat label={language === "it" ? "Utilizzo minimo" : "Minimum used"} value={aiBudget.percentOfBudget === null || (aiBudget.sampledEvents > 0 && aiBudget.sampledEvents === aiBudget.unpricedEvents) ? "—" : `${aiBudget.percentOfBudget}%`} />
+                <MiniStat label={language === "it" ? "Eventi senza prezzo" : "Unpriced events"} value={String(aiBudget.unpricedEvents)} />
+                <MiniStat label={language === "it" ? "Errori provider" : "Provider failures"} value={String(aiBudget.failedEvents)} />
+                <MiniStat label={language === "it" ? "Avvisi" : "Alerts"} value={language === "it" ? "In-app" : "In-app only"} />
+              </div>
+              {aiBudget.incomplete ? <InfoCallout tone="orange">{language === "it" ? "Copertura costi incompleta: la spesa nota è un limite inferiore, non il totale effettivo." : "Incomplete cost coverage: known spend is a lower bound, not actual total."}</InfoCallout> : null}
+            </> : null}
+            <div className="aca-layout-two">
+            <Card title={language === "it" ? "Budget IA mensile" : "Monthly AI budget"} subtitle={language === "it" ? "Budget mensile indicativo in USD (UTC). Non blocca traduzioni o chiamate IA." : "Monthly UTC advisory budget. No automatic restrictions on jobs."}>
+              <div className="aca-column-stack">
+                <p className="aca-muted-small"><UiText value="Budget month:" /> {aiBudget?.month ?? "loading"} <UiText value="(UTC) · Version" /> {aiBudget?.version ?? 0}<UiText value=". USD. Enter 0 to disable budget alerts." /></p>
+                <div className="aca-actions" style={{ alignItems: "end" }}>
+                  <Field label={uiTranslate("Monthly AI budget (USD)", language)}>
+                    <input aria-label={uiTranslate("Monthly AI advisory budget USD", language)} type="number" min="0" max="1000000" step="0.01" value={aiBudgetInput}
+                      onChange={(event) => setAiBudgetInput(event.target.value)} style={{ ...inputStyle, maxWidth: 220 }} />
+                  </Field>
+                  <ActionButton label={uiTranslate("Save budget", language)} actionKey="save-ai-budget" busyAction={busyAction} disabled={!aiBudget} onClick={() => void saveAiBudget()} />
+                  <button type="button" className="aca-mini-action" onClick={() => void loadAiBudget()}><UiText value="Refresh" /></button>
                 </div>
-                <p style={{ ...mutedTextStyle, marginTop: 10 }}>
-                  <UiText value="Provider credentials are managed securely on the backend. Edit versioned usage prices in Settings → Usage Pricing. Historical unpriced events remain unchanged." />
-                </p>
-                <button type="button" className="aca-mini-action" onClick={() => setActiveTab("usage")}><UiText value="Inspect usage by provider" /></button>
+                {aiBudgetError ? <p role="alert" style={{ color: ACA.danger }}>{aiBudgetError}</p> : null}
+                {aiBudget && !aiBudgetError ? <>
+                  <div className="aca-stat-grid-3">
+                    <MiniStat label={uiTranslate("Known estimated USD", language)} value={knownBudgetCost(aiBudget)} />
+                    <MiniStat label={uiTranslate("Budget used (minimum)", language)} value={aiBudget.percentOfBudget === null || (aiBudget.sampledEvents > 0 && aiBudget.sampledEvents === aiBudget.unpricedEvents) ? "—" : `${aiBudget.percentOfBudget}%`} />
+                    <MiniStat label={language === "it" ? "Budget residuo stimato" : "Estimated budget remaining"} value={aiBudget.incomplete || aiBudget.monthlyBudgetUsd === 0 ? "—" : `$${(aiBudget.monthlyBudgetUsd - aiBudget.estimatedCostUsd).toFixed(2)}`} />
+                  </div>
+                  {aiBudget.percentOfBudget !== null && (aiBudget.sampledEvents === 0 || aiBudget.sampledEvents > aiBudget.unpricedEvents) ? <ProgressBar value={aiBudget.percentOfBudget} label={language === "it" ? "Quota del budget indicativo (costi noti)" : "Share of advisory budget (known costs)"} /> : null}
+                  {aiBudget.threshold !== "NOT_CONFIGURED" && aiBudget.threshold !== "BELOW_50" ? (
+                    <InfoCallout tone="orange"><UiText value="Budget threshold reached:" /> {aiBudget.threshold === "OVER_100" ? "100%+" : aiBudget.threshold === "OVER_80" ? "80%+" : "50%+"} <UiText value="of the monthly limit based on known estimated costs." /></InfoCallout>
+                  ) : null}
+                  {aiBudget.incomplete ? <InfoCallout tone="orange"><UiText value="Incomplete cost coverage:" /> {aiBudget.unpricedEvents} <UiText value="unpriced events," /> {aiBudget.unknownUsageEvents} <UiText value="unknown-usage events" />{aiBudget.truncated ? ", and more than 10,000 events" : ""}<UiText value=". Total spend may be higher than shown; do not treat the percentage as final." /></InfoCallout> : null}
+                  <p className="aca-muted-small">{aiBudget.totalEvents} <UiText value="calls this month. Notifications are derived from recorded usage on every refresh; no email alerts and no automatic blocking." /></p>
+                </> : <p className="aca-muted-small"><UiText value="Budget status not loaded." /></p>}
               </div>
             </Card>
+            <Card title={language === "it" ? "Copertura costi e andamento" : "Cost coverage and trend"} subtitle={language === "it" ? "Copertura del mese UTC e costi noti giornalieri negli ultimi 30 giorni (periodi distinti)." : "UTC month coverage and daily known costs over the last 30 days (separate periods)."}>
+              {aiBudget && !aiBudgetError ? <CostCoverage total={aiBudget.sampledEvents} priced={aiBudget.sampledEvents - aiBudget.unpricedEvents} incomplete={aiBudget.incomplete} /> : <p className="aca-muted-small">—</p>}
+              {loadingUsage ? <p className="aca-muted-small">{language === "it" ? "Caricamento…" : "Loading…"}</p> : usageError ? <InfoCallout tone="orange">{usageError}</InfoCallout> : <DailyCostTrend daily={usageSummary?.daily ?? []} />}
+            </Card>
+            <Card title={language === "it" ? "Avvisi operativi" : "Operational alerts"} subtitle={language === "it" ? "Mese corrente UTC · soglie indicative 50%, 80%, 100%." : "Current UTC month · advisory thresholds 50%, 80%, 100%."}>
+              <div className="aca-column-stack">
+                {aiBudget && !aiBudgetError ? <>
+                  <strong><UiText value="Operational alerts (current UTC month)" /></strong>
+                  {(aiBudget.alerts ?? []).length ? (aiBudget.alerts ?? []).map((alert) => (
+                    <div key={alert.code} role="status" style={{ border: "1px solid #e4d8b9", borderRadius: 8, padding: 10, marginBottom: 6 }}>
+                      <strong>{alert.severity}: {alert.title}</strong>
+                      <p className="aca-muted-small">{alert.detail}</p>
+                    </div>
+                  )) : <p className="aca-muted-small"><UiText value="No active operational alerts." /></p>}
+                  <div className="aca-stat-grid-3">
+                    <MiniStat label={uiTranslate("Recorded fallback events", language)} value={String(aiBudget.fallbackEvents ?? 0)} />
+                    <MiniStat label={uiTranslate("Recent failures available", language)} value={String(aiBudget.recentFailures?.length ?? 0)} />
+                    <MiniStat label={uiTranslate("Alerts delivery", language)} value="In-app only" />
+                  </div>
+                </> : <p className="aca-muted-small"><UiText value="Budget status not loaded." /></p>}
+              </div>
+            </Card>
+            <Card title={language === "it" ? "Affidabilità provider" : "Provider reliability"} subtitle={language === "it" ? "Mese corrente UTC · dati osservati." : "Current UTC month · observed data."}>
+              <div className="aca-column-stack">
+                {aiBudget && !aiBudgetError ? <>
+                  <strong><UiText value="Recent provider errors (up to 30, current UTC month)" /></strong>
+                  <p className="aca-muted-small"><UiText value="Error categories are classified server-side. Raw exception messages, prompts and credentials are never exposed in this table. Existing fallback policy remains unchanged." /></p>
+                  <div style={{ overflowX: "auto" }}>
+                    <table className="aca-pricing-table"><thead><tr><th><UiText value="Time (UTC)" /></th><th><UiText value="Provider" /></th><th><UiText value="Model" /></th><th><UiText value="Stage" /></th><th><UiText value="Category" /></th><th><UiText value="Fallback" /></th></tr></thead><tbody>
+                      {(aiBudget.recentFailures ?? []).map((entry) => <tr key={entry.id}>
+                        <td>{new Date(entry.createdAt).toLocaleString("en-GB", { timeZone: "UTC" })}</td>
+                        <td>{entry.provider}</td><td>{entry.model ?? "(none)"}</td><td>{entry.stage}</td><td>{entry.category}</td><td>{entry.fallback ? "Yes" : "No"}</td>
+                      </tr>)}
+                    </tbody></table>
+                    {!aiBudget.recentFailures?.length ? <p className="aca-muted-small"><UiText value="No recorded provider failures this month." /></p> : null}
+                    {aiBudget.failureHistoryTruncated ? <p className="aca-muted-small"><UiText value="Showing the latest 30 failed events." /></p> : null}
+                  </div>
+                  <div style={{ overflowX: "auto" }}>
+                    <table className="aca-pricing-table"><thead><tr><th><UiText value="Provider" /></th><th><UiText value="Calls" /></th><th><UiText value="Failures" /></th><th><UiText value="Unpriced" /></th><th><UiText value="Known USD" /></th></tr></thead>
+                      <tbody>{aiBudget.byProvider.map((entry) => <tr key={entry.provider}>
+                        <td>{entry.provider}</td><td>{entry.events}</td><td>{entry.failed}</td><td>{entry.unpriced}</td><td>${entry.estimatedCostUsd.toFixed(6)}</td>
+                      </tr>)}</tbody>
+                    </table>
+                    {!aiBudget.byProvider.length ? <p className="aca-muted-small"><UiText value="No recorded events this month." /></p> : null}
+                  </div>
+                  <strong><UiText value="Model reliability (up to 30 models)" /></strong>
+                  <div style={{ overflowX: "auto" }}>
+                    <table className="aca-pricing-table"><thead><tr><th><UiText value="Provider" /></th><th><UiText value="Model" /></th><th><UiText value="Calls" /></th><th><UiText value="Failures" /></th><th><UiText value="Known USD" /></th></tr></thead><tbody>
+                      {aiBudget.byModel.map((entry) => <tr key={`${entry.provider}:${entry.model}`}><td>{entry.provider}</td><td>{entry.model}</td><td>{entry.events}</td><td>{entry.failed}</td><td>${entry.estimatedCostUsd.toFixed(6)}</td></tr>)}
+                    </tbody></table>
+                  </div>
+                </> : <p className="aca-muted-small"><UiText value="Budget status not loaded." /></p>}
+              </div>
+            </Card>
+
+            </div>
+            <div id="aca-budget-pricing">
+            <Card title={uiTranslate("Usage Pricing (USD)", language)} subtitle={language === "it" ? "Tariffe versionate in USD per milione di unità fatturabili; valgono solo per i nuovi eventi." : "Versioned rates per 1,000,000 billable units; applies only to future provider events."}>
+              <div className="aca-column-stack">
+                {pricingLoading ? <p className="aca-muted-small">{language === "it" ? "Caricamento tariffe…" : "Loading rates…"}</p> : null}
+                <p className="aca-muted-small"><UiText value="Source:" /> {pricingLoaded ? pricingSource : "—"} <UiText value="· Version" /> {pricingVersion}<UiText value=". Enter the contractual USD rates for your own providers. No prices are imported automatically." /></p>
+                <div className="aca-actions">
+                  <button type="button" className="aca-mini-action" disabled={!pricingLoaded || pricingLoading} onClick={switchPricingEditor}>
+                    {pricingAdvanced ? (language === "it" ? "Editor guidato" : "Use guided editor") : (language === "it" ? "Avanzate: modifica JSON" : "Advanced: edit JSON")}
+                  </button>
+                  {!pricingAdvanced ? <button type="button" className="aca-mini-action" disabled={!pricingLoaded || pricingLoading} onClick={() => { setPricingRows((current) => [...current, { provider: "DEEPL", model: "*", charactersPerMillionUsd: "", inputPerMillionUsd: "", outputPerMillionUsd: "" }]); setPricingDirty(true); setPricingPreview(null); }}><UiText value="+ Add provider / model" /></button> : null}
+                </div>
+                {pricingAdvanced ? (
+                  <Field label="Pricing JSON: PROVIDER:model or PROVIDER:*">
+                    <textarea aria-label="Versioned usage pricing JSON" value={pricingRulesText}
+                      onChange={(event) => { setPricingRulesText(event.target.value); setPricingDirty(true); setPricingPreview(null); }}
+                      rows={11} spellCheck={false} style={{ ...inputStyle, fontFamily: "monospace", width: "100%" }} />
+                  </Field>
+                ) : (
+                  <div style={{ overflowX: "auto" }}>
+                    <table className="aca-pricing-table">
+                      <thead><tr><th><UiText value="Provider" /></th><th><UiText value="Model (* = all)" /></th><th><UiText value="Characters / 1M" /></th><th><UiText value="Input tokens / 1M" /></th><th><UiText value="Output tokens / 1M" /></th><th><UiText value="Action" /></th></tr></thead>
+                      <tbody>
+                        {pricingRows.map((row, index) => (
+                          <tr key={index}>
+                            <td><select aria-label={`Pricing provider ${index + 1}`} value={row.provider} onChange={(event) => editPricingRow(index, { provider: event.target.value })} style={inputStyle}>
+                              {Array.from(new Set(["DEEPL", "OPENAI", "ANTHROPIC", "GOOGLE", "MISTRAL", row.provider])).map((provider) => <option key={provider} value={provider}>{provider}</option>)}
+                            </select></td>
+                            <td><input aria-label={`Pricing model ${index + 1}`} value={row.model} onChange={(event) => editPricingRow(index, { model: event.target.value })} style={inputStyle} placeholder="* or exact model" /></td>
+                            {(["charactersPerMillionUsd", "inputPerMillionUsd", "outputPerMillionUsd"] as const).map((key) => (
+                              <td key={key}><input aria-label={`${key} row ${index + 1}`} type="number" min="0" max="100000" step="any" value={row[key]}
+                                onChange={(event) => editPricingRow(index, { [key]: event.target.value })} style={{ ...inputStyle, minWidth: 100 }} placeholder="—" /></td>
+                            ))}
+                            <td><button type="button" className="aca-mini-action" aria-label={`Remove pricing row ${index + 1}`} onClick={() => { setPricingRows((current) => current.filter((_, i) => i !== index)); setPricingDirty(true); setPricingPreview(null); }}><UiText value="Remove" /></button></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {!pricingRows.length ? <p className="aca-muted-small"><UiText value="No rates configured. Add a provider and model to start. Empty rate fields are not charged at zero." /></p> : null}
+                  </div>
+                )}
+                <p className="aca-muted-small"><UiText value="Use * only when the same price applies to all models of a provider. Blank fields mean that rate is not configured. A numerical 0 is an explicit zero-dollar rate." /></p>
+                {pricingError ? <p role="alert" style={{ color: ACA.danger }}>{pricingError}</p> : null}
+                <div className="aca-actions">
+                  <ActionButton label={language === "it" ? "Simula costi storici (senza salvare)" : "Preview historical usage (no save)"} actionKey="preview-usage-pricing" busyAction={busyAction} disabled={!pricingLoaded || pricingLoading} onClick={() => void previewPricing()} />
+                  <ActionButton label={language === "it" ? "Salva nuova versione tariffe" : "Save new pricing version"} actionKey="save-usage-pricing" busyAction={busyAction} disabled={!pricingLoaded || pricingLoading} onClick={() => void savePricing()} />
+                  <button className="aca-mini-action" type="button" disabled={pricingLoading || Boolean(busyAction)} onClick={() => void loadPricing()}><UiText value="Discard edits / Refresh" /></button>
+                  {pricingDirty ? <span className="aca-muted-small"><UiText value="Unsaved changes" /></span> : null}
+                </div>
+                {pricingPreview ? (
+                  <div role="status" style={{ border: `1px solid ${ACA.line}`, padding: 12, borderRadius: 8 }}>
+                    <strong><UiText value="30-day cost simulation — not saved" /></strong>
+                    <p className="aca-muted-small"><UiText value="Previewed" /> {pricingPreview.sampledEvents} <UiText value="of" /> {pricingPreview.totalEvents} <UiText value="events. Priced:" /> {pricingPreview.costedEvents}<UiText value="; unpriced:" /> {pricingPreview.unpricedEvents}<UiText value="; usage unknown:" /> {pricingPreview.unknownUsageEvents}.</p>
+                    <p style={{ fontWeight: 700 }}><UiText value="Simulated USD $" />{pricingPreview.estimatedCostUsd.toFixed(6)} {pricingPreview.complete ? "(complete for observed events)" : "(INCOMPLETE — not an invoice)"}</p>
+                    <h4 style={{ marginTop: 12, color: ACA.blue }}><UiText value="Cost intelligence — simulated rates only" /></h4>
+                    <div className="aca-actions">
+                      <span className="aca-muted-small"><UiText value="Priced coverage:" /> {pricingPreview.costCoveragePercent?.toFixed(2) ?? "—"}<UiText value="% of recorded events" /></span>
+                      <span className="aca-muted-small"><UiText value="30-day cost lower bound: $" />{pricingPreview.lowerBound30DayUsd?.toFixed(6) ?? pricingPreview.estimatedCostUsd.toFixed(6)}</span>
+                    </div>
+                    <p className="aca-muted-small">{pricingPreview.projected30DayUsd === null || pricingPreview.projected30DayUsd === undefined
+                      ? "Forecast unavailable: some events have missing prices, unknown usage or truncated history. The known amount is only a lower bound."
+                      : `Observed 30-day run-rate: $${pricingPreview.projected30DayUsd.toFixed(6)}; illustrative current-month run-rate: $${pricingPreview.projectedMonthUsd?.toFixed(6) ?? "—"}. Assumes the last 30 days repeat daily; not an invoice forecast.`}</p>
+                    {aiBudget?.monthlyBudgetUsd ? (
+                      <p className="aca-muted-small"><UiText value="Simulated share of the $" />{aiBudget.monthlyBudgetUsd.toFixed(2)} <UiText value="USD advisory monthly budget:" /> {(pricingPreview.estimatedCostUsd / aiBudget.monthlyBudgetUsd * 100).toFixed(2)}% {pricingPreview.complete ? "(observed 30-day comparison)" : "(minimum only — incomplete)"}<UiText value=". This does not change budget alerts." /></p>
+                    ) : null}
+                    {(pricingPreview.missingRateKeys?.length ?? 0) > 0 ? (
+                      <div><strong><UiText value="Missing pricing entries" /></strong><p className="aca-muted-small"><UiText value="Configure contractual rates for these observed provider/model pairs. No automatic prices are imported." /></p>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{pricingPreview.missingRateKeys?.map((key) => <span key={key} style={{ border: `1px solid ${ACA.line}`, borderRadius: 6, padding: "4px 8px", fontSize: 12 }}>{key}</span>)}</div>
+                        {pricingPreview.missingRateKeysTruncated ? <p className="aca-muted-small"><UiText value="Additional missing keys are not shown." /></p> : null}
+                      </div>
+                    ) : null}
+                    {(pricingPreview.byProviderModel?.length ?? 0) > 0 ? (
+                      <div style={{ overflowX: "auto", marginTop: 12 }}><table className="aca-pricing-table"><thead><tr><th><UiText value="Provider" /></th><th><UiText value="Model" /></th><th><UiText value="Stage" /></th><th><UiText value="Events" /></th><th><UiText value="Priced" /></th><th><UiText value="Unpriced" /></th><th><UiText value="Unknown usage" /></th><th><UiText value="Known USD" /></th></tr></thead>
+                        <tbody>{pricingPreview.byProviderModel?.map((g, index) => <tr key={`${g.provider}:${g.model}:${g.stage}:${index}`}><td>{g.provider}</td><td>{g.model ?? "—"}</td><td>{g.stage}</td><td>{g.events}</td><td>{g.priced}</td><td>{g.unpriced}</td><td>{g.unknownUsage}</td><td>${g.estimatedCostUsd.toFixed(6)}</td></tr>)}</tbody></table>
+                        {pricingPreview.groupsTruncated ? <p role="alert"><UiText value="Only the first 50 provider/model groups are displayed." /></p> : null}
+                      </div>
+                    ) : null}
+                    {pricingPreview.truncated ? <p role="alert"><UiText value="More than 10,000 events in the period: this preview covers only the most recent 10,000." /></p> : null}
+                    <p className="aca-muted-small"><UiText value="These rates are only simulated against recorded usage. Historical event costs and provider invoices are unchanged." /></p>
+                  </div>
+                ) : null}
+                <p className="aca-muted-small"><UiText value="Historical cost snapshots remain unchanged. Recent revisions:" /> {pricingHistory.length ? pricingHistory.map((h) => `v${h.version}`).join(", ") : "none"}.</p>
+              </div>
+            </Card>
+
+            </div>
           </div>
         ) : null}
+
       </main>
 
       <div className="aca-debug-toggle-wrap">
@@ -5214,7 +5345,7 @@ function OverviewTab({
             <div className="aca-home-usage-heading">{it ? "Consumi · ultimi 30 giorni" : "Usage · last 30 days"}</div>
             {loadingUsage ? <p className="aca-home-inline-note">{it ? "Caricamento consumi..." : "Loading usage..."}</p> : usageError ? <p className="aca-home-inline-note" role="alert">{usageError}</p> : usageSummary ? <>
               <div className="aca-home-usage-metrics">
-                <div><small>{it ? "Costo stimato" : "Estimated cost"}</small><strong>{formatUsd(usageSummary.totals?.estimatedCostMicrousd)}</strong></div>
+                <div><small>{it ? "Costo stimato" : "Estimated cost"}</small><strong>{usageSummary.totals?.events && !usageSummary.totals.costedEvents ? "—" : formatUsd(usageSummary.totals?.estimatedCostMicrousd)}</strong></div>
                 <div><small>{it ? "Caratteri" : "Characters"}</small><strong>{(usageSummary.totals?.billedCharacters ?? 0).toLocaleString(language)}</strong></div>
                 <div><small>{it ? "Token LLM" : "LLM tokens"}</small><strong>{((usageSummary.totals?.inputTokens ?? 0) + (usageSummary.totals?.outputTokens ?? 0)).toLocaleString(language)}</strong></div>
               </div>
@@ -5288,6 +5419,36 @@ function JobListItem({
   );
 }
 
+function SystemHeading({ title, subtitle }: { title: string; subtitle: string }) {
+  return <header className="aca-system-heading"><h1>{title}</h1><p>{subtitle}</p></header>;
+}
+function knownBudgetCost(budget: AiBudgetSummary) {
+  return formatKnownUsageCost({ events: budget.sampledEvents, costedEvents: budget.sampledEvents - budget.unpricedEvents, estimatedCostMicrousd: Math.round(budget.estimatedCostUsd * 1_000_000) });
+}
+function CostCoverage({ total, priced, incomplete }: { total: number; priced: number; incomplete: boolean }) {
+  const it = useContext(UiLanguageContext) === "it";
+  const percent = total > 0 ? Math.max(0, Math.min(100, Math.round(priced / total * 100))) : 0;
+  return <div className="aca-column-stack">
+    <div className="aca-system-coverage">
+      <div className="aca-system-ring" style={{ background: `conic-gradient(#18896d 0% ${percent}%, #e8dfce ${percent}% 100%)` }}><strong>{total ? `${percent}%` : "—"}</strong></div>
+      <div><p>{it ? "Con costo registrato" : "With recorded cost"}: {priced}</p><p>{it ? "Senza costo registrato" : "Without recorded cost"}: {Math.max(0, total - priced)}</p><p>{it ? "Eventi osservati" : "Observed events"}: {total}</p></div>
+    </div>
+    <p className="aca-muted-small">{incomplete ? (it ? "Copertura incompleta; non equivale alla spesa reale." : "Incomplete coverage; not actual spend.") : (it ? "Costi stimati, non fatture dei provider." : "Estimated costs, not provider invoices.")}</p>
+  </div>;
+}
+function DailyCostTrend({ daily }: { daily: Array<UsageTotals & { date: string }> }) {
+  const it = useContext(UiLanguageContext) === "it";
+  const sorted = [...daily].sort((a,b) => a.date.localeCompare(b.date));
+  const max = Math.max(1, ...sorted.map(d => d.estimatedCostMicrousd));
+  return <div className="aca-column-stack">
+    <strong>{it ? "Costi noti per giorno (UTC)" : "Known costs by day (UTC)"}</strong>
+    {!sorted.length ? <p className="aca-muted-small">{it ? "Nessun dato giornaliero." : "No daily data."}</p> : <div className="aca-system-trend">
+      {sorted.map(d => <div key={d.date} className="aca-system-trend-row"><span>{d.date}</span><div className="aca-system-trend-track"><div style={{width: `${Math.max(0, d.estimatedCostMicrousd / max * 100)}%`}} /></div><span>{d.costedEvents ? formatUsageUsd(d.estimatedCostMicrousd) : "—"}{d.unpricedEvents || d.usageUnknownEvents ? " *" : ""}</span></div>)}
+    </div>}
+    <p className="aca-muted-small">{it ? "* Giorno con dati incompleti. — Nessun costo noto. Non è un confronto con il budget del mese." : "* Incomplete day. — No known cost. Not a comparison with the monthly budget."}</p>
+  </div>;
+}
+
 function Card({
   title,
   subtitle,
@@ -5342,7 +5503,7 @@ function ProgressBar({ value, label }: { value: number; label: string }) {
         <strong>{value}%</strong>
       </div>
       <div className="aca-progress-track">
-        <div className="aca-progress-fill" style={{ width: `${value}%` }} />
+        <div className="aca-progress-fill" style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
       </div>
     </div>
   );
@@ -6002,6 +6163,33 @@ const responsiveCss = `
   @media (max-width: 900px) { .aca-review-filters { grid-template-columns: 1fr 1fr; } }
 
   .aca-column-stack { display: grid; gap: 18px; align-content: start; }
+  .aca-system-workspace { display: grid; gap: 18px; min-width: 0; }
+  .aca-system-heading { padding: 18px 22px; background: linear-gradient(120deg,#f9f6ec,#eef5fa); border: 1px solid #e1e4e9; border-radius: 14px; }
+  .aca-system-heading h1 { margin: 0 0 6px; color: #133c99; font-size: 30px; }
+  .aca-system-heading p { margin: 0; color: #53647b; }
+  .aca-system-kpis { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 10px; }
+  .aca-system-kpis .aca-mini-stat { background: white; padding: 16px; }
+  .aca-system-kpis .aca-mini-stat > strong { color: #133c99; font-size: 21px; line-height: 1.3; }
+  .aca-system-kpis .aca-mini-stat > div { font-size: 12px; }
+  .aca-system-usage-kpis { grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); }
+  .aca-system-workspace .aca-card { align-self: start; }
+  .aca-system-workspace .aca-actions { flex-wrap: wrap; }
+  @media (max-width: 760px) { .aca-system-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); } .aca-system-kpis .aca-mini-stat > strong { font-size: 18px; } }
+
+  .aca-system-detail { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr); gap: 18px; align-items: start; }
+  .aca-system-detail > *, .aca-system-workspace .aca-card { min-width: 0; }
+  .aca-system-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  .aca-system-fieldset:disabled { opacity: .7; }
+  .aca-system-check { display: flex; align-items: center; gap: 10px; margin: 16px 0 8px; font-weight: 700; }
+  .aca-system-coverage { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+  .aca-system-ring { display: grid; place-items: center; border-radius: 50%; width: 100px; height: 100px; flex: 0 0 100px; }
+  .aca-system-ring strong { background: white; border-radius: 50%; width: 76px; height: 76px; display: grid; place-items: center; color: #133c99; }
+  .aca-system-trend { display: grid; gap: 6px; max-height: 360px; overflow: auto; }
+  .aca-system-trend-row { display: grid; grid-template-columns: 90px minmax(40px,1fr) 100px; gap: 8px; align-items: center; font-size: 12px; }
+  .aca-system-trend-track { background: #e8edf5; border-radius: 4px; height: 8px; }
+  .aca-system-trend-track > div { background: #245bb5; height: 8px; border-radius: 4px; }
+  #aca-budget-pricing { scroll-margin-top: 20px; min-width: 0; }
+  @media (max-width: 900px) { .aca-system-detail { grid-template-columns: 1fr; } }
   .aca-layout-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
   .aca-layout-jobs { display: grid; grid-template-columns: minmax(390px, 0.92fr) minmax(560px, 1.45fr); gap: 18px; }
   .aca-layout-review { display: grid; grid-template-columns: minmax(320px, 0.72fr) minmax(600px, 1.55fr); gap: 18px; }
