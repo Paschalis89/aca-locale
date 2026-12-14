@@ -1,3 +1,9 @@
+## R4.8A.12B - Budget UX Polish
+
+- Replace browser confirmations for advisory budget and versioned rates with accessible styled dialogs.
+- Localize operational alert codes, save feedback and pricing guidance; unify budget actions.
+- Keep API version guards, historical costs, advisory-only budget and automation settings unchanged.
+
 # ACA Locale — Project Changelog
 
 This file tracks **ACA Locale project** milestones, not upstream Shopify/NestJS template release notes. For exact source changes and dates use `git log --oneline --decorate`.

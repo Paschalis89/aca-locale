@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, CSSProperties, ReactNode } from "react";
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
@@ -514,6 +514,9 @@ export default function Index() {
   const [aiBudget, setAiBudget] = useState<AiBudgetSummary | null>(null);
   const [aiBudgetInput, setAiBudgetInput] = useState("0");
   const [aiBudgetError, setAiBudgetError] = useState<string | null>(null);
+  const [budgetConfirmation, setBudgetConfirmation] = useState<BudgetConfirmation | null>(null);
+  const [budgetRefreshing, setBudgetRefreshing] = useState(false);
+  useEffect(() => { if (activeTab !== "budget") setBudgetConfirmation(null); }, [activeTab]);
 
   const [loadingJobs, setLoadingJobs] = useState(false);
   const [loadingUsage, setLoadingUsage] = useState(false);
@@ -1092,11 +1095,11 @@ export default function Index() {
         method: "POST", body: JSON.stringify({ rules }),
       });
       setPricingPreview(data);
-    }, "Pricing simulation finished. No rates saved.");
+    }, language === "it" ? "Simulazione completata. Nessuna tariffa salvata." : "Pricing simulation finished. No rates saved.");
   };
 
   const savePricing = async () => {
-    if (!pricingLoaded || pricingLoading) return;
+    if (!pricingLoaded || pricingLoading || busyAction || budgetConfirmation) return;
     let rules: unknown;
     try {
       rules = pricingAdvanced ? JSON.parse(pricingRulesText) : rulesFromPricingRows(pricingRows);
@@ -1107,13 +1110,14 @@ export default function Index() {
       shopify.toast.show(message, { isError: true });
       return;
     }
-    if (!window.confirm("Save new version of estimated USD-per-million rates for FUTURE events only? Historical costs stay unchanged.")) return;
-    await runAction("save-usage-pricing", async () => {
-      await apiCall("/api/backend/usage-pricing", {
-        method: "PATCH", body: JSON.stringify({ rules, expectedVersion: pricingVersion }),
-      });
-      await loadPricing();
-    }, "Usage pricing updated for future events.");
+    setBudgetConfirmation({ kind: "pricing", confirm: async () => {
+      await runAction("save-usage-pricing", async () => {
+        await apiCall("/api/backend/usage-pricing", {
+          method: "PATCH", body: JSON.stringify({ rules, expectedVersion: pricingVersion }),
+        });
+        await loadPricing();
+      }, language === "it" ? "Nuova versione tariffe salvata per i futuri eventi." : "Usage pricing updated for future events.");
+    }});
   };
 
   const editPricingRow = (index: number, patch: Partial<PricingEditorRow>) => {
@@ -1150,17 +1154,18 @@ export default function Index() {
   };
 
   const saveAiBudget = async () => {
-    if (!aiBudget) return;
+    if (!aiBudget || busyAction || budgetConfirmation || budgetRefreshing) return;
     const value = Number(aiBudgetInput);
     if (!aiBudgetInput.trim() || !/^\d+(?:\.\d{1,2})?$/.test(aiBudgetInput.trim()) || !Number.isFinite(value) || value > 1000000) {
-      setAiBudgetError("Enter a valid monthly USD budget with up to two decimals. Use 0 to disable alerts.");
+      setAiBudgetError(language === "it" ? "Inserisci un budget valido in USD, con al massimo due decimali. Usa 0 per disattivare gli avvisi di budget." : "Enter a valid monthly USD budget with up to two decimals. Use 0 to disable alerts.");
       return;
     }
-    if (!window.confirm("Save a monthly ADVISORY budget? This will NOT stop translations or AI calls.")) return;
-    await runAction("save-ai-budget", async () => {
-      await apiCall("/api/backend/ai-budget", { method: "PATCH", body: JSON.stringify({ monthlyBudgetUsd: value, expectedVersion: aiBudget?.version ?? 0 }) });
-      await loadAiBudget();
-    }, "Advisory AI budget saved.");
+    setBudgetConfirmation({ kind: "budget", amount: value, confirm: async () => {
+      await runAction("save-ai-budget", async () => {
+        await apiCall("/api/backend/ai-budget", { method: "PATCH", body: JSON.stringify({ monthlyBudgetUsd: value, expectedVersion: aiBudget?.version ?? 0 }) });
+        await loadAiBudget();
+      }, language === "it" ? "Budget indicativo salvato. Nessun blocco automatico." : "Advisory AI budget saved.");
+    }});
   };
 
   const loadUsage = async () => {
@@ -4995,7 +5000,8 @@ export default function Index() {
           </div></div>
         ) : null}
         {activeTab === "budget" ? (
-          <div className="aca-system-workspace">
+          <div className="aca-system-workspace aca-budget-workspace">
+            {budgetConfirmation ? <BudgetConfirmDialog confirmation={budgetConfirmation} language={language} onCancel={() => setBudgetConfirmation(null)} onConfirm={() => { const confirm = budgetConfirmation.confirm; setBudgetConfirmation(null); void confirm(); }} /> : null}
             <SystemHeading title="Budget" subtitle={language === "it" ? "Gestisci budget indicativo, tariffe versionate e avvisi sui costi." : "Manage advisory budget, versioned pricing and cost alerts."} />
             {aiBudgetError ? <InfoCallout tone="orange">{aiBudgetError}</InfoCallout> : null}
             {aiBudget && !aiBudgetError ? <>
@@ -5005,21 +5011,21 @@ export default function Index() {
                 <MiniStat label={language === "it" ? "Utilizzo minimo" : "Minimum used"} value={aiBudget.percentOfBudget === null || (aiBudget.sampledEvents > 0 && aiBudget.sampledEvents === aiBudget.unpricedEvents) ? "—" : `${aiBudget.percentOfBudget}%`} />
                 <MiniStat label={language === "it" ? "Eventi senza prezzo" : "Unpriced events"} value={String(aiBudget.unpricedEvents)} />
                 <MiniStat label={language === "it" ? "Errori provider" : "Provider failures"} value={String(aiBudget.failedEvents)} />
-                <MiniStat label={language === "it" ? "Avvisi" : "Alerts"} value={language === "it" ? "In-app" : "In-app only"} />
+                <MiniStat label={language === "it" ? "Avvisi" : "Alerts"} value={language === "it" ? "Solo in app" : "In-app only"} />
               </div>
               {aiBudget.incomplete ? <InfoCallout tone="orange">{language === "it" ? "Copertura costi incompleta: la spesa nota è un limite inferiore, non il totale effettivo." : "Incomplete cost coverage: known spend is a lower bound, not actual total."}</InfoCallout> : null}
             </> : null}
             <div className="aca-layout-two">
             <Card title={language === "it" ? "Budget IA mensile" : "Monthly AI budget"} subtitle={language === "it" ? "Budget mensile indicativo in USD (UTC). Non blocca traduzioni o chiamate IA." : "Monthly UTC advisory budget. No automatic restrictions on jobs."}>
               <div className="aca-column-stack">
-                <p className="aca-muted-small"><UiText value="Budget month:" /> {aiBudget?.month ?? "loading"} <UiText value="(UTC) · Version" /> {aiBudget?.version ?? 0}<UiText value=". USD. Enter 0 to disable budget alerts." /></p>
+                <p className="aca-muted-small"><UiText value="Budget month:" /> {aiBudget?.month ?? (language === "it" ? "Caricamento…" : "Loading…")} <UiText value="(UTC) · Version" /> {aiBudget?.version ?? 0}<UiText value=". USD. Enter 0 to disable budget alerts." /></p>
                 <div className="aca-actions" style={{ alignItems: "end" }}>
                   <Field label={uiTranslate("Monthly AI budget (USD)", language)}>
                     <input aria-label={uiTranslate("Monthly AI advisory budget USD", language)} type="number" min="0" max="1000000" step="0.01" value={aiBudgetInput}
                       onChange={(event) => setAiBudgetInput(event.target.value)} style={{ ...inputStyle, maxWidth: 220 }} />
                   </Field>
-                  <ActionButton label={uiTranslate("Save budget", language)} actionKey="save-ai-budget" busyAction={busyAction} disabled={!aiBudget} onClick={() => void saveAiBudget()} />
-                  <button type="button" className="aca-mini-action" onClick={() => void loadAiBudget()}><UiText value="Refresh" /></button>
+                  <ActionButton label={uiTranslate("Save budget", language)} actionKey="save-ai-budget" primary busyAction={busyAction} disabled={!aiBudget || budgetRefreshing} onClick={() => void saveAiBudget()} />
+                  <button type="button" className="aca-btn" disabled={budgetRefreshing || Boolean(busyAction)} onClick={async () => { setBudgetRefreshing(true); try { await Promise.all([loadAiBudget(), loadUsage()]); } finally { setBudgetRefreshing(false); } }}>{budgetRefreshing ? (language === "it" ? "Aggiornamento…" : "Refreshing…") : uiTranslate("Refresh", language)}</button>
                 </div>
                 {aiBudgetError ? <p role="alert" style={{ color: ACA.danger }}>{aiBudgetError}</p> : null}
                 {aiBudget && !aiBudgetError ? <>
@@ -5047,14 +5053,14 @@ export default function Index() {
                   <strong><UiText value="Operational alerts (current UTC month)" /></strong>
                   {(aiBudget.alerts ?? []).length ? (aiBudget.alerts ?? []).map((alert) => (
                     <div key={alert.code} role="status" style={{ border: "1px solid #e4d8b9", borderRadius: 8, padding: 10, marginBottom: 6 }}>
-                      <strong>{alert.severity}: {alert.title}</strong>
-                      <p className="aca-muted-small">{alert.detail}</p>
+                      <strong>{budgetAlertText(alert, aiBudget, language).title}</strong>
+                      <p className="aca-muted-small">{budgetAlertText(alert, aiBudget, language).detail}</p>
                     </div>
                   )) : <p className="aca-muted-small"><UiText value="No active operational alerts." /></p>}
                   <div className="aca-stat-grid-3">
                     <MiniStat label={uiTranslate("Recorded fallback events", language)} value={String(aiBudget.fallbackEvents ?? 0)} />
                     <MiniStat label={uiTranslate("Recent failures available", language)} value={String(aiBudget.recentFailures?.length ?? 0)} />
-                    <MiniStat label={uiTranslate("Alerts delivery", language)} value="In-app only" />
+                    <MiniStat label={uiTranslate("Alerts delivery", language)} value={language === "it" ? "Solo in app" : "In-app only"} />
                   </div>
                 </> : <p className="aca-muted-small"><UiText value="Budget status not loaded." /></p>}
               </div>
@@ -5068,7 +5074,7 @@ export default function Index() {
                     <table className="aca-pricing-table"><thead><tr><th><UiText value="Time (UTC)" /></th><th><UiText value="Provider" /></th><th><UiText value="Model" /></th><th><UiText value="Stage" /></th><th><UiText value="Category" /></th><th><UiText value="Fallback" /></th></tr></thead><tbody>
                       {(aiBudget.recentFailures ?? []).map((entry) => <tr key={entry.id}>
                         <td>{new Date(entry.createdAt).toLocaleString("en-GB", { timeZone: "UTC" })}</td>
-                        <td>{entry.provider}</td><td>{entry.model ?? "(none)"}</td><td>{entry.stage}</td><td>{entry.category}</td><td>{entry.fallback ? "Yes" : "No"}</td>
+                        <td>{entry.provider}</td><td>{entry.model ?? "—"}</td><td>{entry.stage}</td><td>{entry.category}</td><td>{entry.fallback ? (language === "it" ? "Sì" : "Yes") : "No"}</td>
                       </tr>)}
                     </tbody></table>
                     {!aiBudget.recentFailures?.length ? <p className="aca-muted-small"><UiText value="No recorded provider failures this month." /></p> : null}
@@ -5099,10 +5105,10 @@ export default function Index() {
                 {pricingLoading ? <p className="aca-muted-small">{language === "it" ? "Caricamento tariffe…" : "Loading rates…"}</p> : null}
                 <p className="aca-muted-small"><UiText value="Source:" /> {pricingLoaded ? pricingSource : "—"} <UiText value="· Version" /> {pricingVersion}<UiText value=". Enter the contractual USD rates for your own providers. No prices are imported automatically." /></p>
                 <div className="aca-actions">
-                  <button type="button" className="aca-mini-action" disabled={!pricingLoaded || pricingLoading} onClick={switchPricingEditor}>
-                    {pricingAdvanced ? (language === "it" ? "Editor guidato" : "Use guided editor") : (language === "it" ? "Avanzate: modifica JSON" : "Advanced: edit JSON")}
+                  <button type="button" className="aca-btn" disabled={!pricingLoaded || pricingLoading} onClick={switchPricingEditor}>
+                    {pricingAdvanced ? (language === "it" ? "Editor guidato" : "Use guided editor") : (language === "it" ? "Modifica JSON" : "Advanced: edit JSON")}
                   </button>
-                  {!pricingAdvanced ? <button type="button" className="aca-mini-action" disabled={!pricingLoaded || pricingLoading} onClick={() => { setPricingRows((current) => [...current, { provider: "DEEPL", model: "*", charactersPerMillionUsd: "", inputPerMillionUsd: "", outputPerMillionUsd: "" }]); setPricingDirty(true); setPricingPreview(null); }}><UiText value="+ Add provider / model" /></button> : null}
+                  {!pricingAdvanced ? <button type="button" className="aca-btn" disabled={!pricingLoaded || pricingLoading} onClick={() => { setPricingRows((current) => [...current, { provider: "DEEPL", model: "*", charactersPerMillionUsd: "", inputPerMillionUsd: "", outputPerMillionUsd: "" }]); setPricingDirty(true); setPricingPreview(null); }}>{language === "it" ? "+ Aggiungi tariffa" : "+ Add rate"}</button> : null}
                 </div>
                 {pricingAdvanced ? (
                   <Field label="Pricing JSON: PROVIDER:model or PROVIDER:*">
@@ -5117,15 +5123,15 @@ export default function Index() {
                       <tbody>
                         {pricingRows.map((row, index) => (
                           <tr key={index}>
-                            <td><select aria-label={`Pricing provider ${index + 1}`} value={row.provider} onChange={(event) => editPricingRow(index, { provider: event.target.value })} style={inputStyle}>
+                            <td><select aria-label={language === "it" ? `Provider tariffa ${index + 1}` : `Pricing provider ${index + 1}`} value={row.provider} onChange={(event) => editPricingRow(index, { provider: event.target.value })} style={inputStyle}>
                               {Array.from(new Set(["DEEPL", "OPENAI", "ANTHROPIC", "GOOGLE", "MISTRAL", row.provider])).map((provider) => <option key={provider} value={provider}>{provider}</option>)}
                             </select></td>
-                            <td><input aria-label={`Pricing model ${index + 1}`} value={row.model} onChange={(event) => editPricingRow(index, { model: event.target.value })} style={inputStyle} placeholder="* or exact model" /></td>
+                            <td><input aria-label={language === "it" ? `Modello tariffa ${index + 1}` : `Pricing model ${index + 1}`} value={row.model} onChange={(event) => editPricingRow(index, { model: event.target.value })} style={inputStyle} placeholder={language === "it" ? "* o modello esatto" : "* or exact model"} /></td>
                             {(["charactersPerMillionUsd", "inputPerMillionUsd", "outputPerMillionUsd"] as const).map((key) => (
                               <td key={key}><input aria-label={`${key} row ${index + 1}`} type="number" min="0" max="100000" step="any" value={row[key]}
                                 onChange={(event) => editPricingRow(index, { [key]: event.target.value })} style={{ ...inputStyle, minWidth: 100 }} placeholder="—" /></td>
                             ))}
-                            <td><button type="button" className="aca-mini-action" aria-label={`Remove pricing row ${index + 1}`} onClick={() => { setPricingRows((current) => current.filter((_, i) => i !== index)); setPricingDirty(true); setPricingPreview(null); }}><UiText value="Remove" /></button></td>
+                            <td><button type="button" className="aca-btn aca-budget-danger" disabled={Boolean(busyAction) || pricingLoading} aria-label={language === "it" ? `Rimuovi tariffa ${index + 1}` : `Remove pricing row ${index + 1}`} onClick={() => { setPricingRows((current) => current.filter((_, i) => i !== index)); setPricingDirty(true); setPricingPreview(null); }}><UiText value="Remove" /></button></td>
                           </tr>
                         ))}
                       </tbody>
@@ -5133,29 +5139,30 @@ export default function Index() {
                     {!pricingRows.length ? <p className="aca-muted-small"><UiText value="No rates configured. Add a provider and model to start. Empty rate fields are not charged at zero." /></p> : null}
                   </div>
                 )}
+                <div className="aca-budget-rate-guide"><strong>{language === "it" ? "Come compilare le tariffe" : "How to enter rates"}</strong><p>{language === "it" ? "DeepL: indica il prezzo contrattuale in USD per 1 milione di caratteri; lascia vuoti i token se non applicabili. OpenAI / Anthropic: usa il modello esatto e i prezzi per 1 milione di token in ingresso e in uscita; lascia vuoti i caratteri se non applicabili." : "DeepL: enter the contractual USD price per million characters; leave tokens blank when not applicable. OpenAI / Anthropic: use the exact model and prices per million input and output tokens; leave characters blank when not applicable."}</p><p>{language === "it" ? "Esempio puramente illustrativo: 25 USD / 1M caratteri → inserisci 25. Non inserire prezzi inventati: usa le tariffe del tuo contratto. La simulazione non salva le tariffe né modifica lo storico." : "Illustrative example only: USD 25 per million characters → enter 25. Use your contractual rates, not invented prices. Simulation does not save rates or change history."}</p></div>
                 <p className="aca-muted-small"><UiText value="Use * only when the same price applies to all models of a provider. Blank fields mean that rate is not configured. A numerical 0 is an explicit zero-dollar rate." /></p>
                 {pricingError ? <p role="alert" style={{ color: ACA.danger }}>{pricingError}</p> : null}
                 <div className="aca-actions">
                   <ActionButton label={language === "it" ? "Simula costi storici (senza salvare)" : "Preview historical usage (no save)"} actionKey="preview-usage-pricing" busyAction={busyAction} disabled={!pricingLoaded || pricingLoading} onClick={() => void previewPricing()} />
-                  <ActionButton label={language === "it" ? "Salva nuova versione tariffe" : "Save new pricing version"} actionKey="save-usage-pricing" busyAction={busyAction} disabled={!pricingLoaded || pricingLoading} onClick={() => void savePricing()} />
-                  <button className="aca-mini-action" type="button" disabled={pricingLoading || Boolean(busyAction)} onClick={() => void loadPricing()}><UiText value="Discard edits / Refresh" /></button>
+                  <ActionButton label={language === "it" ? "Salva nuova versione tariffe" : "Save new pricing version"} actionKey="save-usage-pricing" primary busyAction={busyAction} disabled={!pricingLoaded || pricingLoading} onClick={() => void savePricing()} />
+                  <button className="aca-btn" type="button" disabled={pricingLoading || Boolean(busyAction)} onClick={() => void loadPricing()}>{pricingDirty ? (language === "it" ? "Annulla modifiche" : "Discard edits") : (language === "it" ? "Ricarica dati" : "Reload rates")}</button>
                   {pricingDirty ? <span className="aca-muted-small"><UiText value="Unsaved changes" /></span> : null}
                 </div>
                 {pricingPreview ? (
                   <div role="status" style={{ border: `1px solid ${ACA.line}`, padding: 12, borderRadius: 8 }}>
                     <strong><UiText value="30-day cost simulation — not saved" /></strong>
                     <p className="aca-muted-small"><UiText value="Previewed" /> {pricingPreview.sampledEvents} <UiText value="of" /> {pricingPreview.totalEvents} <UiText value="events. Priced:" /> {pricingPreview.costedEvents}<UiText value="; unpriced:" /> {pricingPreview.unpricedEvents}<UiText value="; usage unknown:" /> {pricingPreview.unknownUsageEvents}.</p>
-                    <p style={{ fontWeight: 700 }}><UiText value="Simulated USD $" />{pricingPreview.estimatedCostUsd.toFixed(6)} {pricingPreview.complete ? "(complete for observed events)" : "(INCOMPLETE — not an invoice)"}</p>
+                    <p style={{ fontWeight: 700 }}><UiText value="Simulated USD $" />{pricingPreview.estimatedCostUsd.toFixed(6)} {pricingPreview.complete ? (language === "it" ? "(completa per gli eventi osservati)" : "(complete for observed events)") : (language === "it" ? "(INCOMPLETA — non è una fattura)" : "(INCOMPLETE — not an invoice)")}</p>
                     <h4 style={{ marginTop: 12, color: ACA.blue }}><UiText value="Cost intelligence — simulated rates only" /></h4>
                     <div className="aca-actions">
                       <span className="aca-muted-small"><UiText value="Priced coverage:" /> {pricingPreview.costCoveragePercent?.toFixed(2) ?? "—"}<UiText value="% of recorded events" /></span>
                       <span className="aca-muted-small"><UiText value="30-day cost lower bound: $" />{pricingPreview.lowerBound30DayUsd?.toFixed(6) ?? pricingPreview.estimatedCostUsd.toFixed(6)}</span>
                     </div>
                     <p className="aca-muted-small">{pricingPreview.projected30DayUsd === null || pricingPreview.projected30DayUsd === undefined
-                      ? "Forecast unavailable: some events have missing prices, unknown usage or truncated history. The known amount is only a lower bound."
-                      : `Observed 30-day run-rate: $${pricingPreview.projected30DayUsd.toFixed(6)}; illustrative current-month run-rate: $${pricingPreview.projectedMonthUsd?.toFixed(6) ?? "—"}. Assumes the last 30 days repeat daily; not an invoice forecast.`}</p>
+                      ? (language === "it" ? "Previsione non disponibile: tariffe mancanti, consumi sconosciuti o storico parziale. Il costo noto è solo un limite inferiore." : "Forecast unavailable: some events have missing prices, unknown usage or truncated history. The known amount is only a lower bound.")
+                      : (language === "it" ? `Ritmo osservato a 30 giorni: $${pricingPreview.projected30DayUsd.toFixed(6)}; proiezione indicativa del mese corrente: $${pricingPreview.projectedMonthUsd?.toFixed(6) ?? "—"}. Ipotizza la ripetizione del ritmo giornaliero degli ultimi 30 giorni; non è una previsione di fattura.` : `Observed 30-day run-rate: $${pricingPreview.projected30DayUsd.toFixed(6)}; illustrative current-month run-rate: $${pricingPreview.projectedMonthUsd?.toFixed(6) ?? "—"}. Assumes the last 30 days repeat daily; not an invoice forecast.`)}</p>
                     {aiBudget?.monthlyBudgetUsd ? (
-                      <p className="aca-muted-small"><UiText value="Simulated share of the $" />{aiBudget.monthlyBudgetUsd.toFixed(2)} <UiText value="USD advisory monthly budget:" /> {(pricingPreview.estimatedCostUsd / aiBudget.monthlyBudgetUsd * 100).toFixed(2)}% {pricingPreview.complete ? "(observed 30-day comparison)" : "(minimum only — incomplete)"}<UiText value=". This does not change budget alerts." /></p>
+                      <p className="aca-muted-small"><UiText value="Simulated share of the $" />{aiBudget.monthlyBudgetUsd.toFixed(2)} <UiText value="USD advisory monthly budget:" /> {(pricingPreview.estimatedCostUsd / aiBudget.monthlyBudgetUsd * 100).toFixed(2)}% {pricingPreview.complete ? (language === "it" ? "(confronto sui 30 giorni osservati)" : "(observed 30-day comparison)") : (language === "it" ? "(minimo — incompleto)" : "(minimum only — incomplete)")}<UiText value=". This does not change budget alerts." /></p>
                     ) : null}
                     {(pricingPreview.missingRateKeys?.length ?? 0) > 0 ? (
                       <div><strong><UiText value="Missing pricing entries" /></strong><p className="aca-muted-small"><UiText value="Configure contractual rates for these observed provider/model pairs. No automatic prices are imported." /></p>
@@ -5565,6 +5572,35 @@ function GlossaryRuleBadge({ rule }: { rule: GlossaryRuleType }) {
       {value.label}
     </span>
   );
+}
+
+type BudgetConfirmation = { kind: "budget"; amount: number; confirm: () => Promise<void> } | { kind: "pricing"; confirm: () => Promise<void> };
+
+function BudgetConfirmDialog({ confirmation, language, onCancel, onConfirm }: { confirmation: BudgetConfirmation; language: "it" | "en"; onCancel: () => void; onConfirm: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = dialog.current;
+    if (node && !node.open) node.showModal();
+    return () => { if (node?.open) node.close(); };
+  }, []);
+  const it = language === "it";
+  return <dialog ref={dialog} className="aca-budget-dialog" aria-labelledby="aca-budget-confirm-title" aria-describedby="aca-budget-confirm-text" onCancel={event => { event.preventDefault(); onCancel(); }}>
+    <h2 id="aca-budget-confirm-title">{confirmation.kind === "budget" ? (it ? "Conferma budget mensile" : "Confirm monthly budget") : (it ? "Conferma nuova versione tariffe" : "Confirm new pricing version")}</h2>
+    <p id="aca-budget-confirm-text">{confirmation.kind === "budget" ? (it ? `Salvare il budget indicativo di $${confirmation.amount.toFixed(2)}? Non blocca traduzioni o chiamate IA.` : `Save the advisory budget of $${confirmation.amount.toFixed(2)}? It does not stop translations or AI calls.`) : (it ? "Le nuove tariffe in USD valgono solo per gli eventi futuri. I costi storici restano invariati." : "New USD rates apply only to future events. Historical costs remain unchanged.")}</p>
+    <div className="aca-actions aca-budget-dialog-actions"><button type="button" className="aca-btn" autoFocus onClick={onCancel}>{it ? "Annulla" : "Cancel"}</button><button type="button" className="aca-btn aca-budget-primary" onClick={onConfirm}>{it ? "Conferma salvataggio" : "Confirm save"}</button></div>
+  </dialog>;
+}
+
+function budgetAlertText(alert: NonNullable<AiBudgetSummary["alerts"]>[number], budget: AiBudgetSummary, language: "it" | "en") {
+  if (language === "en") return { title: `${alert.severity}: ${alert.title}`, detail: alert.detail };
+  const severity = alert.severity === "CRITICAL" ? "Critico" : alert.severity === "INFO" ? "Informazione" : "Attenzione";
+  switch (alert.code) {
+    case "INCOMPLETE_COST_COVERAGE": return { title: `${severity}: copertura costi IA incompleta`, detail: `Sono presenti ${budget.unpricedEvents} eventi senza tariffa e ${budget.unknownUsageEvents} eventi con consumo non determinabile. La spesa nota e la quota di budget sono stime minime.${budget.truncated ? " Il report copre solo una parte degli eventi." : ""}` };
+    case "PROVIDER_FAILURES": return { title: `${severity}: chiamate provider fallite`, detail: `${budget.failedEvents} chiamate fallite nel mese corrente. Consulta lo storico degli errori.` };
+    case "FALLBACK_OBSERVED": return { title: `${severity}: utilizzo provider alternativo`, detail: `${budget.fallbackEvents ?? 0} eventi con fallback nel mese corrente. La configurazione non è stata modificata.` };
+    case "BUDGET_OVER_50": case "BUDGET_OVER_80": case "BUDGET_OVER_100": return { title: `${severity}: soglia budget raggiunta`, detail: `I costi stimati noti hanno raggiunto la soglia del ${alert.code.split("_").at(-1)}%. Nessun blocco automatico attivo.` };
+    default: return { title: `${severity}: avviso operativo`, detail: `Codice: ${alert.code}. ${alert.detail}` };
+  }
 }
 
 function InfoCallout({
@@ -6174,6 +6210,19 @@ const responsiveCss = `
   .aca-system-usage-kpis { grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); }
   .aca-system-workspace .aca-card { align-self: start; }
   .aca-system-workspace .aca-actions { flex-wrap: wrap; }
+  .aca-budget-workspace .aca-btn, .aca-budget-workspace .aca-action-button, .aca-budget-dialog .aca-btn { min-height: 40px; padding: 9px 14px; border-radius: 10px; font-size: 12px; font-weight: 800; }
+  .aca-budget-workspace .aca-btn { color: ${ACA.ink}; }
+  .aca-budget-workspace .aca-budget-danger { color: ${ACA.danger}; border-color: #F2C6C6; background: #FFF1F1; }
+  .aca-budget-workspace .aca-budget-danger:hover:not(:disabled) { background: #FCE1E1; }
+  .aca-budget-rate-guide { border: 1px solid #dbe5f4; border-radius: 10px; background: #f3f7ff; padding: 14px; font-size: 12px; line-height: 1.55; }
+  .aca-budget-rate-guide p { margin: 6px 0 0; }
+  .aca-budget-dialog { box-sizing: border-box; width: min(460px, calc(100% - 32px)); padding: 24px; border: 1px solid ${ACA.line}; border-radius: 16px; background: ${ACA.white}; color: ${ACA.ink}; box-shadow: 0 18px 55px rgba(20,40,80,.22); }
+  .aca-budget-dialog::backdrop { background: rgba(15,28,49,.48); }
+  .aca-budget-dialog h2 { margin: 0 0 12px; color: ${ACA.blue}; font-size: 20px; }
+  .aca-budget-dialog p { line-height: 1.6; margin: 0 0 22px; }
+  .aca-budget-dialog-actions { justify-content: flex-end; flex-wrap: wrap; }
+  .aca-budget-dialog .aca-budget-primary { background: ${ACA.blue}; border-color: ${ACA.blue}; color: white; }
+  .aca-budget-dialog .aca-budget-primary:hover:not(:disabled) { background: #204fb3; color: white; }
   @media (max-width: 760px) { .aca-system-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); } .aca-system-kpis .aca-mini-stat > strong { font-size: 18px; } }
 
   .aca-system-detail { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr); gap: 18px; align-items: start; }
