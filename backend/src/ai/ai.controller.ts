@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Patch, Post, UseGuards } from '@nestjs/common';
+import { ProviderQuotaService } from './provider-quota.service.js';
+import { Body, Controller, Get, Header, Patch, Post, UseGuards } from '@nestjs/common';
 
 import {
   ApiBearerAuth,
@@ -45,6 +46,7 @@ export class AiController {
     private readonly aiModelCatalogService: AiModelCatalogService,
     private readonly usagePricing: UsagePricingService,
     private readonly aiBudget: AiBudgetService,
+    private readonly providerQuota: ProviderQuotaService,
   ) {}
 
   @Get('providers')
@@ -71,6 +73,13 @@ export class AiController {
     return {
       providers: await this.aiRegistry.checkProviderHealth(),
     };
+  }
+
+  @Get('providers/quota')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Read-only advisory account quota for the single active merchant' })
+  getProviderQuota(@CurrentShop() shop: ShopifyAuthContext) {
+    return this.providerQuota.get(shop.shopDomain);
   }
 
   @Get('models')

@@ -16,7 +16,7 @@ export function validateBudgetUpdate(body: { monthlyBudgetUsd?: unknown; expecte
 }
 
 export function summarizeBudgetEvents(
-  events: Array<{ provider: string; model: string | null; success: boolean; usageKnown: boolean; estimatedCostMicrousd: number | null }>,
+  events: Array<{ provider: string; model: string | null; success: boolean; usageKnown: boolean; estimatedCostMicrousd: number | null; pricingVersion?: string | null }>,
   totalEvents: number,
   monthlyBudgetCents: number,
   month: string,
@@ -24,6 +24,8 @@ export function summarizeBudgetEvents(
 ) {
   let microusd = 0;
   let unpricedEvents = 0;
+  let backfilledEvents = 0;
+  let knownUsageUnpricedEvents = 0;
   let unknownUsageEvents = 0;
   let failedEvents = 0;
   const providerStats = new Map<string, { provider: string; events: number; failed: number; unpriced: number; estimatedCostMicrousd: number }>();
@@ -34,8 +36,8 @@ export function summarizeBudgetEvents(
     stats.events++;
     if (!e.success) { failedEvents++; stats.failed++; }
     if (!e.usageKnown) unknownUsageEvents++;
-    if (e.estimatedCostMicrousd === null) { unpricedEvents++; stats.unpriced++; }
-    else { microusd += e.estimatedCostMicrousd; stats.estimatedCostMicrousd += e.estimatedCostMicrousd; }
+    if (e.estimatedCostMicrousd === null) { unpricedEvents++; stats.unpriced++; if (e.usageKnown) knownUsageUnpricedEvents++; }
+    else { if (e.pricingVersion?.startsWith("backfill:")) backfilledEvents++; microusd += e.estimatedCostMicrousd; stats.estimatedCostMicrousd += e.estimatedCostMicrousd; }
     providerStats.set(provider, stats);
     const key = `${provider}:${e.model ?? '(none)'}`;
     const m = modelStats.get(key) ?? { provider, model: e.model ?? '(none)', events: 0, failed: 0, estimatedCostMicrousd: 0 };
@@ -52,7 +54,7 @@ export function summarizeBudgetEvents(
     month, version, monthlyBudgetUsd: monthlyBudgetCents / 100, estimatedCostUsd: Number((microusd / 1000000).toFixed(6)),
     percentOfBudget: percent, threshold, incomplete, advisoryOnly: true, enforcementEnabled: false,
     totalEvents, sampledEvents: events.length, truncated: totalEvents > events.length,
-    unpricedEvents, unknownUsageEvents, failedEvents,
+    unpricedEvents, unknownUsageEvents, failedEvents, backfilledEvents, knownUsageUnpricedEvents,
     byProvider: [...providerStats.values()].sort((a,b) => a.provider.localeCompare(b.provider)).map(s => ({provider: s.provider, events: s.events, failed: s.failed, unpriced: s.unpriced, estimatedCostUsd: Number((s.estimatedCostMicrousd / 1000000).toFixed(6))})),
     byModel: [...modelStats.values()].sort((a,b) => b.failed - a.failed || b.events - a.events).slice(0, 30).map(s => ({provider:s.provider, model:s.model, events:s.events, failed:s.failed, estimatedCostUsd:Number((s.estimatedCostMicrousd / 1000000).toFixed(6))})),
     note: 'Advisory estimates only. Missing pricing/usage means actual spend can be higher. No automatic execution blocks.',
@@ -119,7 +121,7 @@ export class AiBudgetService {
     const totalEvents = await this.prisma.translationUsageEvent.count({ where });
     const events = await this.prisma.translationUsageEvent.findMany({
       where, orderBy: { createdAt: 'desc' }, take: 10000,
-      select: { provider: true, model: true, success: true, usageKnown: true, estimatedCostMicrousd: true, fallback: true },
+      select: { provider: true, model: true, success: true, usageKnown: true, estimatedCostMicrousd: true, pricingVersion: true, fallback: true },
     });
     const summary = summarizeBudgetEvents(events, totalEvents, profile?.monthlyBudgetCents ?? 0, from.toISOString().slice(0,7), profile?.version ?? 0);
     // Failure list comes from the existing, shop-scoped usage ledger. No raw error text is sent to the browser.

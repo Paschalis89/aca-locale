@@ -853,6 +853,7 @@ export class TranslationJobsService {
         outputTokens: true,
 
         estimatedCostMicrousd: true,
+        pricingVersion: true,
 
         createdAt: true,
       },
@@ -882,6 +883,8 @@ export class TranslationJobsService {
       costedEvents: number;
 
       unpricedEvents: number;
+      knownUsageUnpricedEvents: number;
+      backfilledEvents: number;
     };
 
     const newBucket = (): Bucket => ({
@@ -904,6 +907,8 @@ export class TranslationJobsService {
       costedEvents: 0,
 
       unpricedEvents: 0,
+      knownUsageUnpricedEvents: 0,
+      backfilledEvents: 0,
     });
 
     const addEvent = (
@@ -931,8 +936,10 @@ export class TranslationJobsService {
 
       if (event.estimatedCostMicrousd === null) {
         bucket.unpricedEvents += 1;
+        if (event.usageKnown) bucket.knownUsageUnpricedEvents += 1;
       } else {
         bucket.costedEvents += 1;
+        if (event.pricingVersion?.startsWith("backfill:")) bucket.backfilledEvents += 1;
 
         bucket.estimatedCostMicrousd += event.estimatedCostMicrousd;
       }

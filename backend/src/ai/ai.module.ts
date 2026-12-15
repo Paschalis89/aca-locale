@@ -1,3 +1,4 @@
+import { ProviderQuotaService } from './provider-quota.service.js';
 import { Global, Module } from '@nestjs/common';
 
 import { DatabaseModule } from '../database/database.module.js';
@@ -21,8 +22,8 @@ import { AiController } from './ai.controller.js';
 
   controllers: [AiController],
 
-  providers: [AiRegistryService, AiConfigurationService, AiModelCatalogService, UsagePricingService, AiBudgetService],
+  providers: [AiRegistryService, AiConfigurationService, AiModelCatalogService, UsagePricingService, AiBudgetService, ProviderQuotaService],
 
-  exports: [AiRegistryService, AiConfigurationService, AiModelCatalogService, UsagePricingService, AiBudgetService],
+  exports: [AiRegistryService, AiConfigurationService, AiModelCatalogService, UsagePricingService, AiBudgetService, ProviderQuotaService],
 })
 export class AiModule {}

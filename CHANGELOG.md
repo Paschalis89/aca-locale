@@ -1,3 +1,9 @@
+## R4.8A.12C - Provider Usage & Cost Intelligence
+
+- Read-only DeepL account quota with advisory 50/80/90/100% thresholds; explicit unavailable states for other providers.
+- Separate unknown usage from known unpriced events, label retroactive cost estimates, localize usage and guided pricing errors.
+- No database migrations, pricing writes, new scheduler or automatic enforcement.
+
 ## R4.8A.12B - Budget UX Polish
 
 - Replace browser confirmations for advisory budget and versioned rates with accessible styled dialogs.
