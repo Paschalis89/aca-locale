@@ -23,6 +23,6 @@ export class ProviderQuotaService {
     if (configured) {
       try { const config = this.registry.getDeepLConfiguration(); quota = await readDeepLQuota(config.apiUrl, config.apiKey); } catch { /* No credentials or raw provider errors in response. */ }
     }
-    return { observedAt: new Date().toISOString(), scope: 'PROVIDER_ACCOUNT', advisoryOnly: true, providers: providers.map(p => ({ provider: p.provider, status: !p.configured ? 'NOT_CONFIGURED' : p.provider !== 'deepl' ? 'UNAVAILABLE' : quota ? 'OK' : 'ERROR', quota: p.provider === 'deepl' ? quota : null })) };
+    return { observedAt: new Date().toISOString(), scope: 'PROVIDER_ACCOUNT', advisoryOnly: true, providers: providers.map(p => ({ provider: p.provider, status: !p.configured ? 'NOT_CONFIGURED' : p.provider !== 'deepl' ? 'UNAVAILABLE' : quota ? 'OK' : 'ERROR', quota: p.provider === 'deepl' && quota ? { used: quota.used, limit: quota.limit, period: 'UNVERIFIED' } : null })) };
   }
 }

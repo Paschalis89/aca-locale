@@ -1,3 +1,8 @@
+## R4.8A.12D — Provider quota accuracy
+
+- Show API counters separately; suppress unverified remaining quota and thresholds.
+- Compact provider cards, configuration status and localized timestamps.
+
 ## R4.8A.12C - Provider Usage & Cost Intelligence
 
 - Read-only DeepL account quota with advisory 50/80/90/100% thresholds; explicit unavailable states for other providers.

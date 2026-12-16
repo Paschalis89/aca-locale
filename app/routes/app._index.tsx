@@ -177,7 +177,7 @@ type AutomationMonitor = {
   note: string;
 };
 
-type ProviderQuotaSnapshot = { observedAt: string; providers: Array<{ provider: string; status: string; quota: { used: number; limit: number; remaining: number; percent: number; threshold: number } | null }> };
+type ProviderQuotaSnapshot = { observedAt: string; providers: Array<{ provider: string; status: string; quota: { used: number; limit: number; period: "UNVERIFIED" } | null }> };
 
 type UsageTotals = {
   knownUsageUnpricedEvents?: number;
@@ -4650,16 +4650,16 @@ export default function Index() {
             </div>
 
             <Card title={language === "it" ? "Quote provider" : "Provider quotas"} subtitle={language === "it" ? "Quote dell’account provider, non solo di ACA Locale. Avvisi informativi, nessun blocco automatico." : "Provider account quotas, not ACA Locale alone. Advisory alerts, no automatic blocking."}>
-              <div className="aca-actions"><button type="button" className="aca-btn" disabled={quotaLoading} onClick={() => void loadProviderQuota()}>{language === "it" ? "Aggiorna quote" : "Refresh quotas"}</button></div>
+              <div className="aca-actions" style={{ justifyContent: "flex-end" }}><button type="button" className="aca-btn" disabled={quotaLoading} onClick={() => void loadProviderQuota()}>{language === "it" ? "Aggiorna quote" : "Refresh quotas"}</button></div>
               {quotaLoading ? <p className="aca-muted-small">{language === "it" ? "Caricamento quote…" : "Loading quotas…"}</p> : quotaError ? <InfoCallout tone="orange">{language === "it" ? "Quote non disponibili. Riprova." : "Quotas unavailable. Try again."}</InfoCallout> : providerQuota ? <>
-                <div className="aca-system-kpis aca-system-usage-kpis">{providerQuota.providers.map(p => <div key={p.provider} className="aca-column-stack"><strong>{p.provider.toUpperCase()}</strong>{p.quota && p.status === "OK" ? <>
-                  <MiniStat label={language === "it" ? "Caratteri account utilizzati / limite" : "Account characters used / limit"} value={`${p.quota.used.toLocaleString(language)} / ${p.quota.limit.toLocaleString(language)}`} />
-                  <progress max={100} value={Math.min(100, p.quota.percent)} aria-label="DeepL quota" style={{ width: "100%" }} />
-                  <span>{p.quota.percent.toFixed(2)}% · {p.quota.remaining.toLocaleString(language)} {language === "it" ? "residui" : "remaining"}</span>
-                  {p.quota.threshold >= 50 ? <InfoCallout tone="orange">{language === "it" ? `Soglia quota raggiunta: ${p.quota.threshold}%.` : `Quota threshold reached: ${p.quota.threshold}%.`}</InfoCallout> : null}
-                  <small>{language === "it" ? "Periodo definito dal provider; il tipo di piano non è dedotto dal limite." : "Provider-defined period; plan type is not inferred from the limit."}</small>
-                </> : <p className="aca-muted-small">{p.status === "NOT_CONFIGURED" ? (language === "it" ? "Non configurato" : "Not configured") : p.status === "ERROR" ? (language === "it" ? "Quota non rilevabile" : "Quota request failed") : (language === "it" ? "Quota non disponibile tramite questa integrazione" : "Quota unavailable through this integration")}</p>}</div>)}</div>
-                <p className="aca-muted-small">{language === "it" ? "Ultima rilevazione UTC" : "Last observed UTC"}: {providerQuota.observedAt} · {language === "it" ? "Cache fino a 60 secondi" : "Cache up to 60 seconds"}</p>
+                <div className="aca-quota-grid">{[...providerQuota.providers].sort((a,b) => Number(b.provider === "deepl") - Number(a.provider === "deepl")).map(p => <div key={p.provider} className="aca-quota-card"><strong>{p.provider === "deepl" ? "DeepL" : p.provider.toUpperCase()}</strong>
+                  <small>{p.status === "NOT_CONFIGURED" ? (language === "it" ? "Non configurato" : "Not configured") : (language === "it" ? "Configurato" : "Configured")}</small>
+                  {p.quota && p.status === "OK" ? <>
+                    <MiniStat label={language === "it" ? "Caratteri rilevati dall’API" : "API reported characters"} value={p.quota.used.toLocaleString(language)} />
+                    <MiniStat label={language === "it" ? "Limite dichiarato dall’API" : "API reported limit"} value={p.quota.limit.toLocaleString(language)} />
+                    <InfoCallout tone="orange">{language === "it" ? "Periodo della quota non verificato: residuo e percentuale a vita non determinabili. Consulta la dashboard DeepL." : "Quota period unverified: lifetime remaining and percentage cannot be determined. Check the DeepL dashboard."}</InfoCallout>
+                  </> : <p className="aca-muted-small">{p.status === "NOT_CONFIGURED" ? (language === "it" ? "Nessuna quota da rilevare" : "No quota to retrieve") : p.status === "ERROR" ? (language === "it" ? "Quota non rilevabile" : "Quota request failed") : (language === "it" ? "Quota non disponibile tramite questa integrazione" : "Quota unavailable through this integration")}</p>}</div>)}</div>
+                <p className="aca-muted-small">{language === "it" ? "Ultima rilevazione UTC" : "Last observed UTC"}: {new Date(providerQuota.observedAt).toLocaleString(language, { timeZone: "UTC" })} · {language === "it" ? "Cache fino a 60 secondi" : "Cache up to 60 seconds"}</p>
               </> : null}
             </Card>
             {loadingUsage ? (
@@ -6233,6 +6233,8 @@ const responsiveCss = `
   .aca-mini-action:disabled { opacity: 0.5; cursor: not-allowed; }
   @media (max-width: 900px) { .aca-review-filters { grid-template-columns: 1fr 1fr; } }
 
+  .aca-quota-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,240px),1fr)); gap: 12px; align-items: start; }
+  .aca-quota-card { display: grid; gap: 10px; padding: 14px; border: 1px solid #deded8; border-radius: 12px; min-width: 0; }
   .aca-column-stack { display: grid; gap: 18px; align-content: start; }
   .aca-system-workspace { display: grid; gap: 18px; min-width: 0; }
   .aca-system-heading { padding: 18px 22px; background: linear-gradient(120deg,#f9f6ec,#eef5fa); border: 1px solid #e1e4e9; border-radius: 14px; }
