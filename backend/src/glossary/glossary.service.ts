@@ -28,6 +28,7 @@ import type {
 
 import {
   analyzeGlossaryText,
+  normalizeLinguisticProfile,
   protectGlossaryTerms,
   restoreGlossaryTerms,
   glossaryLocaleCandidates,
@@ -203,7 +204,7 @@ export class GlossaryService {
     const locale = this.normalizeLocale(targetLocale, false);
     const rules = await this.loadRules(shopifyDomain, shop.sourceLocale ?? 'en', locale);
     const analysis = analyzeGlossaryText(rules, sourceValue, locale);
-    const protectedText = protectGlossaryTerms(sourceValue, rules, locale);
+    const protectedText = protectGlossaryTerms(sourceValue, rules, locale, true);
     return { ...analysis, preview: restoreGlossaryTerms(protectedText.text, protectedText.protections) };
   }
 
@@ -309,6 +310,8 @@ export class GlossaryService {
 
             notes:
               entry.notes,
+
+            linguisticProfile: normalizeLinguisticProfile(entry.linguisticProfile, entry.ruleType, entry.targetLocale),
           }),
         );
 
@@ -794,6 +797,7 @@ export class GlossaryService {
         enabled:
           body.enabled ??
           entry.enabled,
+        linguisticProfile: body.linguisticProfile !== undefined ? body.linguisticProfile : entry.linguisticProfile,
       });
 
     await this.ensureEntryUnique(
@@ -870,6 +874,7 @@ export class GlossaryService {
       caseSensitive?: boolean;
       notes?: string | null;
       enabled?: boolean;
+      linguisticProfile?: unknown;
     },
   ) {
     const sourceTerm =
@@ -922,7 +927,14 @@ export class GlossaryService {
       );
     }
 
+    let linguisticProfile;
+    try {
+      linguisticProfile = normalizeLinguisticProfile(input.linguisticProfile, ruleType, targetLocale);
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : 'Invalid linguistic profile');
+    }
     return {
+      linguisticProfile,
       sourceTerm,
       targetLocale,
       targetTerm,

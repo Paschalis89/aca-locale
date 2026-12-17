@@ -31,3 +31,17 @@ test('warn about configuration overlap and reject direct contradictory CSV rules
  const r=planGlossaryCsv('source_term,target_locale,target_term,rule_type\nVietri,en,A,FORBIDDEN',[rule]);
  assert.equal(r[0].problem,'Conflicting CSV rule');
 });
+
+test('language profile CSV round-trips variants; legacy update preserves existing profile',()=>{
+ const profile={category:'COMPOUND_ADJECTIVE',mode:'CONTEXTUAL',feature:'HYPHENATED_COMPOUND',sourceVariants:['dipinta a mano'],targetVariants:['painted by hand']};
+ const header=['source_term','target_locale','target_term','rule_type','linguistic_profile'];
+ const row=['dipinto a mano','en','hand-painted','REQUIRED',JSON.stringify(profile)];
+ const preview=planGlossaryCsv(encodeGlossaryCsv([header,row]),[])[0];
+ assert.deepEqual(preview.payload.linguisticProfile,profile);
+ const old={id:'old',...preview.payload};
+ const legacy=planGlossaryCsv(encodeGlossaryCsv([header.slice(0,4),row.slice(0,4)]),[old])[0];
+ assert.equal(legacy.existingId,'old');
+ assert.equal(legacy.payload.linguisticProfile,undefined);
+ const wrong=planGlossaryCsv(encodeGlossaryCsv([header,[row[0],'ja',...row.slice(2)]]),[])[0];
+ assert.match(wrong.problem,/selected language/);
+});

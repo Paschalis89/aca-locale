@@ -2,6 +2,7 @@ import {
   IsBoolean,
   IsIn,
   IsOptional,
+  IsObject,
   IsString,
   MaxLength,
   MinLength,
@@ -47,4 +48,8 @@ export class CreateGlossaryEntryDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
+  @IsOptional()
+  @IsObject()
+  linguisticProfile?: Record<string, unknown>;
+
 }

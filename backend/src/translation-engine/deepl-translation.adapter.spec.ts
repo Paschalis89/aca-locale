@@ -97,3 +97,18 @@ describe('DeepLTranslationAdapter HTML safety', () => {
     await expect(adapter.translate({ text, contentType: 'HTML', sourceLocale: 'it', targetLocale: 'en' })).rejects.toThrow(/identical to the source/);
   });
 });
+
+describe('12G contextual source remains visible to DeepL', () => {
+  it('only protects exact rules and leaves the adjective visible for natural translation', async () => {
+    const deepL = {translate:vi.fn().mockImplementation(async (input:{text:string})=>({text:input.text.replace('dipinta a mano','painted by hand'),billedCharacters:40}))} as any;
+    const adapter=new DeepLTranslationAdapter(deepL);
+    const result=await adapter.translate({text:'Vietri: ceramica dipinta a mano',sourceLocale:'it',targetLocale:'en',glossaryRules:[
+      baseRule({id:'town'}),
+      baseRule({id:'paint',sourceTerm:'dipinto a mano',targetTerm:'hand-painted',targetLocale:'en',ruleType:'PREFERRED_TRANSLATION',linguisticProfile:{category:'COMPOUND_ADJECTIVE',mode:'CONTEXTUAL',feature:'HYPHENATED_COMPOUND',sourceVariants:['dipinta a mano'],targetVariants:['painted by hand']}})
+    ]});
+    expect(deepL.translate.mock.calls[0][0].text).toContain('dipinta a mano');
+    expect(deepL.translate.mock.calls[0][0].text).not.toContain('Vietri');
+    expect(result.text).toContain('Vietri');
+    expect(result.text).toContain('painted by hand');
+  });
+});

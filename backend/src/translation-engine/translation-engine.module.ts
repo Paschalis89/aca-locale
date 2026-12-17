@@ -1,4 +1,7 @@
 import { Module } from '@nestjs/common';
+import { ShopifyAuthModule } from '../shopify-auth/shopify-auth.module.js';
+import { GlossaryTranslationPreviewService } from './glossary-translation-preview.service.js';
+import { GlossaryTranslationPreviewController } from './glossary-translation-preview.controller.js';
 
 import { DatabaseModule } from '../database/database.module.js';
 
@@ -23,9 +26,12 @@ import { TranslationProviderRegistryService } from './translation-provider-regis
 import { TranslationValidationModule } from '../translation-validation/translation-validation.module.js';
 
 @Module({
-  imports: [DatabaseModule, GlossaryModule, TranslationValidationModule],
+  imports: [DatabaseModule, GlossaryModule, TranslationValidationModule, ShopifyAuthModule],
+
+  controllers: [GlossaryTranslationPreviewController],
 
   providers: [
+    GlossaryTranslationPreviewService,
     DeepLTranslationService,
     LlmTranslationService,
 

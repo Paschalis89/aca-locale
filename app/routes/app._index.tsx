@@ -1,4 +1,4 @@
-import { GLOSSARY_CSV_COLUMNS, encodeGlossaryCsv, planGlossaryCsv, glossaryConfigurationWarnings, type GlossaryCsvRow } from "../lib/glossary-csv";
+import { GLOSSARY_CSV_COLUMNS, GLOSSARY_CATEGORIES, GLOSSARY_MODES, glossaryFeatures, defaultLinguisticProfile, normalizeLinguisticProfile, type GlossaryCategory, type GlossaryMode, type GlossaryFeature, type GlossaryLinguisticProfile, encodeGlossaryCsv, planGlossaryCsv, glossaryConfigurationWarnings, type GlossaryCsvRow } from "../lib/glossary-csv";
 import { coverageMessage, localizePricingError } from "../lib/provider-quota-ui";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, CSSProperties, ReactNode } from "react";
@@ -361,6 +361,7 @@ type GlossaryEntry = {
   ruleType: GlossaryRuleType;
   caseSensitive: boolean;
   notes?: string | null;
+  linguisticProfile?: GlossaryLinguisticProfile;
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
@@ -376,9 +377,10 @@ type GlossaryData = {
   entries: GlossaryEntry[];
 };
 
-type GlossaryPreviewMatch = { start:number; end:number; text:string; localeRank:number; rule:{ id:string; sourceTerm:string; targetTerm:string|null; targetLocale:string; ruleType:GlossaryRuleType } };
+type GlossaryPreviewMatch = { start:number; end:number; text:string; localeRank:number; rule:{ id:string; sourceTerm:string; targetTerm:string|null; targetLocale:string; ruleType:GlossaryRuleType; linguisticProfile?:GlossaryLinguisticProfile } };
 type GlossaryPreview = { preview:string; selected:GlossaryPreviewMatch[]; suppressed:GlossaryPreviewMatch[]; conflicts:GlossaryPreviewMatch[] };
 
+type GlossaryRealPreview = {text:string;provider:string;targetLocale:string;billedCharacters:number|null;usageRecorded:boolean;estimatedCostUsd:number|null;validation:{passed:boolean;errorCount:number;warningCount:number;issues:{code:string;severity:string;message:string;expected?:string[];sourceTerm?:string}[]}};
 type GlossaryDraft = {
   sourceTerm: string;
   targetLocale: string;
@@ -386,6 +388,7 @@ type GlossaryDraft = {
   ruleType: GlossaryRuleType;
   caseSensitive: boolean;
   notes: string;
+  linguisticProfile: GlossaryLinguisticProfile;
   enabled: boolean;
 };
 
@@ -396,6 +399,7 @@ const emptyGlossaryDraft = (): GlossaryDraft => ({
   ruleType: "DO_NOT_TRANSLATE",
   caseSensitive: true,
   notes: "",
+  linguisticProfile: defaultLinguisticProfile(),
   enabled: true,
 });
 
@@ -668,6 +672,7 @@ export default function Index() {
   const [glossaryWarningFilter, setGlossaryWarningFilter] = useState("ALL");
   const [glossaryTestSource, setGlossaryTestSource] = useState("");
   const [glossaryTestLocale, setGlossaryTestLocale] = useState("en");
+  const [glossaryRealPreview, setGlossaryRealPreview] = useState<GlossaryRealPreview | null>(null);
   const [glossaryPreview, setGlossaryPreview] = useState<GlossaryPreview | null>(null);
   const [glossaryCsvPreview, setGlossaryCsvPreview] = useState<GlossaryCsvRow[] | null>(null);
   const [glossaryCsvUpdate, setGlossaryCsvUpdate] = useState(false);
@@ -1038,6 +1043,7 @@ export default function Index() {
         false,
       )) as GlossaryData;
       setGlossary(data);
+      setGlossaryRealPreview(null);
       setGlossaryPreview(null);
       setGlossaryCsvPreview(null);
     } catch (error) {
@@ -1613,6 +1619,8 @@ export default function Index() {
         entry.targetLocale,
         entry.ruleType,
         entry.notes ?? "",
+        ...(entry.linguisticProfile?.sourceVariants??[]),
+        ...(entry.linguisticProfile?.targetVariants??[]),
       ]
         .join(" ")
         .toLowerCase()
@@ -2301,6 +2309,7 @@ export default function Index() {
   const editGlossaryEntry = (entry: GlossaryEntry) => {
     setEditingGlossaryEntryId(entry.id);
     setGlossaryDraft({
+      linguisticProfile: normalizeLinguisticProfile(entry.linguisticProfile,entry.ruleType,entry.targetLocale),
       sourceTerm: entry.sourceTerm,
       targetLocale: entry.targetLocale,
       targetTerm: entry.targetTerm ?? "",
@@ -2322,7 +2331,13 @@ export default function Index() {
         if (glossaryDraft.ruleType !== "DO_NOT_TRANSLATE" && !glossaryDraft.targetTerm.trim()) {
           throw new Error(uiTranslate("Target term is required.",language));
         }
+        const profile = glossaryDraft.linguisticProfile;
+        const linguisticProfile = normalizeLinguisticProfile({...profile,
+          sourceVariants:profile.sourceVariants.map(v=>v.trim()).filter(Boolean),
+          targetVariants:profile.targetVariants.map(v=>v.trim()).filter(Boolean),
+        },glossaryDraft.ruleType,glossaryDraft.targetLocale);
         const payload = {
+          linguisticProfile,
           sourceTerm: glossaryDraft.sourceTerm.trim(),
           targetLocale: glossaryDraft.targetLocale.trim() || "*",
           targetTerm:
@@ -2391,7 +2406,7 @@ export default function Index() {
       [...GLOSSARY_CSV_COLUMNS],
       ...(template ? [] : (glossary?.entries ?? []).map(entry => [
         entry.sourceTerm,entry.targetLocale,entry.targetTerm ?? "",entry.ruleType,
-        String(entry.caseSensitive),String(entry.enabled),entry.notes ?? "",
+        String(entry.caseSensitive),String(entry.enabled),entry.notes ?? "",JSON.stringify(entry.linguisticProfile ?? {}),
       ])),
     ];
     const blob = new Blob(["\uFEFF",encodeGlossaryCsv(rows)], {type:"text/csv;charset=utf-8"});
@@ -2431,10 +2446,22 @@ export default function Index() {
 
   const testGlossary = async () => {
     setGlossaryPreview(null);
+    setGlossaryRealPreview(null);
     await runAction("test-glossary",async()=>{
       const result=await apiCall("/api/backend/glossary/preview",{method:"POST",
         body:JSON.stringify({sourceValue:glossaryTestSource,targetLocale:glossaryTestLocale})},false) as GlossaryPreview;
       setGlossaryPreview(result);
+    });
+  };
+
+  const testGlossaryTranslation = async () => {
+    if (!glossaryPreview || glossaryPreview.conflicts.length || glossaryTestSource.trim().length===0 || glossaryTestSource.length>2000) return;
+    if (!window.confirm(uiTranslate("Confirm DeepL glossary test usage?",language))) return;
+    setGlossaryRealPreview(null);
+    await runAction("translate-glossary-preview",async()=>{
+      const result=await apiCall("/api/backend/glossary/translate-preview",{method:"POST",
+        body:JSON.stringify({sourceValue:glossaryTestSource,targetLocale:glossaryTestLocale,confirmProviderUsage:true})},false) as GlossaryRealPreview;
+      setGlossaryRealPreview(result);
     });
   };
 
@@ -4369,6 +4396,8 @@ export default function Index() {
                           setGlossaryDraft((current) => ({
                             ...current,
                             ruleType: event.target.value as GlossaryRuleType,
+                            linguisticProfile: event.target.value==="PREFERRED_TRANSLATION" ? current.linguisticProfile :
+                              {...current.linguisticProfile,mode:"EXACT",feature:"DEFAULT",targetVariants:[]},
                             targetTerm:
                               event.target.value === "DO_NOT_TRANSLATE"
                                 ? ""
@@ -4385,7 +4414,7 @@ export default function Index() {
 
                     <Field label={uiTranslate("Target locale", language)}>
                       <select value={glossaryDraft.targetLocale} style={inputStyle}
-                        onChange={event=>setGlossaryDraft(current=>({...current,targetLocale:event.target.value}))}>
+                        onChange={event=>setGlossaryDraft(current=>({...current,targetLocale:event.target.value,linguisticProfile:{...current.linguisticProfile,mode:"EXACT",feature:"DEFAULT",targetVariants:[]}}))}>
                         {Array.from(new Set(["*", ...glossaryLocales, glossaryDraft.targetLocale])).map(locale=>
                           <option key={locale} value={locale}>{glossaryLocaleName(locale)}</option>)}
                       </select>
@@ -4420,6 +4449,41 @@ export default function Index() {
                       }}
                     />
                   </Field>
+
+                  <div className="aca-glossary-linguistics">
+                    <h3 style={sectionHeadingStyle}><UiText value="Linguistic settings" /></h3>
+                    <Field label={uiTranslate("Linguistic category",language)}>
+                      <select style={inputStyle} value={glossaryDraft.linguisticProfile.category} onChange={event=>setGlossaryDraft(current=>({...current,linguisticProfile:{...current.linguisticProfile,category:event.target.value as GlossaryCategory}}))}>
+                        {GLOSSARY_CATEGORIES.map(value=><option key={value} value={value}>{uiTranslate(`GLOSSARY_CATEGORY_${value}`,language)}</option>)}
+                      </select>
+                    </Field>
+                    <Field label={uiTranslate("Source variants (one per line)",language)}>
+                      <textarea style={{...inputStyle,minHeight:72,resize:"vertical"}} value={glossaryDraft.linguisticProfile.sourceVariants.join("\n")} placeholder={uiTranslate("Optional exact forms of the source phrase",language)}
+                        onChange={event=>setGlossaryDraft(current=>({...current,linguisticProfile:{...current.linguisticProfile,sourceVariants:event.target.value.split("\n")}}))}/>
+                    </Field>
+                    {glossaryDraft.ruleType==="PREFERRED_TRANSLATION" && glossaryDraft.targetLocale!=="*" ? <>
+                      <div className="aca-form-grid-2">
+                        <Field label={uiTranslate("Application mode",language)}>
+                          <select style={inputStyle} value={glossaryDraft.linguisticProfile.mode}
+                            onChange={event=>setGlossaryDraft(current=>({...current,linguisticProfile:{...current.linguisticProfile,mode:event.target.value as GlossaryMode,targetVariants:event.target.value==="EXACT"?[]:current.linguisticProfile.targetVariants}}))}>
+                            {GLOSSARY_MODES.map(value=><option key={value} value={value}>{uiTranslate(`GLOSSARY_MODE_${value}`,language)}</option>)}
+                          </select>
+                        </Field>
+                        <Field label={uiTranslate("Language-specific guidance",language)}>
+                          <select style={inputStyle} value={glossaryDraft.linguisticProfile.feature}
+                            onChange={event=>setGlossaryDraft(current=>({...current,linguisticProfile:{...current.linguisticProfile,feature:event.target.value as GlossaryFeature}}))}>
+                            {glossaryFeatures(glossaryDraft.targetLocale).map(value=><option key={value} value={value}>{uiTranslate(`GLOSSARY_FEATURE_${value}`,language)}</option>)}
+                          </select>
+                        </Field>
+                      </div>
+                      {glossaryDraft.linguisticProfile.feature!=="DEFAULT"?<p className="aca-muted-small">{uiTranslate(`GLOSSARY_HINT_${glossaryDraft.linguisticProfile.feature}`,language)}</p>:null}
+                      {glossaryDraft.linguisticProfile.mode!=="EXACT"?<Field label={uiTranslate("Allowed target variants (one per line)",language)}>
+                        <textarea style={{...inputStyle,minHeight:72,resize:"vertical"}} value={glossaryDraft.linguisticProfile.targetVariants.join("\n")} placeholder={uiTranslate("Add only approved alternative forms",language)}
+                          onChange={event=>setGlossaryDraft(current=>({...current,linguisticProfile:{...current.linguisticProfile,targetVariants:event.target.value.split("\n")}}))}/>
+                      </Field>:null}
+                      <p className="aca-muted-small">{uiTranslate(`GLOSSARY_MODE_HELP_${glossaryDraft.linguisticProfile.mode}`,language)}</p>
+                    </>:<p className="aca-muted-small"><UiText value="Protected, forbidden and all-language rules remain exact." /></p>}
+                  </div>
 
                   <Field label={uiTranslate("Notes", language)}>
                     <textarea
@@ -4490,31 +4554,48 @@ export default function Index() {
                 </div>
               </Card>
 
-              <Card title="Glossary playground" subtitle="Free terminology simulation. No provider calls or Shopify writes.">
+              <Card title="Glossary playground" subtitle="Free terminology simulation and optional real translation. No Shopify writes.">
                 <div className="aca-column-stack">
                   <Field label={uiTranslate("Source text",language)}>
-                    <textarea style={{...inputStyle,minHeight:128,resize:"vertical"}} maxLength={10000} value={glossaryTestSource} disabled={busyAction==="test-glossary"}
-                      onChange={event=>{setGlossaryTestSource(event.target.value);setGlossaryPreview(null);}} />
+                    <textarea style={{...inputStyle,minHeight:128,resize:"vertical"}} maxLength={10000} value={glossaryTestSource} disabled={busyAction==="test-glossary"||busyAction==="translate-glossary-preview"}
+                      onChange={event=>{setGlossaryTestSource(event.target.value);setGlossaryPreview(null);setGlossaryRealPreview(null);}} />
                   </Field>
                   <Field label={uiTranslate("Target locale",language)}>
-                    <select style={inputStyle} value={glossaryTestLocale} disabled={busyAction==="test-glossary"} onChange={event=>{setGlossaryTestLocale(event.target.value);setGlossaryPreview(null);}}>
-                      {glossaryLocales.filter(l=>l!=="*").map(locale=><option key={locale} value={locale}>{glossaryLocaleName(locale)}</option>)}
+                    <select style={inputStyle} value={glossaryTestLocale} disabled={busyAction==="test-glossary"||busyAction==="translate-glossary-preview"} onChange={event=>{setGlossaryTestLocale(event.target.value);setGlossaryPreview(null);setGlossaryRealPreview(null);}}>
+                      {glossaryLocales.filter(l=>l!=="*" && l.split("-")[0]!==glossary?.sourceLocale.split("-")[0]).map(locale=><option key={locale} value={locale}>{glossaryLocaleName(locale)}</option>)}
                     </select>
                   </Field>
-                  <ActionButton label="Test glossary" actionKey="test-glossary" busyAction={busyAction} disabled={!glossaryTestSource.trim()||!glossary} primary onClick={()=>void testGlossary()}/>
+                  <ActionButton label="Test glossary" actionKey="test-glossary" busyAction={busyAction} disabled={!glossaryTestSource.trim()||!glossary||Boolean(busyAction)||glossaryTestLocale.split("-")[0]===glossary?.sourceLocale.split("-")[0]} primary onClick={()=>void testGlossary()}/>
                   {glossaryPreview ? <>
                     <h3 style={sectionHeadingStyle}><UiText value="Matched rules" /></h3>
                     <div className="aca-glossary-result">
                       {glossaryPreview.selected.length===0?<UiText value="No matching rules" />:glossaryPreview.selected.map((match,i)=><div key={i}>
                         <strong>{match.text}</strong> · {glossaryLocaleName(match.rule.targetLocale)} · <GlossaryRuleBadge rule={match.rule.ruleType}/>
-                        <div className="aca-muted-small">{match.rule.targetTerm??match.text}</div>
+                        <div className="aca-muted-small">{match.rule.targetTerm??match.text} · {uiTranslate(`GLOSSARY_MODE_${match.rule.linguisticProfile?.mode??"EXACT"}`,language)}</div>
+                        {match.rule.linguisticProfile?.targetVariants?.length?<div className="aca-muted-small">{uiTranslate("Allowed variants",language)}: {match.rule.linguisticProfile.targetVariants.join(" · ")}</div>:null}
                       </div>)}
                     </div>
                     <h3 style={sectionHeadingStyle}><UiText value="Terminology-only preview" /></h3>
                     <div className="aca-glossary-preview">{glossaryPreview.preview}</div>
                     {glossaryPreview.suppressed.length>0?<InfoCallout tone="blue"><UiText value="Overlapping or less specific rules not applied" />: {Array.from(new Set(glossaryPreview.suppressed.map(m=>m.rule.sourceTerm))).join(", ")}</InfoCallout>:null}
                     {glossaryPreview.conflicts.length>0?<InfoCallout tone="orange"><UiText value="Conflicting rules: automatic approval blocked" />: {Array.from(new Set(glossaryPreview.conflicts.map(m=>m.rule.sourceTerm))).join(", ")}</InfoCallout>:<Pill text={uiTranslate("No conflicts detected",language)} tone="green"/>}
-                    <p className="aca-muted-small"><UiText value="Unmatched text is not translated in this preview." /></p>
+                    <p className="aca-muted-small"><UiText value="Unmatched text is not translated in this preview." /> <UiText value="Flexible rules show the canonical example, not the final grammatical form." /></p>
+                    <div className="aca-glossary-real-preview">
+                      <h3 style={sectionHeadingStyle}><UiText value="Full translation preview" /> · {glossaryLocaleName(glossaryTestLocale)}</h3>
+                      <p className="aca-muted-small"><UiText value="DeepL preview consumes provider quota. No jobs, approvals or Shopify writes." /></p>
+                      <ActionButton label="Translate with DeepL" actionKey="translate-glossary-preview" busyAction={busyAction} disabled={Boolean(busyAction)||glossaryPreview.conflicts.length>0||glossaryTestSource.length>2000} onClick={()=>void testGlossaryTranslation()}/>
+                      <p className="aca-muted-small">{glossaryTestSource.length}/2000 · <UiText value="Real translation character limit" /></p>
+                      {glossaryRealPreview?<div className="aca-column-stack">
+                        <div className="aca-glossary-preview">{glossaryRealPreview.text}</div>
+                        <div className="aca-actions">
+                          <Pill text={glossaryRealPreview.validation.errorCount?uiTranslate("Validation errors",language):glossaryRealPreview.validation.warningCount?uiTranslate("Human review required",language):uiTranslate("Validation passed",language)} tone={glossaryRealPreview.validation.errorCount||glossaryRealPreview.validation.warningCount?"orange":"green"}/>
+                          <Pill text="DeepL" tone="blue"/>
+                        </div>
+                        <p className="aca-muted-small">{uiTranslate("Billed characters",language)}: {glossaryRealPreview.billedCharacters??"—"} · {uiTranslate("Estimated cost",language)}: {glossaryRealPreview.estimatedCostUsd===null?"—":`$${glossaryRealPreview.estimatedCostUsd.toFixed(6)}`}</p>
+                        {!glossaryRealPreview.usageRecorded?<InfoCallout tone="orange"><UiText value="Usage update failed; the reserved event remains unknown." /></InfoCallout>:null}
+                        {glossaryRealPreview.validation.issues.map((issue,i)=><div key={i} className="aca-muted-small">{uiTranslate(issue.code,language)}{issue.sourceTerm?` · ${issue.sourceTerm}`:""}{issue.expected?.length?` · ${issue.expected.join(" / ")}`:""}</div>)}
+                      </div>:null}
+                    </div>
                   </>:null}
                 </div>
               </Card>
@@ -4615,6 +4696,7 @@ export default function Index() {
                             {entry.notes ? (
                               <div className="aca-muted-small">{entry.notes}</div>
                             ) : null}
+                            {entry.linguisticProfile?.sourceVariants?.length?<div className="aca-muted-small">{uiTranslate("Source variants",language)}: {entry.linguisticProfile.sourceVariants.join(" · ")}</div>:null}
                           </td>
                           <td style={tableBodyCellStyle}>
                             {glossaryLocaleName(entry.targetLocale)}
@@ -4623,9 +4705,11 @@ export default function Index() {
                             {entry.ruleType === "DO_NOT_TRANSLATE"
                               ? uiTranslate("Keep source unchanged",language)
                               : entry.targetTerm ?? "—"}
+                            {entry.linguisticProfile?.targetVariants?.length?<div className="aca-muted-small">{uiTranslate("Allowed variants",language)}: {entry.linguisticProfile.targetVariants.join(" · ")}</div>:null}
                           </td>
                           <td style={tableBodyCellStyle}>
                             <GlossaryRuleBadge rule={entry.ruleType} />
+                            <div className="aca-muted-small">{uiTranslate(`GLOSSARY_CATEGORY_${entry.linguisticProfile?.category??"TERM"}`,language)} · {uiTranslate(`GLOSSARY_MODE_${entry.linguisticProfile?.mode??"EXACT"}`,language)}</div>
                             {entry.caseSensitive ? (
                               <div className="aca-muted-small"><UiText value="Case sensitive" /></div>
                             ) : null}
@@ -4728,7 +4812,7 @@ export default function Index() {
                     </tr></thead>
                     <tbody>{(usageSummary.byStage ?? []).map((row) => (
                       <tr key={row.stage}>
-                        <td style={tableBodyCellStyle}>{row.stage === "TRANSLATION" ? (language === "it" ? "Traduzione" : "Translation") : row.stage === "AI_REVIEW" ? (language === "it" ? "Revisione IA" : "AI review") : row.stage}</td>
+                        <td style={tableBodyCellStyle}>{row.stage === "TRANSLATION" ? (language === "it" ? "Traduzione" : "Translation") : row.stage === "AI_REVIEW" ? (language === "it" ? "Revisione IA" : "AI review") : row.stage==="GLOSSARY_PREVIEW"?uiTranslate("Glossary test",language):row.stage}</td>
                         <td style={tableBodyCellStyle}>{row.events}</td>
                         <td style={tableBodyCellStyle}>{row.billedCharacters.toLocaleString()}</td>
                         <td style={tableBodyCellStyle}>{row.inputTokens.toLocaleString()}</td>
@@ -5146,7 +5230,7 @@ export default function Index() {
                     <table className="aca-pricing-table"><thead><tr><th><UiText value="Time (UTC)" /></th><th><UiText value="Provider" /></th><th><UiText value="Model" /></th><th><UiText value="Stage" /></th><th><UiText value="Category" /></th><th><UiText value="Fallback" /></th></tr></thead><tbody>
                       {(aiBudget.recentFailures ?? []).map((entry) => <tr key={entry.id}>
                         <td>{new Date(entry.createdAt).toLocaleString("en-GB", { timeZone: "UTC" })}</td>
-                        <td>{entry.provider}</td><td>{entry.model ?? "—"}</td><td>{entry.stage}</td><td>{entry.category}</td><td>{entry.fallback ? (language === "it" ? "Sì" : "Yes") : "No"}</td>
+                        <td>{entry.provider}</td><td>{entry.model ?? "—"}</td><td>{entry.stage==="GLOSSARY_PREVIEW"?uiTranslate("Glossary test",language):entry.stage}</td><td>{entry.category}</td><td>{entry.fallback ? (language === "it" ? "Sì" : "Yes") : "No"}</td>
                       </tr>)}
                     </tbody></table>
                     {!aiBudget.recentFailures?.length ? <p className="aca-muted-small"><UiText value="No recorded provider failures this month." /></p> : null}
@@ -6268,6 +6352,8 @@ const responsiveCss = `
   .aca-glossary-workspace .aca-glossary-import:hover:not(:disabled) { background:${ACA.success}; }
   .aca-glossary-workspace .aca-item-table-wrap { overflow:auto; }
   .aca-glossary-toolbar { margin: 14px 0; }
+  .aca-glossary-linguistics { display:grid; gap:12px; padding:14px; border:1px solid ${ACA.line}; border-radius:12px; }
+  .aca-glossary-real-preview { display:grid; gap:12px; border-top:1px solid ${ACA.line}; padding-top:16px; }
   .aca-glossary-preview { background:${ACA.greenSoft}; padding:12px; border-radius:10px; white-space:pre-wrap; overflow-wrap:anywhere; }
   .aca-glossary-result { max-height:240px; overflow:auto; display:grid; gap:8px; overflow-wrap:anywhere; }
   .aca-glossary-csv-preview { border:1px solid ${ACA.line}; border-radius:12px; padding:14px; margin-bottom:14px; }

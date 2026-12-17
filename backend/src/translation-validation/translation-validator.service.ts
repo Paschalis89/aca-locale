@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-import { analyzeGlossaryText, countGlossaryTerms, glossaryTermMatches } from '../glossary/glossary-rule.utils.js';
+import { analyzeGlossaryText, glossaryTermSpans, glossaryRuleMode, glossaryAllowedTargets, glossaryTermMatches } from '../glossary/glossary-rule.utils.js';
 import { inspectShopifyHtml } from './html-safety.js';
 
 import type {
@@ -11,7 +11,7 @@ import type {
 
 @Injectable()
 export class TranslationValidatorService {
-  private readonly version = 'deterministic-v4-glossary-overlap';
+  private readonly version = 'deterministic-v5-linguistic-profile';
 
   validate(input: TranslationValidationInput): TranslationValidationResult {
     const issues: TranslationValidationIssue[] = [];
@@ -92,7 +92,8 @@ export class TranslationValidatorService {
         glossaryEntryId: hit.rule.id, sourceTerm: hit.rule.sourceTerm, targetTerm: hit.rule.targetTerm,
       });
     }
-    const requirements = new Map<string, { term: string; count: number; rule: (typeof analysis.selected)[number]['rule'] }>();
+    const requirements = new Map<string, { terms: string[]; count: number; rule: (typeof analysis.selected)[number]['rule']; flexible: boolean; compoundBoundary:boolean }>();
+    const reviewed = new Set<string>();
     for (const hit of analysis.selected) {
       const rule = hit.rule;
       if (rule.ruleType === 'FORBIDDEN_TRANSLATION') {
@@ -104,19 +105,36 @@ export class TranslationValidatorService {
         }
         continue;
       }
-      const term = rule.ruleType === 'DO_NOT_TRANSLATE' ? hit.text : rule.targetTerm;
-      if (!term) continue;
-      const key = JSON.stringify([rule.caseSensitive, rule.caseSensitive ? term : term.toLowerCase()]);
+      const mode = glossaryRuleMode(rule);
+      // A context-sensitive lexical match cannot demonstrate grammatical correctness.
+      // Even if all approved variants are present, never grant strict auto-approval.
+      if (mode === 'CONTEXTUAL' && !reviewed.has(rule.id)) {
+        reviewed.add(rule.id);
+        issues.push({code:'GLOSSARY_CONTEXT_REVIEW_REQUIRED',severity:'WARNING',
+          message:`Contextual glossary rule "${rule.sourceTerm}" requires human review.`,
+          glossaryEntryId:rule.id,sourceTerm:rule.sourceTerm,targetTerm:rule.targetTerm});
+      }
+      const terms = glossaryAllowedTargets(rule,hit.text);
+      if (!terms.length) continue;
+      const compoundBoundary = rule.linguisticProfile?.feature==='HYPHENATED_COMPOUND';
+      const key = JSON.stringify([rule.caseSensitive, compoundBoundary, [...new Set(terms.map(term=>rule.caseSensitive?term:term.toLowerCase()))].sort()]);
       const current = requirements.get(key);
-      if (current) current.count++;
-      else requirements.set(key, { term, count: 1, rule });
+      if (current) { current.count++; current.flexible ||= mode!=='EXACT'; }
+      else requirements.set(key, {terms,count:1,rule,flexible:mode!=='EXACT',compoundBoundary});
     }
-    for (const { term, count, rule } of requirements.values()) {
-      if (countGlossaryTerms(translated, term, rule.caseSensitive) < count) {
+    const used: {start:number;end:number}[] = [];
+    // Preserve legacy exact counting, but an occurrence already required by
+    // an exact rule cannot also satisfy a distinct flexible rule.
+    const groups = [...requirements.values()].sort((a,b)=>Number(a.flexible)-Number(b.flexible)||a.terms.length-b.terms.length);
+    for (const {terms,count,rule,flexible,compoundBoundary} of groups) {
+      const spans = glossaryTermSpans(translated,terms,rule.caseSensitive,compoundBoundary);
+      const available = flexible ? spans.filter(s=>!used.some(u=>u.start<s.end&&s.start<u.end)) : spans;
+      used.push(...available.slice(0,count));
+      if (available.length < count) {
         issues.push({
           code: rule.ruleType === 'DO_NOT_TRANSLATE' ? 'GLOSSARY_PROTECTED_TERM_CHANGED' : 'GLOSSARY_REQUIRED_TERM_MISSING',
-          severity: 'ERROR', message: `Glossary requires ${count} occurrence(s) of "${term}".`,
-          expected: [term], actual: [], glossaryEntryId: rule.id, sourceTerm: rule.sourceTerm, targetTerm: rule.targetTerm,
+          severity: 'ERROR', message: `Glossary requires ${count} occurrence(s) of ${terms.map(t=>JSON.stringify(t)).join(' or ')}.`,
+          expected: terms, actual: [], glossaryEntryId: rule.id, sourceTerm: rule.sourceTerm, targetTerm: rule.targetTerm,
         });
       }
     }

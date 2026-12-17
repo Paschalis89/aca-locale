@@ -326,7 +326,7 @@ describe('TranslationValidatorService', () => {
     });
 
     expect(result.passed).toBe(true);
-    expect(result.version).toBe('deterministic-v4-glossary-overlap');
+    expect(result.version).toBe('deterministic-v5-linguistic-profile');
   });
 
 });
@@ -376,5 +376,21 @@ describe('12E glossary occurrence validation', () => {
   it('fails leaked or duplicated provider tokens',()=>{
     const result=validator.validate({sourceLocale:'it',targetLocale:'en',sourceValue:'Vietri',translatedValue:'Vietri sul Mare, Italy __ACA_GLOSSARY_0__',glossaryRules:rules});
     expect(result.issues).toContainEqual(expect.objectContaining({code:'GLOSSARY_TOKEN_UNRESOLVED',severity:'ERROR'}));
+  });
+});
+
+
+describe('12G contextual terminology', () => {
+  const validator = new TranslationValidatorService();
+  const base = {id:'paint',glossaryId:'g',glossaryName:'Master',sourceTerm:'dipinto a mano',targetLocale:'en',targetTerm:'hand-painted',ruleType:'PREFERRED_TRANSLATION' as const,caseSensitive:false,notes:null};
+  const profile = {category:'COMPOUND_ADJECTIVE' as const,mode:'VARIANTS' as const,feature:'HYPHENATED_COMPOUND' as const,sourceVariants:['dipinta a mano','dipinte a mano'],targetVariants:['painted by hand']};
+  const validate = (sourceValue:string, translatedValue:string, mode:'VARIANTS'|'CONTEXTUAL'='VARIANTS') => validator.validate({sourceValue,translatedValue,sourceLocale:'it',targetLocale:'en',glossaryRules:[{...base,linguisticProfile:{...profile,mode}}]});
+  it('counts explicit source aliases and both allowed target forms without double counting',()=>{
+    expect(validate('Ceramica dipinta a mano e piatto dipinto a mano','Hand-painted ceramic and a plate painted by hand').issues.some(i=>i.code==='GLOSSARY_REQUIRED_TERM_MISSING')).toBe(false);
+    expect(validate('Ceramica dipinta a mano e piatto dipinto a mano','Hand-painted ceramic and plate').issues).toContainEqual(expect.objectContaining({code:'GLOSSARY_REQUIRED_TERM_MISSING',severity:'ERROR'}));
+  });
+  it('holds contextual translations in review even when the allowed term is present',()=>{
+    expect(validate('Ceramica dipinta a mano','Hand-painted ceramic','CONTEXTUAL').issues).toContainEqual(expect.objectContaining({code:'GLOSSARY_CONTEXT_REVIEW_REQUIRED',severity:'WARNING'}));
+    expect(validate('Ceramica dipinta a mano','Ceramic made by artisans','CONTEXTUAL').issues).toContainEqual(expect.objectContaining({code:'GLOSSARY_REQUIRED_TERM_MISSING',severity:'ERROR'}));
   });
 });

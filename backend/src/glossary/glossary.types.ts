@@ -1,3 +1,5 @@
+import type { GlossaryLinguisticProfile } from './glossary-rule.utils.js';
+
 export type GlossaryRuleType =
   | 'DO_NOT_TRANSLATE'
   | 'PREFERRED_TRANSLATION'
@@ -22,6 +24,8 @@ export type ResolvedGlossaryRule = {
   enabled?: boolean;
 
   notes: string | null;
+
+  linguisticProfile?: GlossaryLinguisticProfile;
 };
 
 export type GlossaryProtection = {

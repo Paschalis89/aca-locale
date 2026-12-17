@@ -85,7 +85,8 @@ export type TranslationJobItemStatus = (typeof TranslationJobItemStatus)[keyof t
 
 export const TranslationUsageStage = {
   TRANSLATION: 'TRANSLATION',
-  AI_REVIEW: 'AI_REVIEW'
+  AI_REVIEW: 'AI_REVIEW',
+  GLOSSARY_PREVIEW: 'GLOSSARY_PREVIEW'
 } as const
 
 export type TranslationUsageStage = (typeof TranslationUsageStage)[keyof typeof TranslationUsageStage]

@@ -62,6 +62,7 @@ export type GlossaryEntryCountAggregateOutputType = {
   caseSensitive: number
   enabled: number
   notes: number
+  linguisticProfile: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -106,6 +107,7 @@ export type GlossaryEntryCountAggregateInputType = {
   caseSensitive?: true
   enabled?: true
   notes?: true
+  linguisticProfile?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -193,6 +195,7 @@ export type GlossaryEntryGroupByOutputType = {
   caseSensitive: boolean
   enabled: boolean
   notes: string | null
+  linguisticProfile: runtime.JsonValue
   createdAt: Date
   updatedAt: Date
   _count: GlossaryEntryCountAggregateOutputType | null
@@ -228,6 +231,7 @@ export type GlossaryEntryWhereInput = {
   caseSensitive?: Prisma.BoolFilter<"GlossaryEntry"> | boolean
   enabled?: Prisma.BoolFilter<"GlossaryEntry"> | boolean
   notes?: Prisma.StringNullableFilter<"GlossaryEntry"> | string | null
+  linguisticProfile?: Prisma.JsonFilter<"GlossaryEntry">
   createdAt?: Prisma.DateTimeFilter<"GlossaryEntry"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"GlossaryEntry"> | Date | string
   glossary?: Prisma.XOR<Prisma.GlossaryScalarRelationFilter, Prisma.GlossaryWhereInput>
@@ -243,6 +247,7 @@ export type GlossaryEntryOrderByWithRelationInput = {
   caseSensitive?: Prisma.SortOrder
   enabled?: Prisma.SortOrder
   notes?: Prisma.SortOrderInput | Prisma.SortOrder
+  linguisticProfile?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   glossary?: Prisma.GlossaryOrderByWithRelationInput
@@ -262,6 +267,7 @@ export type GlossaryEntryWhereUniqueInput = Prisma.AtLeast<{
   caseSensitive?: Prisma.BoolFilter<"GlossaryEntry"> | boolean
   enabled?: Prisma.BoolFilter<"GlossaryEntry"> | boolean
   notes?: Prisma.StringNullableFilter<"GlossaryEntry"> | string | null
+  linguisticProfile?: Prisma.JsonFilter<"GlossaryEntry">
   createdAt?: Prisma.DateTimeFilter<"GlossaryEntry"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"GlossaryEntry"> | Date | string
   glossary?: Prisma.XOR<Prisma.GlossaryScalarRelationFilter, Prisma.GlossaryWhereInput>
@@ -277,6 +283,7 @@ export type GlossaryEntryOrderByWithAggregationInput = {
   caseSensitive?: Prisma.SortOrder
   enabled?: Prisma.SortOrder
   notes?: Prisma.SortOrderInput | Prisma.SortOrder
+  linguisticProfile?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.GlossaryEntryCountOrderByAggregateInput
@@ -297,6 +304,7 @@ export type GlossaryEntryScalarWhereWithAggregatesInput = {
   caseSensitive?: Prisma.BoolWithAggregatesFilter<"GlossaryEntry"> | boolean
   enabled?: Prisma.BoolWithAggregatesFilter<"GlossaryEntry"> | boolean
   notes?: Prisma.StringNullableWithAggregatesFilter<"GlossaryEntry"> | string | null
+  linguisticProfile?: Prisma.JsonWithAggregatesFilter<"GlossaryEntry">
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"GlossaryEntry"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"GlossaryEntry"> | Date | string
 }
@@ -310,6 +318,7 @@ export type GlossaryEntryCreateInput = {
   caseSensitive?: boolean
   enabled?: boolean
   notes?: string | null
+  linguisticProfile?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   glossary: Prisma.GlossaryCreateNestedOneWithoutEntriesInput
@@ -325,6 +334,7 @@ export type GlossaryEntryUncheckedCreateInput = {
   caseSensitive?: boolean
   enabled?: boolean
   notes?: string | null
+  linguisticProfile?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -338,6 +348,7 @@ export type GlossaryEntryUpdateInput = {
   caseSensitive?: Prisma.BoolFieldUpdateOperationsInput | boolean
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   notes?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  linguisticProfile?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   glossary?: Prisma.GlossaryUpdateOneRequiredWithoutEntriesNestedInput
@@ -353,6 +364,7 @@ export type GlossaryEntryUncheckedUpdateInput = {
   caseSensitive?: Prisma.BoolFieldUpdateOperationsInput | boolean
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   notes?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  linguisticProfile?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -367,6 +379,7 @@ export type GlossaryEntryCreateManyInput = {
   caseSensitive?: boolean
   enabled?: boolean
   notes?: string | null
+  linguisticProfile?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -380,6 +393,7 @@ export type GlossaryEntryUpdateManyMutationInput = {
   caseSensitive?: Prisma.BoolFieldUpdateOperationsInput | boolean
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   notes?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  linguisticProfile?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -394,6 +408,7 @@ export type GlossaryEntryUncheckedUpdateManyInput = {
   caseSensitive?: Prisma.BoolFieldUpdateOperationsInput | boolean
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   notes?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  linguisticProfile?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -425,6 +440,7 @@ export type GlossaryEntryCountOrderByAggregateInput = {
   caseSensitive?: Prisma.SortOrder
   enabled?: Prisma.SortOrder
   notes?: Prisma.SortOrder
+  linguisticProfile?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -512,6 +528,7 @@ export type GlossaryEntryCreateWithoutGlossaryInput = {
   caseSensitive?: boolean
   enabled?: boolean
   notes?: string | null
+  linguisticProfile?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -525,6 +542,7 @@ export type GlossaryEntryUncheckedCreateWithoutGlossaryInput = {
   caseSensitive?: boolean
   enabled?: boolean
   notes?: string | null
+  linguisticProfile?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -568,6 +586,7 @@ export type GlossaryEntryScalarWhereInput = {
   caseSensitive?: Prisma.BoolFilter<"GlossaryEntry"> | boolean
   enabled?: Prisma.BoolFilter<"GlossaryEntry"> | boolean
   notes?: Prisma.StringNullableFilter<"GlossaryEntry"> | string | null
+  linguisticProfile?: Prisma.JsonFilter<"GlossaryEntry">
   createdAt?: Prisma.DateTimeFilter<"GlossaryEntry"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"GlossaryEntry"> | Date | string
 }
@@ -581,6 +600,7 @@ export type GlossaryEntryCreateManyGlossaryInput = {
   caseSensitive?: boolean
   enabled?: boolean
   notes?: string | null
+  linguisticProfile?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -594,6 +614,7 @@ export type GlossaryEntryUpdateWithoutGlossaryInput = {
   caseSensitive?: Prisma.BoolFieldUpdateOperationsInput | boolean
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   notes?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  linguisticProfile?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -607,6 +628,7 @@ export type GlossaryEntryUncheckedUpdateWithoutGlossaryInput = {
   caseSensitive?: Prisma.BoolFieldUpdateOperationsInput | boolean
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   notes?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  linguisticProfile?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -620,6 +642,7 @@ export type GlossaryEntryUncheckedUpdateManyWithoutGlossaryInput = {
   caseSensitive?: Prisma.BoolFieldUpdateOperationsInput | boolean
   enabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   notes?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  linguisticProfile?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -636,6 +659,7 @@ export type GlossaryEntrySelect<ExtArgs extends runtime.Types.Extensions.Interna
   caseSensitive?: boolean
   enabled?: boolean
   notes?: boolean
+  linguisticProfile?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   glossary?: boolean | Prisma.GlossaryDefaultArgs<ExtArgs>
@@ -651,6 +675,7 @@ export type GlossaryEntrySelectCreateManyAndReturn<ExtArgs extends runtime.Types
   caseSensitive?: boolean
   enabled?: boolean
   notes?: boolean
+  linguisticProfile?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   glossary?: boolean | Prisma.GlossaryDefaultArgs<ExtArgs>
@@ -666,6 +691,7 @@ export type GlossaryEntrySelectUpdateManyAndReturn<ExtArgs extends runtime.Types
   caseSensitive?: boolean
   enabled?: boolean
   notes?: boolean
+  linguisticProfile?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   glossary?: boolean | Prisma.GlossaryDefaultArgs<ExtArgs>
@@ -681,11 +707,12 @@ export type GlossaryEntrySelectScalar = {
   caseSensitive?: boolean
   enabled?: boolean
   notes?: boolean
+  linguisticProfile?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type GlossaryEntryOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "glossaryId" | "sourceTerm" | "targetLocale" | "targetTerm" | "ruleType" | "caseSensitive" | "enabled" | "notes" | "createdAt" | "updatedAt", ExtArgs["result"]["glossaryEntry"]>
+export type GlossaryEntryOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "glossaryId" | "sourceTerm" | "targetLocale" | "targetTerm" | "ruleType" | "caseSensitive" | "enabled" | "notes" | "linguisticProfile" | "createdAt" | "updatedAt", ExtArgs["result"]["glossaryEntry"]>
 export type GlossaryEntryInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   glossary?: boolean | Prisma.GlossaryDefaultArgs<ExtArgs>
 }
@@ -717,6 +744,7 @@ export type $GlossaryEntryPayload<ExtArgs extends runtime.Types.Extensions.Inter
     caseSensitive: boolean
     enabled: boolean
     notes: string | null
+    linguisticProfile: runtime.JsonValue
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["glossaryEntry"]>
@@ -1152,6 +1180,7 @@ export interface GlossaryEntryFieldRefs {
   readonly caseSensitive: Prisma.FieldRef<"GlossaryEntry", 'Boolean'>
   readonly enabled: Prisma.FieldRef<"GlossaryEntry", 'Boolean'>
   readonly notes: Prisma.FieldRef<"GlossaryEntry", 'String'>
+  readonly linguisticProfile: Prisma.FieldRef<"GlossaryEntry", 'Json'>
   readonly createdAt: Prisma.FieldRef<"GlossaryEntry", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"GlossaryEntry", 'DateTime'>
 }

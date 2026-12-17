@@ -1,3 +1,53 @@
+// BEGIN LANGUAGE PROFILE (mirrored in app/lib/glossary-csv.ts)
+export const GLOSSARY_CATEGORIES = ['TERM','PROPER_NAME','BRAND','ADJECTIVE','COMPOUND_ADJECTIVE','COMPOUND_NOUN','VERB','IDIOM','TECHNICAL'] as const;
+export const GLOSSARY_MODES = ['EXACT','VARIANTS','CONTEXTUAL'] as const;
+export const LANGUAGE_FEATURES = {
+  en: ['HYPHENATED_COMPOUND','DIALECT','INFLECTION'],
+  de: ['COMPOUND_WORD','NOUN_CAPITALIZATION','INFLECTION'],
+  fr: ['AGREEMENT','ELISION','INFLECTION'],
+  es: ['AGREEMENT','INFLECTION'],
+  it: ['AGREEMENT','ELISION','INFLECTION'],
+  pt: ['AGREEMENT','DIALECT','INFLECTION'],
+  ja: ['SCRIPT','TRANSLITERATION','SEGMENTATION'],
+  zh: ['SCRIPT','SEGMENTATION','TRANSLITERATION'],
+} as const;
+export type GlossaryCategory = typeof GLOSSARY_CATEGORIES[number];
+export type GlossaryMode = typeof GLOSSARY_MODES[number];
+export type GlossaryFeature = 'DEFAULT' | typeof LANGUAGE_FEATURES[keyof typeof LANGUAGE_FEATURES][number];
+export type GlossaryLinguisticProfile = {
+  category: GlossaryCategory;
+  mode: GlossaryMode;
+  feature: GlossaryFeature;
+  sourceVariants: string[];
+  targetVariants: string[];
+};
+export function glossaryFeatures(locale: string): GlossaryFeature[] {
+  const language = locale.trim().toLowerCase().replace(/_/g,'-').split('-')[0];
+  return ['DEFAULT', ...(Object.hasOwn(LANGUAGE_FEATURES,language) ? LANGUAGE_FEATURES[language as keyof typeof LANGUAGE_FEATURES] : [])];
+}
+export const defaultLinguisticProfile = (): GlossaryLinguisticProfile => ({
+  category:'TERM',mode:'EXACT',feature:'DEFAULT',sourceVariants:[],targetVariants:[],
+});
+export function normalizeLinguisticProfile(value: unknown, ruleType: string, locale: string): GlossaryLinguisticProfile {
+  if (value === undefined) return defaultLinguisticProfile();
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid linguistic profile');
+  const obj = value as Record<string,unknown>;
+  if (Object.keys(obj).some(k=>!['category','mode','feature','sourceVariants','targetVariants'].includes(k))) throw new Error('Invalid linguistic profile');
+  const category = obj.category ?? 'TERM', mode = obj.mode ?? 'EXACT', feature = obj.feature ?? 'DEFAULT';
+  if (!GLOSSARY_CATEGORIES.some(v=>v===category) || !GLOSSARY_MODES.some(v=>v===mode) || !glossaryFeatures(locale).some(v=>v===feature)) throw new Error('Invalid linguistic profile for selected language');
+  const variants = (raw: unknown, max: number): string[] => {
+    if (raw === undefined) return [];
+    if (!Array.isArray(raw) || raw.length>20 || raw.some(v=>typeof v!=='string'||!v.trim()||v.trim().length>max||/[\r\n\u0000]/u.test(v))) throw new Error('Invalid glossary variants (max 20)');
+    return [...new Set((raw as string[]).map(v=>v.trim()))];
+  };
+  const sourceVariants = variants(obj.sourceVariants,500), targetVariants = variants(obj.targetVariants,1000);
+  if ((mode!=='EXACT'||feature!=='DEFAULT'||targetVariants.length>0) && (ruleType!=='PREFERRED_TRANSLATION'||locale==='*')) throw new Error('Linguistic adaptations require a mandatory translation and a specific language');
+  if (mode==='EXACT' && targetVariants.length) throw new Error('Exact mode cannot have target variants');
+  if (mode==='VARIANTS' && !targetVariants.length) throw new Error('Add at least one allowed target variant');
+  return {category:category as GlossaryCategory,mode:mode as GlossaryMode,feature:feature as GlossaryFeature,sourceVariants,targetVariants};
+}
+// END LANGUAGE PROFILE
+
 import type { GlossaryProtection, ResolvedGlossaryRule } from './glossary.types.js';
 
 export function normalizeGlossaryLocale(value: string) {
@@ -35,9 +85,38 @@ function structuralSegments(value: string) {
   if (cursor < value.length) segments.push({ text: value.slice(cursor), start: cursor });
   return segments;
 }
+type TermSpan = { start:number; end:number };
+export function glossaryTermSpans(value: string, terms: string[], caseSensitive: boolean, compoundBoundary = false): TermSpan[] {
+  const hits: TermSpan[] = [];
+  for (const segment of structuralSegments(value)) {
+    for (const term of new Set(terms.filter(t=>t.trim()))) {
+      for (const hit of segment.text.matchAll(termRegex(term,caseSensitive))) {
+        const offset=hit.index??0;
+        const start = segment.start + offset;
+        // A selected compound is a complete form, not a component of a
+        // larger hyphen-linked word. Never rewrite hyphens globally.
+        if (compoundBoundary && (/[\p{L}\p{M}\p{N}][-‐‑]$/u.test(segment.text.slice(0,offset)) ||
+            /^[-‐‑][\p{L}\p{M}\p{N}]/u.test(segment.text.slice(offset+hit[0].length)))) continue;
+        hits.push({start,end:start+hit[0].length});
+      }
+    }
+  }
+  // Match complete, non-overlapping occurrences; longest form owns a span.
+  const selected: TermSpan[] = [];
+  for (const hit of hits.sort((a,b)=>(b.end-b.start)-(a.end-a.start)||a.start-b.start)) {
+    if (!selected.some(s=>s.start<hit.end&&hit.start<s.end)) selected.push(hit);
+  }
+  return selected.sort((a,b)=>a.start-b.start);
+}
 export function countGlossaryTerms(value: string, term: string, caseSensitive: boolean) {
-  if (!term.trim()) return 0;
-  return structuralSegments(value).reduce((sum, segment) => sum + Array.from(segment.text.matchAll(termRegex(term, caseSensitive))).length, 0);
+  return glossaryTermSpans(value,[term],caseSensitive).length;
+}
+export function glossaryRuleMode(rule: ResolvedGlossaryRule) {
+  return rule.ruleType === 'PREFERRED_TRANSLATION' ? rule.linguisticProfile?.mode ?? 'EXACT' : 'EXACT';
+}
+export function glossaryAllowedTargets(rule: ResolvedGlossaryRule, sourceMatch: string) {
+  if (rule.ruleType === 'DO_NOT_TRANSLATE') return [sourceMatch];
+  return [...new Set([rule.targetTerm ?? '', ...(glossaryRuleMode(rule)==='EXACT' ? [] : rule.linguisticProfile?.targetVariants ?? [])].filter(Boolean))];
 }
 export function glossaryTermMatches(value: string, term: string, caseSensitive: boolean) {
   return countGlossaryTerms(value, term, caseSensitive) > 0;
@@ -63,10 +142,19 @@ export function analyzeGlossaryText(rules: ResolvedGlossaryRule[], source: strin
     if (rule.enabled === false || !rule.sourceTerm.trim()) continue;
     const rank = targetLocale ? localeRank(rule.targetLocale, locales) : 0;
     if (rank < 0) continue;
+    const variants = [...new Set([rule.sourceTerm, ...(rule.linguisticProfile?.sourceVariants ?? [])])];
     for (const segment of segments) {
-      for (const hit of segment.text.matchAll(termRegex(rule.sourceTerm, rule.caseSensitive))) {
-        const start = segment.start + (hit.index ?? 0);
-        matches.push({ start, end: start + hit[0].length, text: hit[0], rule, localeRank: rank });
+      const seen = new Set<string>();
+      for (const term of variants) {
+        if (!term.trim()) continue;
+        for (const hit of segment.text.matchAll(termRegex(term, rule.caseSensitive))) {
+          const start = segment.start + (hit.index ?? 0);
+          const end = start + hit[0].length;
+          const key = `${start}:${end}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          matches.push({ start, end, text: hit[0], rule, localeRank: rank });
+        }
       }
     }
   }
@@ -80,7 +168,9 @@ export function analyzeGlossaryText(rules: ResolvedGlossaryRule[], source: strin
     if (!owner) { selected.push(hit); continue; }
     suppressed.push(hit);
     if (owner.start === hit.start && owner.end === hit.end && owner.localeRank === hit.localeRank &&
-        replacement(owner) !== replacement(hit)) {
+        (replacement(owner) !== replacement(hit) ||
+         glossaryRuleMode(owner.rule) !== glossaryRuleMode(hit.rule) ||
+         JSON.stringify(glossaryAllowedTargets(owner.rule,owner.text).sort()) !== JSON.stringify(glossaryAllowedTargets(hit.rule,hit.text).sort()))) {
       conflicts.push(owner, hit);
     }
   }
@@ -93,7 +183,7 @@ export function analyzeGlossaryText(rules: ResolvedGlossaryRule[], source: strin
     if (equivalent) suppressed.push(hit); else forbidden.push(hit);
   }
   for (const hit of selected) {
-    if (forbidden.some(f => f.rule.targetTerm && glossaryTermMatches(replacement(hit), f.rule.targetTerm, f.rule.caseSensitive))) {
+    if (forbidden.some(f => f.rule.targetTerm && glossaryAllowedTargets(hit.rule,hit.text).some(target=>glossaryTermMatches(target, f.rule.targetTerm!, f.rule.caseSensitive)))) {
       conflicts.push(hit);
     }
   }
@@ -108,9 +198,10 @@ export function selectGlossaryRulesForText(rules: ResolvedGlossaryRule[], source
   return [...new Set([...result.selected, ...result.conflicts].map(m => m.rule))];
 }
 
-export function protectGlossaryTerms(sourceValue: string, rules: ResolvedGlossaryRule[], targetLocale?: string) {
+export function protectGlossaryTerms(sourceValue: string, rules: ResolvedGlossaryRule[], targetLocale?: string, simulationOnly = false) {
   const analysis = analyzeGlossaryText(rules, sourceValue, targetLocale);
   const selected = analysis.selected.filter(m => !isForbidden(m.rule) &&
+    (simulationOnly || glossaryRuleMode(m.rule) === 'EXACT') &&
     !analysis.conflicts.some(c => overlaps(c,m)));
   const protections: GlossaryProtection[] = [];
   let text = '', cursor = 0;
@@ -118,7 +209,7 @@ export function protectGlossaryTerms(sourceValue: string, rules: ResolvedGlossar
     const index = protections.length;
     let token = `__ACA_GLOSSARY_${index}__`;
     let suffix = 0;
-    while (sourceValue.includes(token) || rules.some(r => r.targetTerm?.includes(token))) {
+    while (sourceValue.includes(token) || rules.some(r => [r.targetTerm, ...(r.linguisticProfile?.targetVariants ?? [])].some(v=>v?.includes(token)))) {
       token = `__ACA_GLOSSARY_${index}_${++suffix}__`;
     }
     text += sourceValue.slice(cursor, hit.start) + token;
@@ -153,9 +244,13 @@ export function formatGlossaryRulesForPrompt(rules: ResolvedGlossaryRule[]) {
     'Mandatory glossary rules:',
     ...rules.map(rule => {
       const source = JSON.stringify(rule.sourceTerm);
-      if (rule.ruleType === 'DO_NOT_TRANSLATE') return `- DO_NOT_TRANSLATE: keep ${source} unchanged${rule.caseSensitive ? ' with exact case' : ''}.`;
-      if (rule.ruleType === 'PREFERRED_TRANSLATION') return `- PREFERRED_TRANSLATION: when translating ${source}, use ${JSON.stringify(rule.targetTerm ?? '')}${rule.caseSensitive ? ' with exact case' : ''}.`;
-      return `- FORBIDDEN_TRANSLATION: when translating ${source}, never use ${JSON.stringify(rule.targetTerm ?? '')}.`;
+      const aliases = rule.linguisticProfile?.sourceVariants.length ? ` Source aliases: ${JSON.stringify(rule.linguisticProfile.sourceVariants)}.` : '';
+      if (rule.ruleType === 'DO_NOT_TRANSLATE') return `- DO_NOT_TRANSLATE: keep ${source} unchanged${rule.caseSensitive ? ' with exact case' : ''}.${aliases}`;
+      if (rule.ruleType === 'PREFERRED_TRANSLATION' && glossaryRuleMode(rule)!=='EXACT') {
+        return `- PREFERRED_TRANSLATION: translate ${source} using one of these merchant-approved forms: ${JSON.stringify(glossaryAllowedTargets(rule,rule.sourceTerm))}. Choose the form suited to the grammatical context, without adding unlisted variants. Category: ${rule.linguisticProfile?.category}; language guidance: ${rule.linguisticProfile?.feature}.${aliases}`;
+      }
+      if (rule.ruleType === 'PREFERRED_TRANSLATION') return `- PREFERRED_TRANSLATION: when translating ${source}, use ${JSON.stringify(rule.targetTerm ?? '')}${rule.caseSensitive ? ' with exact case' : ''}.${aliases}`;
+      return `- FORBIDDEN_TRANSLATION: when translating ${source}, never use ${JSON.stringify(rule.targetTerm ?? '')}.${aliases}`;
     }),
     'Apply longest matching complete source phrases first, once per occurrence; never append parts already present in the canonical target. Do not modify markup or technical tokens.',
     'These glossary rules are merchant-approved and override your default terminology choices.',

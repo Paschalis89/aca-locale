@@ -393,6 +393,7 @@ export const GlossaryEntryScalarFieldEnum = {
   caseSensitive: 'caseSensitive',
   enabled: 'enabled',
   notes: 'notes',
+  linguisticProfile: 'linguisticProfile',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const

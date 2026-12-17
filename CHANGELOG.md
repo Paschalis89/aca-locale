@@ -1,3 +1,11 @@
+## R4.8A.12G — Intelligent multilingual glossary
+
+- Add localized language profiles, lexical categories, explicit source aliases, approved target forms and exact/variants/contextual modes.
+- Preserve exact existing rules; contextual rules always require human review. English compound boundary validation does not rewrite punctuation globally.
+- Add an optional authenticated DeepL full-text preview with explicit consent, bounded rate, usage accounting and deterministic validation; no jobs or Shopify writes.
+- Round-trip language profiles in CSV while preserving existing profiles during legacy imports.
+- Additive schema migration only; no automatic configuration or publication changes.
+
 ## R4.8A.12F — Glossary action buttons
 
 - Style edit, duplicate, enable/disable and delete as compact shared buttons with a distinct destructive variant.

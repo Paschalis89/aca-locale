@@ -63,6 +63,7 @@ enum TranslationJobItemStatus {
 enum TranslationUsageStage {
   TRANSLATION
   AI_REVIEW
+  GLOSSARY_PREVIEW
 }
 
 enum GlossaryRuleType {
@@ -611,6 +612,7 @@ model GlossaryEntry {
   enabled       Boolean @default(true)
 
   notes String? @db.Text
+  linguisticProfile Json @default("{}") @db.JsonB
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
