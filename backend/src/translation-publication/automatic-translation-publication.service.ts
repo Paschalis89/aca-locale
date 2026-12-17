@@ -1,6 +1,7 @@
 import {
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
 
 import {
@@ -14,6 +15,8 @@ import {
 import {
   TranslationPublicationService,
 } from './translation-publication.service.js';
+
+import { StrictTranslationPublicationService } from './strict-translation-publication.service.js';
 
 type GatewayPublicationResponse = {
   published?: boolean;
@@ -39,6 +42,7 @@ export class AutomaticTranslationPublicationService {
 
     private readonly publication:
       TranslationPublicationService,
+    @Optional() private readonly strictPublication?: StrictTranslationPublicationService,
   ) {}
 
   async publishEligibleItems(
@@ -68,6 +72,7 @@ export class AutomaticTranslationPublicationService {
 
           origin:
             true,
+          automationKey: true,
 
           status:
             true,
@@ -163,6 +168,15 @@ export class AutomaticTranslationPublicationService {
         reason:
           'TRANSLATION_JOB_NOT_FOUND',
       };
+    }
+
+    if (job.automationKey?.startsWith('DEEPL_SCAN:')) {
+      if (!this.strictPublication) return { attempted: false, reason: 'STRICT_PUBLICATION_UNAVAILABLE' };
+      try { return await this.strictPublication.publishEligibleItems(shopifyDomain, jobId); }
+      catch {
+        this.logger.error(`Strict publication requires inspection for job ${jobId}`);
+        return { attempted: true, reason: 'STRICT_PUBLICATION_ATTENTION_REQUIRED' };
+      }
     }
 
     if (

@@ -271,6 +271,7 @@ export type ShopWhereInput = {
   automationSimulations?: Prisma.AutomationSimulationListRelationFilter
   automationRuns?: Prisma.AutomationRunListRelationFilter
   approvalDecisions?: Prisma.AutomationApprovalDecisionListRelationFilter
+  publicationDecisions?: Prisma.AutomationPublicationDecisionListRelationFilter
 }
 
 export type ShopOrderByWithRelationInput = {
@@ -305,6 +306,7 @@ export type ShopOrderByWithRelationInput = {
   automationSimulations?: Prisma.AutomationSimulationOrderByRelationAggregateInput
   automationRuns?: Prisma.AutomationRunOrderByRelationAggregateInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionOrderByRelationAggregateInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionOrderByRelationAggregateInput
 }
 
 export type ShopWhereUniqueInput = Prisma.AtLeast<{
@@ -342,6 +344,7 @@ export type ShopWhereUniqueInput = Prisma.AtLeast<{
   automationSimulations?: Prisma.AutomationSimulationListRelationFilter
   automationRuns?: Prisma.AutomationRunListRelationFilter
   approvalDecisions?: Prisma.AutomationApprovalDecisionListRelationFilter
+  publicationDecisions?: Prisma.AutomationPublicationDecisionListRelationFilter
 }, "id" | "shopifyDomain" | "shopifyShopId">
 
 export type ShopOrderByWithAggregationInput = {
@@ -416,6 +419,7 @@ export type ShopCreateInput = {
   automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateInput = {
@@ -450,6 +454,7 @@ export type ShopUncheckedCreateInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopUpdateInput = {
@@ -484,6 +489,7 @@ export type ShopUpdateInput = {
   automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateInput = {
@@ -518,6 +524,7 @@ export type ShopUncheckedUpdateInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 export type ShopCreateManyInput = {
@@ -885,6 +892,20 @@ export type ShopUpdateOneRequiredWithoutAutomationRunsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.ShopUpdateToOneWithWhereWithoutAutomationRunsInput, Prisma.ShopUpdateWithoutAutomationRunsInput>, Prisma.ShopUncheckedUpdateWithoutAutomationRunsInput>
 }
 
+export type ShopCreateNestedOneWithoutPublicationDecisionsInput = {
+  create?: Prisma.XOR<Prisma.ShopCreateWithoutPublicationDecisionsInput, Prisma.ShopUncheckedCreateWithoutPublicationDecisionsInput>
+  connectOrCreate?: Prisma.ShopCreateOrConnectWithoutPublicationDecisionsInput
+  connect?: Prisma.ShopWhereUniqueInput
+}
+
+export type ShopUpdateOneRequiredWithoutPublicationDecisionsNestedInput = {
+  create?: Prisma.XOR<Prisma.ShopCreateWithoutPublicationDecisionsInput, Prisma.ShopUncheckedCreateWithoutPublicationDecisionsInput>
+  connectOrCreate?: Prisma.ShopCreateOrConnectWithoutPublicationDecisionsInput
+  upsert?: Prisma.ShopUpsertWithoutPublicationDecisionsInput
+  connect?: Prisma.ShopWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.ShopUpdateToOneWithWhereWithoutPublicationDecisionsInput, Prisma.ShopUpdateWithoutPublicationDecisionsInput>, Prisma.ShopUncheckedUpdateWithoutPublicationDecisionsInput>
+}
+
 export type ShopCreateWithoutSettingsInput = {
   id?: string
   shopifyDomain: string
@@ -916,6 +937,7 @@ export type ShopCreateWithoutSettingsInput = {
   automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateWithoutSettingsInput = {
@@ -949,6 +971,7 @@ export type ShopUncheckedCreateWithoutSettingsInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopCreateOrConnectWithoutSettingsInput = {
@@ -998,6 +1021,7 @@ export type ShopUpdateWithoutSettingsInput = {
   automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateWithoutSettingsInput = {
@@ -1031,6 +1055,7 @@ export type ShopUncheckedUpdateWithoutSettingsInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 export type ShopCreateWithoutAiConfigurationInput = {
@@ -1064,6 +1089,7 @@ export type ShopCreateWithoutAiConfigurationInput = {
   automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateWithoutAiConfigurationInput = {
@@ -1097,6 +1123,7 @@ export type ShopUncheckedCreateWithoutAiConfigurationInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopCreateOrConnectWithoutAiConfigurationInput = {
@@ -1146,6 +1173,7 @@ export type ShopUpdateWithoutAiConfigurationInput = {
   automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateWithoutAiConfigurationInput = {
@@ -1179,6 +1207,7 @@ export type ShopUncheckedUpdateWithoutAiConfigurationInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 export type ShopCreateWithoutLanguagesInput = {
@@ -1212,6 +1241,7 @@ export type ShopCreateWithoutLanguagesInput = {
   automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateWithoutLanguagesInput = {
@@ -1245,6 +1275,7 @@ export type ShopUncheckedCreateWithoutLanguagesInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopCreateOrConnectWithoutLanguagesInput = {
@@ -1294,6 +1325,7 @@ export type ShopUpdateWithoutLanguagesInput = {
   automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateWithoutLanguagesInput = {
@@ -1327,6 +1359,7 @@ export type ShopUncheckedUpdateWithoutLanguagesInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 export type ShopCreateWithoutMarketsInput = {
@@ -1360,6 +1393,7 @@ export type ShopCreateWithoutMarketsInput = {
   automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateWithoutMarketsInput = {
@@ -1393,6 +1427,7 @@ export type ShopUncheckedCreateWithoutMarketsInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopCreateOrConnectWithoutMarketsInput = {
@@ -1442,6 +1477,7 @@ export type ShopUpdateWithoutMarketsInput = {
   automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateWithoutMarketsInput = {
@@ -1475,6 +1511,7 @@ export type ShopUncheckedUpdateWithoutMarketsInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 export type ShopCreateWithoutTranslationResourcesInput = {
@@ -1508,6 +1545,7 @@ export type ShopCreateWithoutTranslationResourcesInput = {
   automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateWithoutTranslationResourcesInput = {
@@ -1541,6 +1579,7 @@ export type ShopUncheckedCreateWithoutTranslationResourcesInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopCreateOrConnectWithoutTranslationResourcesInput = {
@@ -1590,6 +1629,7 @@ export type ShopUpdateWithoutTranslationResourcesInput = {
   automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateWithoutTranslationResourcesInput = {
@@ -1623,6 +1663,7 @@ export type ShopUncheckedUpdateWithoutTranslationResourcesInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 export type ShopCreateWithoutThemeTranslationDraftsInput = {
@@ -1656,6 +1697,7 @@ export type ShopCreateWithoutThemeTranslationDraftsInput = {
   automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateWithoutThemeTranslationDraftsInput = {
@@ -1689,6 +1731,7 @@ export type ShopUncheckedCreateWithoutThemeTranslationDraftsInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopCreateOrConnectWithoutThemeTranslationDraftsInput = {
@@ -1738,6 +1781,7 @@ export type ShopUpdateWithoutThemeTranslationDraftsInput = {
   automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateWithoutThemeTranslationDraftsInput = {
@@ -1771,6 +1815,7 @@ export type ShopUncheckedUpdateWithoutThemeTranslationDraftsInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 export type ShopCreateWithoutTranslationJobsInput = {
@@ -1804,6 +1849,7 @@ export type ShopCreateWithoutTranslationJobsInput = {
   automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateWithoutTranslationJobsInput = {
@@ -1837,6 +1883,7 @@ export type ShopUncheckedCreateWithoutTranslationJobsInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopCreateOrConnectWithoutTranslationJobsInput = {
@@ -1886,6 +1933,7 @@ export type ShopUpdateWithoutTranslationJobsInput = {
   automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateWithoutTranslationJobsInput = {
@@ -1919,6 +1967,7 @@ export type ShopUncheckedUpdateWithoutTranslationJobsInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 export type ShopCreateWithoutTranslationUsageEventsInput = {
@@ -1952,6 +2001,7 @@ export type ShopCreateWithoutTranslationUsageEventsInput = {
   automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateWithoutTranslationUsageEventsInput = {
@@ -1985,6 +2035,7 @@ export type ShopUncheckedCreateWithoutTranslationUsageEventsInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopCreateOrConnectWithoutTranslationUsageEventsInput = {
@@ -2034,6 +2085,7 @@ export type ShopUpdateWithoutTranslationUsageEventsInput = {
   automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateWithoutTranslationUsageEventsInput = {
@@ -2067,6 +2119,7 @@ export type ShopUncheckedUpdateWithoutTranslationUsageEventsInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 export type ShopCreateWithoutTranslationChangeEventsInput = {
@@ -2100,6 +2153,7 @@ export type ShopCreateWithoutTranslationChangeEventsInput = {
   automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateWithoutTranslationChangeEventsInput = {
@@ -2133,6 +2187,7 @@ export type ShopUncheckedCreateWithoutTranslationChangeEventsInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopCreateOrConnectWithoutTranslationChangeEventsInput = {
@@ -2182,6 +2237,7 @@ export type ShopUpdateWithoutTranslationChangeEventsInput = {
   automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateWithoutTranslationChangeEventsInput = {
@@ -2215,6 +2271,7 @@ export type ShopUncheckedUpdateWithoutTranslationChangeEventsInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 export type ShopCreateWithoutGlossariesInput = {
@@ -2248,6 +2305,7 @@ export type ShopCreateWithoutGlossariesInput = {
   automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateWithoutGlossariesInput = {
@@ -2281,6 +2339,7 @@ export type ShopUncheckedCreateWithoutGlossariesInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopCreateOrConnectWithoutGlossariesInput = {
@@ -2330,6 +2389,7 @@ export type ShopUpdateWithoutGlossariesInput = {
   automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateWithoutGlossariesInput = {
@@ -2363,6 +2423,7 @@ export type ShopUncheckedUpdateWithoutGlossariesInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 export type ShopCreateWithoutUsagePricingProfileInput = {
@@ -2396,6 +2457,7 @@ export type ShopCreateWithoutUsagePricingProfileInput = {
   automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateWithoutUsagePricingProfileInput = {
@@ -2429,6 +2491,7 @@ export type ShopUncheckedCreateWithoutUsagePricingProfileInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopCreateOrConnectWithoutUsagePricingProfileInput = {
@@ -2478,6 +2541,7 @@ export type ShopUpdateWithoutUsagePricingProfileInput = {
   automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateWithoutUsagePricingProfileInput = {
@@ -2511,6 +2575,7 @@ export type ShopUncheckedUpdateWithoutUsagePricingProfileInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 export type ShopCreateWithoutUsagePricingRevisionsInput = {
@@ -2544,6 +2609,7 @@ export type ShopCreateWithoutUsagePricingRevisionsInput = {
   automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateWithoutUsagePricingRevisionsInput = {
@@ -2577,6 +2643,7 @@ export type ShopUncheckedCreateWithoutUsagePricingRevisionsInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopCreateOrConnectWithoutUsagePricingRevisionsInput = {
@@ -2626,6 +2693,7 @@ export type ShopUpdateWithoutUsagePricingRevisionsInput = {
   automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateWithoutUsagePricingRevisionsInput = {
@@ -2659,6 +2727,7 @@ export type ShopUncheckedUpdateWithoutUsagePricingRevisionsInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 export type ShopCreateWithoutAiBudgetProfileInput = {
@@ -2692,6 +2761,7 @@ export type ShopCreateWithoutAiBudgetProfileInput = {
   automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateWithoutAiBudgetProfileInput = {
@@ -2725,6 +2795,7 @@ export type ShopUncheckedCreateWithoutAiBudgetProfileInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopCreateOrConnectWithoutAiBudgetProfileInput = {
@@ -2774,6 +2845,7 @@ export type ShopUpdateWithoutAiBudgetProfileInput = {
   automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateWithoutAiBudgetProfileInput = {
@@ -2807,6 +2879,7 @@ export type ShopUncheckedUpdateWithoutAiBudgetProfileInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 export type ShopCreateWithoutAutomationPolicyInput = {
@@ -2840,6 +2913,7 @@ export type ShopCreateWithoutAutomationPolicyInput = {
   automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateWithoutAutomationPolicyInput = {
@@ -2873,6 +2947,7 @@ export type ShopUncheckedCreateWithoutAutomationPolicyInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopCreateOrConnectWithoutAutomationPolicyInput = {
@@ -2922,6 +2997,7 @@ export type ShopUpdateWithoutAutomationPolicyInput = {
   automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateWithoutAutomationPolicyInput = {
@@ -2955,6 +3031,7 @@ export type ShopUncheckedUpdateWithoutAutomationPolicyInput = {
   automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 export type ShopCreateWithoutApprovalDecisionsInput = {
@@ -2988,6 +3065,7 @@ export type ShopCreateWithoutApprovalDecisionsInput = {
   automationPolicy?: Prisma.AutomationPolicyCreateNestedOneWithoutShopInput
   automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateWithoutApprovalDecisionsInput = {
@@ -3021,6 +3099,7 @@ export type ShopUncheckedCreateWithoutApprovalDecisionsInput = {
   automationPolicy?: Prisma.AutomationPolicyUncheckedCreateNestedOneWithoutShopInput
   automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
   automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopCreateOrConnectWithoutApprovalDecisionsInput = {
@@ -3070,6 +3149,7 @@ export type ShopUpdateWithoutApprovalDecisionsInput = {
   automationPolicy?: Prisma.AutomationPolicyUpdateOneWithoutShopNestedInput
   automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateWithoutApprovalDecisionsInput = {
@@ -3103,6 +3183,7 @@ export type ShopUncheckedUpdateWithoutApprovalDecisionsInput = {
   automationPolicy?: Prisma.AutomationPolicyUncheckedUpdateOneWithoutShopNestedInput
   automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 export type ShopCreateWithoutAutomationSimulationsInput = {
@@ -3136,6 +3217,7 @@ export type ShopCreateWithoutAutomationSimulationsInput = {
   automationPolicy?: Prisma.AutomationPolicyCreateNestedOneWithoutShopInput
   automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateWithoutAutomationSimulationsInput = {
@@ -3169,6 +3251,7 @@ export type ShopUncheckedCreateWithoutAutomationSimulationsInput = {
   automationPolicy?: Prisma.AutomationPolicyUncheckedCreateNestedOneWithoutShopInput
   automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopCreateOrConnectWithoutAutomationSimulationsInput = {
@@ -3218,6 +3301,7 @@ export type ShopUpdateWithoutAutomationSimulationsInput = {
   automationPolicy?: Prisma.AutomationPolicyUpdateOneWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateWithoutAutomationSimulationsInput = {
@@ -3251,6 +3335,7 @@ export type ShopUncheckedUpdateWithoutAutomationSimulationsInput = {
   automationPolicy?: Prisma.AutomationPolicyUncheckedUpdateOneWithoutShopNestedInput
   automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 export type ShopCreateWithoutAutomationRunsInput = {
@@ -3284,6 +3369,7 @@ export type ShopCreateWithoutAutomationRunsInput = {
   automationPolicy?: Prisma.AutomationPolicyCreateNestedOneWithoutShopInput
   automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionCreateNestedManyWithoutShopInput
 }
 
 export type ShopUncheckedCreateWithoutAutomationRunsInput = {
@@ -3317,6 +3403,7 @@ export type ShopUncheckedCreateWithoutAutomationRunsInput = {
   automationPolicy?: Prisma.AutomationPolicyUncheckedCreateNestedOneWithoutShopInput
   automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedCreateNestedManyWithoutShopInput
 }
 
 export type ShopCreateOrConnectWithoutAutomationRunsInput = {
@@ -3366,6 +3453,7 @@ export type ShopUpdateWithoutAutomationRunsInput = {
   automationPolicy?: Prisma.AutomationPolicyUpdateOneWithoutShopNestedInput
   automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUpdateManyWithoutShopNestedInput
 }
 
 export type ShopUncheckedUpdateWithoutAutomationRunsInput = {
@@ -3399,6 +3487,159 @@ export type ShopUncheckedUpdateWithoutAutomationRunsInput = {
   automationPolicy?: Prisma.AutomationPolicyUncheckedUpdateOneWithoutShopNestedInput
   automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
   approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
+  publicationDecisions?: Prisma.AutomationPublicationDecisionUncheckedUpdateManyWithoutShopNestedInput
+}
+
+export type ShopCreateWithoutPublicationDecisionsInput = {
+  id?: string
+  shopifyDomain: string
+  shopifyShopId?: string | null
+  name?: string | null
+  status?: $Enums.ShopStatus
+  sourceLocale?: string | null
+  currencyCode?: string | null
+  ianaTimezone?: string | null
+  primaryDomainHost?: string | null
+  primaryDomainUrl?: string | null
+  installedAt?: Date | string
+  uninstalledAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  settings?: Prisma.ShopSettingsCreateNestedOneWithoutShopInput
+  aiConfiguration?: Prisma.AiConfigurationCreateNestedOneWithoutShopInput
+  languages?: Prisma.ShopLanguageCreateNestedManyWithoutShopInput
+  markets?: Prisma.ShopMarketCreateNestedManyWithoutShopInput
+  translationResources?: Prisma.TranslationResourceCreateNestedManyWithoutShopInput
+  translationJobs?: Prisma.TranslationJobCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftCreateNestedManyWithoutShopInput
+  translationUsageEvents?: Prisma.TranslationUsageEventCreateNestedManyWithoutShopInput
+  usagePricingProfile?: Prisma.UsagePricingProfileCreateNestedOneWithoutShopInput
+  usagePricingRevisions?: Prisma.UsagePricingRevisionCreateNestedManyWithoutShopInput
+  aiBudgetProfile?: Prisma.AiBudgetProfileCreateNestedOneWithoutShopInput
+  translationChangeEvents?: Prisma.TranslationChangeEventCreateNestedManyWithoutShopInput
+  glossaries?: Prisma.GlossaryCreateNestedManyWithoutShopInput
+  automationPolicy?: Prisma.AutomationPolicyCreateNestedOneWithoutShopInput
+  automationSimulations?: Prisma.AutomationSimulationCreateNestedManyWithoutShopInput
+  automationRuns?: Prisma.AutomationRunCreateNestedManyWithoutShopInput
+  approvalDecisions?: Prisma.AutomationApprovalDecisionCreateNestedManyWithoutShopInput
+}
+
+export type ShopUncheckedCreateWithoutPublicationDecisionsInput = {
+  id?: string
+  shopifyDomain: string
+  shopifyShopId?: string | null
+  name?: string | null
+  status?: $Enums.ShopStatus
+  sourceLocale?: string | null
+  currencyCode?: string | null
+  ianaTimezone?: string | null
+  primaryDomainHost?: string | null
+  primaryDomainUrl?: string | null
+  installedAt?: Date | string
+  uninstalledAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  settings?: Prisma.ShopSettingsUncheckedCreateNestedOneWithoutShopInput
+  aiConfiguration?: Prisma.AiConfigurationUncheckedCreateNestedOneWithoutShopInput
+  languages?: Prisma.ShopLanguageUncheckedCreateNestedManyWithoutShopInput
+  markets?: Prisma.ShopMarketUncheckedCreateNestedManyWithoutShopInput
+  translationResources?: Prisma.TranslationResourceUncheckedCreateNestedManyWithoutShopInput
+  translationJobs?: Prisma.TranslationJobUncheckedCreateNestedManyWithoutShopInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedCreateNestedManyWithoutShopInput
+  translationUsageEvents?: Prisma.TranslationUsageEventUncheckedCreateNestedManyWithoutShopInput
+  usagePricingProfile?: Prisma.UsagePricingProfileUncheckedCreateNestedOneWithoutShopInput
+  usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedCreateNestedManyWithoutShopInput
+  aiBudgetProfile?: Prisma.AiBudgetProfileUncheckedCreateNestedOneWithoutShopInput
+  translationChangeEvents?: Prisma.TranslationChangeEventUncheckedCreateNestedManyWithoutShopInput
+  glossaries?: Prisma.GlossaryUncheckedCreateNestedManyWithoutShopInput
+  automationPolicy?: Prisma.AutomationPolicyUncheckedCreateNestedOneWithoutShopInput
+  automationSimulations?: Prisma.AutomationSimulationUncheckedCreateNestedManyWithoutShopInput
+  automationRuns?: Prisma.AutomationRunUncheckedCreateNestedManyWithoutShopInput
+  approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedCreateNestedManyWithoutShopInput
+}
+
+export type ShopCreateOrConnectWithoutPublicationDecisionsInput = {
+  where: Prisma.ShopWhereUniqueInput
+  create: Prisma.XOR<Prisma.ShopCreateWithoutPublicationDecisionsInput, Prisma.ShopUncheckedCreateWithoutPublicationDecisionsInput>
+}
+
+export type ShopUpsertWithoutPublicationDecisionsInput = {
+  update: Prisma.XOR<Prisma.ShopUpdateWithoutPublicationDecisionsInput, Prisma.ShopUncheckedUpdateWithoutPublicationDecisionsInput>
+  create: Prisma.XOR<Prisma.ShopCreateWithoutPublicationDecisionsInput, Prisma.ShopUncheckedCreateWithoutPublicationDecisionsInput>
+  where?: Prisma.ShopWhereInput
+}
+
+export type ShopUpdateToOneWithWhereWithoutPublicationDecisionsInput = {
+  where?: Prisma.ShopWhereInput
+  data: Prisma.XOR<Prisma.ShopUpdateWithoutPublicationDecisionsInput, Prisma.ShopUncheckedUpdateWithoutPublicationDecisionsInput>
+}
+
+export type ShopUpdateWithoutPublicationDecisionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  shopifyDomain?: Prisma.StringFieldUpdateOperationsInput | string
+  shopifyShopId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumShopStatusFieldUpdateOperationsInput | $Enums.ShopStatus
+  sourceLocale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  currencyCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ianaTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  primaryDomainHost?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  primaryDomainUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  installedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  uninstalledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settings?: Prisma.ShopSettingsUpdateOneWithoutShopNestedInput
+  aiConfiguration?: Prisma.AiConfigurationUpdateOneWithoutShopNestedInput
+  languages?: Prisma.ShopLanguageUpdateManyWithoutShopNestedInput
+  markets?: Prisma.ShopMarketUpdateManyWithoutShopNestedInput
+  translationResources?: Prisma.TranslationResourceUpdateManyWithoutShopNestedInput
+  translationJobs?: Prisma.TranslationJobUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUpdateManyWithoutShopNestedInput
+  translationUsageEvents?: Prisma.TranslationUsageEventUpdateManyWithoutShopNestedInput
+  usagePricingProfile?: Prisma.UsagePricingProfileUpdateOneWithoutShopNestedInput
+  usagePricingRevisions?: Prisma.UsagePricingRevisionUpdateManyWithoutShopNestedInput
+  aiBudgetProfile?: Prisma.AiBudgetProfileUpdateOneWithoutShopNestedInput
+  translationChangeEvents?: Prisma.TranslationChangeEventUpdateManyWithoutShopNestedInput
+  glossaries?: Prisma.GlossaryUpdateManyWithoutShopNestedInput
+  automationPolicy?: Prisma.AutomationPolicyUpdateOneWithoutShopNestedInput
+  automationSimulations?: Prisma.AutomationSimulationUpdateManyWithoutShopNestedInput
+  automationRuns?: Prisma.AutomationRunUpdateManyWithoutShopNestedInput
+  approvalDecisions?: Prisma.AutomationApprovalDecisionUpdateManyWithoutShopNestedInput
+}
+
+export type ShopUncheckedUpdateWithoutPublicationDecisionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  shopifyDomain?: Prisma.StringFieldUpdateOperationsInput | string
+  shopifyShopId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumShopStatusFieldUpdateOperationsInput | $Enums.ShopStatus
+  sourceLocale?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  currencyCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ianaTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  primaryDomainHost?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  primaryDomainUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  installedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  uninstalledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settings?: Prisma.ShopSettingsUncheckedUpdateOneWithoutShopNestedInput
+  aiConfiguration?: Prisma.AiConfigurationUncheckedUpdateOneWithoutShopNestedInput
+  languages?: Prisma.ShopLanguageUncheckedUpdateManyWithoutShopNestedInput
+  markets?: Prisma.ShopMarketUncheckedUpdateManyWithoutShopNestedInput
+  translationResources?: Prisma.TranslationResourceUncheckedUpdateManyWithoutShopNestedInput
+  translationJobs?: Prisma.TranslationJobUncheckedUpdateManyWithoutShopNestedInput
+  themeTranslationDrafts?: Prisma.ThemeTranslationDraftUncheckedUpdateManyWithoutShopNestedInput
+  translationUsageEvents?: Prisma.TranslationUsageEventUncheckedUpdateManyWithoutShopNestedInput
+  usagePricingProfile?: Prisma.UsagePricingProfileUncheckedUpdateOneWithoutShopNestedInput
+  usagePricingRevisions?: Prisma.UsagePricingRevisionUncheckedUpdateManyWithoutShopNestedInput
+  aiBudgetProfile?: Prisma.AiBudgetProfileUncheckedUpdateOneWithoutShopNestedInput
+  translationChangeEvents?: Prisma.TranslationChangeEventUncheckedUpdateManyWithoutShopNestedInput
+  glossaries?: Prisma.GlossaryUncheckedUpdateManyWithoutShopNestedInput
+  automationPolicy?: Prisma.AutomationPolicyUncheckedUpdateOneWithoutShopNestedInput
+  automationSimulations?: Prisma.AutomationSimulationUncheckedUpdateManyWithoutShopNestedInput
+  automationRuns?: Prisma.AutomationRunUncheckedUpdateManyWithoutShopNestedInput
+  approvalDecisions?: Prisma.AutomationApprovalDecisionUncheckedUpdateManyWithoutShopNestedInput
 }
 
 
@@ -3419,6 +3660,7 @@ export type ShopCountOutputType = {
   automationSimulations: number
   automationRuns: number
   approvalDecisions: number
+  publicationDecisions: number
 }
 
 export type ShopCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -3434,6 +3676,7 @@ export type ShopCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.I
   automationSimulations?: boolean | ShopCountOutputTypeCountAutomationSimulationsArgs
   automationRuns?: boolean | ShopCountOutputTypeCountAutomationRunsArgs
   approvalDecisions?: boolean | ShopCountOutputTypeCountApprovalDecisionsArgs
+  publicationDecisions?: boolean | ShopCountOutputTypeCountPublicationDecisionsArgs
 }
 
 /**
@@ -3530,6 +3773,13 @@ export type ShopCountOutputTypeCountApprovalDecisionsArgs<ExtArgs extends runtim
   where?: Prisma.AutomationApprovalDecisionWhereInput
 }
 
+/**
+ * ShopCountOutputType without action
+ */
+export type ShopCountOutputTypeCountPublicationDecisionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.AutomationPublicationDecisionWhereInput
+}
+
 
 export type ShopSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -3563,6 +3813,7 @@ export type ShopSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   automationSimulations?: boolean | Prisma.Shop$automationSimulationsArgs<ExtArgs>
   automationRuns?: boolean | Prisma.Shop$automationRunsArgs<ExtArgs>
   approvalDecisions?: boolean | Prisma.Shop$approvalDecisionsArgs<ExtArgs>
+  publicationDecisions?: boolean | Prisma.Shop$publicationDecisionsArgs<ExtArgs>
   _count?: boolean | Prisma.ShopCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["shop"]>
 
@@ -3636,6 +3887,7 @@ export type ShopInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   automationSimulations?: boolean | Prisma.Shop$automationSimulationsArgs<ExtArgs>
   automationRuns?: boolean | Prisma.Shop$automationRunsArgs<ExtArgs>
   approvalDecisions?: boolean | Prisma.Shop$approvalDecisionsArgs<ExtArgs>
+  publicationDecisions?: boolean | Prisma.Shop$publicationDecisionsArgs<ExtArgs>
   _count?: boolean | Prisma.ShopCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type ShopIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
@@ -3661,6 +3913,7 @@ export type $ShopPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     automationSimulations: Prisma.$AutomationSimulationPayload<ExtArgs>[]
     automationRuns: Prisma.$AutomationRunPayload<ExtArgs>[]
     approvalDecisions: Prisma.$AutomationApprovalDecisionPayload<ExtArgs>[]
+    publicationDecisions: Prisma.$AutomationPublicationDecisionPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -4088,6 +4341,7 @@ export interface Prisma__ShopClient<T, Null = never, ExtArgs extends runtime.Typ
   automationSimulations<T extends Prisma.Shop$automationSimulationsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Shop$automationSimulationsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AutomationSimulationPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   automationRuns<T extends Prisma.Shop$automationRunsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Shop$automationRunsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AutomationRunPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   approvalDecisions<T extends Prisma.Shop$approvalDecisionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Shop$approvalDecisionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AutomationApprovalDecisionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  publicationDecisions<T extends Prisma.Shop$publicationDecisionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Shop$publicationDecisionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AutomationPublicationDecisionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -4904,6 +5158,30 @@ export type Shop$approvalDecisionsArgs<ExtArgs extends runtime.Types.Extensions.
   take?: number
   skip?: number
   distinct?: Prisma.AutomationApprovalDecisionScalarFieldEnum | Prisma.AutomationApprovalDecisionScalarFieldEnum[]
+}
+
+/**
+ * Shop.publicationDecisions
+ */
+export type Shop$publicationDecisionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the AutomationPublicationDecision
+   */
+  select?: Prisma.AutomationPublicationDecisionSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the AutomationPublicationDecision
+   */
+  omit?: Prisma.AutomationPublicationDecisionOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AutomationPublicationDecisionInclude<ExtArgs> | null
+  where?: Prisma.AutomationPublicationDecisionWhereInput
+  orderBy?: Prisma.AutomationPublicationDecisionOrderByWithRelationInput | Prisma.AutomationPublicationDecisionOrderByWithRelationInput[]
+  cursor?: Prisma.AutomationPublicationDecisionWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.AutomationPublicationDecisionScalarFieldEnum | Prisma.AutomationPublicationDecisionScalarFieldEnum[]
 }
 
 /**

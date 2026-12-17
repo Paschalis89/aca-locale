@@ -18,12 +18,12 @@ test('monitor is sourced from the existing read-only endpoint', () => {
   assert.match(source, /automationMonitor\?\.worker/);
   assert.match(source, /automationMonitor\?\.recentFailures/);
 });
-test('11F strict approval is real opt-in and publication remains preview-only', () => {
+test('11F strict approval and separate 11G publication opt-in', () => {
   assert.match(source, /automationAutoApprove/);
   assert.match(source, /automationAutoPublish/);
   assert.match(source, /'FULL'/);
-  assert.match(source, /Non pubblica mai su Shopify/);
-  assert.match(source, /Non pubblica mai su Shopify/);
+  assert.match(source, /da sola non pubblica mai su Shopify/);
+  assert.match(source, /da sola non pubblica mai su Shopify/);
 });
 test('scheduler is opt-in and its controls exist in dedicated panel', () => {
   assert.match(source, /setAutomationSchedulerEnabled/);

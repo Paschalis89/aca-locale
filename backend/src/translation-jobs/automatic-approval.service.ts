@@ -42,7 +42,7 @@ export class AutomaticApprovalService {
       return { attempted: false, reason: 'MERCHANT_REQUIRES_HUMAN_REVIEW_OR_AUTO_PUBLISH_ENABLED', approved: 0, skipped: 0 };
     }
     const policy = await this.prisma.automationPolicy.findUnique({ where: { shopId: job.shopId } });
-    if (!policy || !policy.enabled || policy.mode !== 'DEEPL' || !policy.autoApprove || !policy.autoApproveStrict || policy.autoPublish || (!policy.approvalEnabledAt || job.createdAt < policy.approvalEnabledAt)) {
+    if (!policy || !policy.enabled || policy.mode !== 'DEEPL' || !policy.autoApprove || !policy.autoApproveStrict || (policy.autoPublish && !policy.publicationEnabledAt) || (!policy.approvalEnabledAt || job.createdAt < policy.approvalEnabledAt)) {
       return { attempted: false, reason: 'STRICT_APPROVAL_NOT_OPTED_IN_OR_JOB_PREDATES_OPT_IN', approved: 0, skipped: 0 };
     }
     let approved = 0;
@@ -64,7 +64,7 @@ export class AutomaticApprovalService {
           // Recheck both the policy and the newly editable merchant guard
           // before attempting each item; never relax the 11F criteria.
           const live = await tx.automationPolicy.findUnique({ where: { shopId: job.shopId } });
-          if (!live?.enabled || !live.autoApprove || !live.autoApproveStrict || live.autoPublish || live.mode !== 'DEEPL' || !live.approvalEnabledAt || job.createdAt < live.approvalEnabledAt) return false;
+          if (!live?.enabled || !live.autoApprove || !live.autoApproveStrict || (live.autoPublish && !live.publicationEnabledAt) || live.mode !== 'DEEPL' || !live.approvalEnabledAt || job.createdAt < live.approvalEnabledAt) return false;
           const settings = await tx.shopSettings.findUnique({ where: { shopId: job.shopId }, select: { requireHumanReview: true, autoPublish: true } });
           if (settings?.requireHumanReview !== false || settings.autoPublish !== false) return false;
           const exists = await tx.automationApprovalDecision.findUnique({ where: { itemId: item.id } });

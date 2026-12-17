@@ -18,8 +18,12 @@ export class TranslationPublicationService {
     jobId: string,
 
     itemId: string,
+    strictClaimToken?: string,
   ) {
     const item = await this.findItem(shopifyDomain, jobId, itemId);
+    if (item.publicationDecision?.decision === 'IN_PROGRESS' && item.publicationDecision.attemptToken !== strictClaimToken) {
+      throw new ConflictException('Automatic publication in progress; inspect its audit before manual publication.');
+    }
 
     if (item.status === 'PUBLISHED') {
       return {
@@ -273,6 +277,7 @@ export class TranslationPublicationService {
       },
 
       include: {
+        publicationDecision: { select: { decision: true, attemptToken: true } },
         job: {
           select: {
             id: true,

@@ -1,3 +1,11 @@
+## R4.8A.11G — Protected Shopify automatic publication
+
+- Separate publication opt-in epoch; existing 11F approvals and published items are untouched.
+- Strict DeepL scanner jobs only, missing targets only, fresh source and exact approval audit; live Shopify checks and a single write permit.
+- Per-item claim and publication decisions, bounded read retries, read-only reconciliation of ambiguous writes, and stop control.
+- No automatic overwrite of known translations; Shopify source digest does not protect against a concurrent external target edit.
+- Default OFF. No live Shopify writes at deployment; browser/production QA required before activation.
+
 ## R4.8A.12D — Provider quota accuracy
 
 - Show API counters separately; suppress unverified remaining quota and thresholds.

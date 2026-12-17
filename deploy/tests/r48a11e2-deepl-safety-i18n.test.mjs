@@ -6,7 +6,7 @@ test('DeepL protection remains on the server; pre-save UI prevents unsupported c
  assert.match(source, /automationMode === 'DEEPL' && automationSchedulerEnabled && automationPersistedMode !== 'DEEPL'/);
  assert.match(source, /automationMode === 'DEEPL' && automationSchedulerEnabled && automationPersistedMode !== 'DEEPL'/);
  assert.match(source, /setAutomationView\('schedule'\)/);
- assert.match(source, /enabled:automationSchedulerEnabled, autoApprove:automationAutoApprove, autoApproveStrict:true, autoPublish:false/);
+ assert.match(source, /enabled:automationSchedulerEnabled, autoApprove:automationAutoApprove, autoApproveStrict:true, autoPublish:automationAutoPublish/);
 });
 test('Backend error about DeepL scheduler is localized for Italian, with English kept unchanged', () => {
  assert.match(source, /function localizeAutomationError\(error: unknown, language: UiLanguage\)/);
@@ -18,7 +18,7 @@ test('All automation request failure paths call localized error renderer', () =>
  assert.ok((source.match(/setAutomationPolicyError\(localizeAutomationError\(/g)||[]).length >= 4);
  assert.match(source, /role="alert" className="aca-automation-feedback is-error"/);
 });
-test('Release does not add direct Shopify mutation or change publication gates', () => {
- assert.match(source, /autoApprove:automationAutoApprove, autoApproveStrict:true, autoPublish:false/);
- assert.match(source, /Pubblicazione sempre manuale/);
+test('Browser configuration uses consent, not direct Shopify writes', () => {
+ assert.match(source, /autoApprove:automationAutoApprove, autoApproveStrict:true, autoPublish:automationAutoPublish/);
+ assert.match(source, /Pubblicazione 11G/);
 });

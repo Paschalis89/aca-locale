@@ -125,6 +125,7 @@ model Shop {
   automationSimulations AutomationSimulation[]
   automationRuns AutomationRun[]
   approvalDecisions AutomationApprovalDecision[]
+  publicationDecisions AutomationPublicationDecision[]
 
   @@index([status])
 }
@@ -388,6 +389,7 @@ model TranslationJob {
   items       TranslationJobItem[]
   usageEvents TranslationUsageEvent[]
   approvalDecisions AutomationApprovalDecision[]
+  publicationDecisions AutomationPublicationDecision[]
 
   @@index([shopId, status])
   @@index([shopId, targetLocale])
@@ -471,6 +473,7 @@ model TranslationJobItem {
 
   usageEvents TranslationUsageEvent[]
   approvalDecision AutomationApprovalDecision?
+  publicationDecision AutomationPublicationDecision?
 
   @@unique([jobId, fieldId])
   @@index([jobId, status])
@@ -663,9 +666,10 @@ model AutomationPolicy {
   enabled Boolean @default(false)
   autoApprove Boolean @default(false)
   autoPublish Boolean @default(false)
-  // 11F: deterministic-only approval; publication remains manual.
+  // 11F approval and 11G publication have independent opt-in epochs.
   autoApproveStrict Boolean @default(true)
   approvalEnabledAt DateTime?
+  publicationEnabledAt DateTime?
   targetLocale String @default("en")
   nextRunAt DateTime?
   lockedUntil DateTime?
@@ -725,4 +729,27 @@ model AutomationRun {
   errorMessage String?
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
   @@index([shopId, startedAt])
+}
+
+// 11G: durable per-item claim and terminal outcome. Never replay a stale claim.
+model AutomationPublicationDecision {
+  id String @id @default(cuid())
+  shopId String
+  jobId String
+  itemId String @unique
+  decision String
+  reason String
+  sourceDigest String
+  valueDigest String
+  publicationEnabledAt DateTime
+  attemptToken String @unique
+  attempts Int @default(0)
+  writeAuthorizedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  job TranslationJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  item TranslationJobItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  @@index([shopId, createdAt])
+  @@index([jobId, createdAt])
 }

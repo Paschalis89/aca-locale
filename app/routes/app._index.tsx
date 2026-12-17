@@ -446,7 +446,12 @@ function localizeAutomationError(error: unknown, language: UiLanguage): string {
     return 'Per salvare la modalità DeepL, disattiva prima lo scheduler dalla scheda Pianificazione e salva. Torna poi in Regole e salva DeepL. Potrai riattivare lo scheduler con un terzo salvataggio, dopo la verifica.';
   }
   if (/Disable the scheduler, save strict auto approval/i.test(raw)) return 'Disattiva lo scheduler, salva l’approvazione automatica rigorosa e riattivalo soltanto con un secondo salvataggio.';
-  if (/Approval requires explicit DeepL mode/i.test(raw)) return 'L’approvazione automatica richiede DeepL e i controlli di qualità rigorosi. La pubblicazione resta manuale.';
+  if (/Approval requires explicit DeepL mode/i.test(raw)) return 'L’approvazione automatica richiede DeepL e i controlli di qualità rigorosi.';
+  if (/11G_PUBLICATION_REQUIRES_SELECTED_STRICT_DEEPL/.test(raw)) return 'La pubblicazione 11G richiede DeepL, approvazione rigorosa e solo risorse selezionate (temi esclusi).';
+  if (/11G_PUBLICATION_SAVE_WHILE_STOPPED/.test(raw)) return 'Disattiva lo scheduler, salva prima l’approvazione rigorosa e poi il consenso alla pubblicazione. Riattiva lo scheduler con un salvataggio separato.';
+  if (/11G_PUBLICATION_DISARM_BEFORE_SCOPE_CHANGE/.test(raw)) return 'Disattiva e salva la pubblicazione automatica prima di modificare le risorse.';
+  if (/11G_PUBLICATION_REVIEW_GUARD/.test(raw)) return 'Verifica Sicurezza traduzioni: revisione umana non obbligatoria e automazioni globali disattivate.';
+  if (/11G_PUBLICATION_ACTIVE_WORK/.test(raw)) return 'Attendi il completamento delle scansioni e dei lavori prima di attivare la pubblicazione.';
   if (/already running|already queued|concurrent|in progress/i.test(raw)) {
     return 'È già presente una scansione in corso o in coda. Controlla Eventi e log prima di avviarne un’altra.';
   }
@@ -460,6 +465,27 @@ function localizeAutomationError(error: unknown, language: UiLanguage): string {
     return 'Seleziona almeno un tipo di risorsa Shopify prima di salvare le Regole.';
   }
   return 'Operazione non completata. Ricarica i dati e controlla Eventi e log. Se il problema persiste, consulta la risposta sviluppatore.';
+}
+
+function publicationReasonLabel(reason: string, language: UiLanguage): string {
+  if (language !== 'it') return reason;
+  const labels: Record<string,string> = {
+    SHOPIFY_CONFIRMED:'Pubblicazione confermata da Shopify', SHOPIFY_VALUE_CONFIRMED:'Valore confermato su Shopify',
+    TARGET_ALREADY_EXISTS:'Traduzione già presente su Shopify', TARGET_NOT_MISSING:'Campo non mancante',
+    NOT_STRICTLY_APPROVED:'Approvazione rigorosa assente', SOURCE_DIGEST_MISMATCH:'Sorgente Shopify modificata',
+    SOURCE_CHANGED:'Sorgente modificata', QUALITY_GUARD_FAILED:'Controllo qualità non superato',
+    APPROVED_VALUE_CHANGED:'Valore approvato modificato', AI_REVIEW_NOT_PASSED:'Revisione IA non superata',
+    RESTRICTED_FIELD:'Campo escluso', PUBLICATION_NOT_OPTED_IN:'Consenso non attivo',
+    JOB_PREDATES_OPT_IN:'Lavoro precedente al consenso', MERCHANT_GUARD:'Protezione negozio attiva',
+    CLAIM_INACTIVE:'Operazione non più autorizzata', SCAN_LINK_MISSING:'Scansione non associata',
+    LOCAL_PUBLICATION_GUARD:'Controllo locale non superato', SNAPSHOT_CHANGED:'Versione locale modificata',
+    SHOPIFY_READ_FAILED:'Lettura Shopify non riuscita', SHOPIFY_READ_INCOMPLETE:'Risposta Shopify incompleta',
+    AUTHORIZATION_UNAVAILABLE:'Autorizzazione non disponibile', SHOPIFY_USER_ERROR:'Shopify ha rifiutato la richiesta',
+    UNCERTAIN_NO_CONFIRMATION:'Esito remoto incerto: controllo manuale', REMOTE_CONFIRMED_LOCAL_CONFLICT:'Conferma remota, conflitto locale',
+    RESOURCE_NOT_FOUND_OR_MISMATCH:'Risorsa non trovata o diversa', LOCALE_MISMATCH:'Lingua non coerente',
+    CLAIMED:'Operazione acquisita', WRITE_PERMIT_DENIED:'Autorizzazione di scrittura non disponibile', REMOTE_CONFIRMED_WITHOUT_PERMIT:'Conferma senza autorizzazione locale: controllo manuale', GATEWAY_UNCONFIRMED:'Esito gateway non confermato',
+  };
+  return labels[reason] ?? reason;
 }
 
 export default function Index() {
@@ -490,7 +516,7 @@ export default function Index() {
   const [automationMonitor, setAutomationMonitor] = useState<AutomationMonitor | null>(null);
   const [automationMonitorError, setAutomationMonitorError] = useState<string | null>(null);
   const [automationMonitorLoading, setAutomationMonitorLoading] = useState(false);
-  // Saved detection policy and read-only simulation; scheduler and automatic publishing remain unavailable.
+  // Saved detection, strict approval and separate publication consent.
   const [automationView, setAutomationView] = useState<"overview" | "rules" | "schedule" | "events">("overview");
   const [automationScope, setAutomationScope] = useState<"ALL" | "SELECTED">("SELECTED");
   const [automationTypes, setAutomationTypes] = useState<string[]>(["PRODUCT", "COLLECTION"]);
@@ -499,6 +525,9 @@ export default function Index() {
   const [automationPersistedAutoApprove, setAutomationPersistedAutoApprove] = useState(false);
   const [automationPersistedMode, setAutomationPersistedMode] = useState<"DETECT" | "DEEPL">("DETECT");
   const [automationAutoPublish, setAutomationAutoPublish] = useState(false);
+  const [automationPersistedAutoPublish, setAutomationPersistedAutoPublish] = useState(false);
+  const [automationPublicationDecisions, setAutomationPublicationDecisions] = useState<Array<{id:string;jobId:string;itemId:string;decision:string;reason:string;attempts:number;updatedAt:string;item?:{field:{key:string;resource:{resourceType:string}}}}>>([]);
+  const [automationPublicationError, setAutomationPublicationError] = useState(false);
   const [automationInterval, setAutomationInterval] = useState("6h");
   const [automationSaved, setAutomationSaved] = useState(false);
   const [automationSchedulerEnabled, setAutomationSchedulerEnabled] = useState(false);
@@ -805,6 +834,11 @@ export default function Index() {
         const decisions = await apiCall('/api/backend/automation-approvals', {}, false);
         setAutomationApprovalDecisions(Array.isArray(decisions) ? decisions : []);
       } catch { setAutomationApprovalDecisions([]); }
+      try {
+        const publications = await apiCall('/api/backend/automation-publications', {}, false);
+        setAutomationPublicationDecisions(Array.isArray(publications) ? publications : []);
+        setAutomationPublicationError(false);
+      } catch { setAutomationPublicationError(true); }
       setAutomationScope(policy.scope === 'ALL' ? 'ALL' : 'SELECTED');
       setAutomationTypes(Array.isArray(policy.resourceTypes) ? policy.resourceTypes : ['PRODUCT','COLLECTION']);
       setAutomationMode(policy.mode === 'DEEPL' ? 'DEEPL' : 'DETECT');
@@ -813,7 +847,8 @@ export default function Index() {
       setAutomationAutoApprove(policy.autoApprove === true);
       setAutomationPersistedAutoApprove(policy.autoApprove === true);
       setAutomationPersistedMode(policy.mode === "DEEPL" ? "DEEPL" : "DETECT");
-      setAutomationAutoPublish(false);
+      setAutomationAutoPublish(policy.autoPublish === true);
+      setAutomationPersistedAutoPublish(policy.autoPublish === true);
       setAutomationInterval([6,12,24].includes(policy.intervalHours) ? `${policy.intervalHours}h` : '6h');
       setAutomationSaved(true);
       setAutomationSimulationHistory(Array.isArray(history) ? history : []);
@@ -830,19 +865,40 @@ export default function Index() {
     setAutomationPolicyMessage(null);
     setAutomationFeedback(null);
     try {
-      await apiCall('/api/backend/automation-policy', {
+      const saved = await apiCall('/api/backend/automation-policy', {
         method:'PUT', body:JSON.stringify({ scope:automationScope, resourceTypes:automationTypes,
           mode:automationMode === 'DEEPL' ? 'DEEPL' : 'DETECT', deeplDailyCharacterLimit:deeplDailyLimit, deeplPerRunCharacterLimit:deeplRunLimit, intervalHours:Number.parseInt(automationInterval,10),
-          enabled:automationSchedulerEnabled, autoApprove:automationAutoApprove, autoApproveStrict:true, autoPublish:false, targetLocale:'en' }),
+          enabled:automationSchedulerEnabled, autoApprove:automationAutoApprove, autoApproveStrict:true, autoPublish:automationAutoPublish, targetLocale:'en' }),
       },false);
       setAutomationSaved(true);
-      setAutomationPersistedAutoApprove(automationAutoApprove);
+      setAutomationPersistedAutoApprove(saved.autoApprove === true);
+      setAutomationAutoApprove(saved.autoApprove === true);
+      setAutomationAutoPublish(saved.autoPublish === true);
+      setAutomationPersistedAutoPublish(saved.autoPublish === true);
+      setAutomationSchedulerEnabled(saved.enabled === true);
+      setDeeplDailyLimit(saved.deeplDailyCharacterLimit);
+      setDeeplRunLimit(saved.deeplPerRunCharacterLimit);
       setAutomationPersistedMode(automationMode === 'DEEPL' ? 'DEEPL' : 'DETECT');
       setAutomationFeedback('saved');
-      setAutomationSavedSnapshot({mode:automationMode==='DEEPL'?'DEEPL':'DETECT',scope:automationScope,types:[...automationTypes],enabled:automationSchedulerEnabled,interval:automationInterval});
+      setAutomationSavedSnapshot({mode:saved.mode==='DEEPL'?'DEEPL':'DETECT',scope:saved.scope==='ALL'?'ALL':'SELECTED',types:saved.resourceTypes ?? [],enabled:saved.enabled===true,interval:String(saved.intervalHours)+'h'});
       setAutomationQueuedRunId(null);
-      setAutomationPolicyMessage(language === 'it' ? `Regole salvate. Approvazione automatica ${automationAutoApprove ? 'abilitata (solo con controlli rigorosi)' : 'disattivata'}. Pubblicazione sempre manuale.` : `Rules saved. Strict automatic approval ${automationAutoApprove ? 'enabled' : 'disabled'}. Publishing remains manual.`);
+      setAutomationPolicyMessage(language === 'it'
+        ? `Regole salvate. Approvazione rigorosa ${saved.autoApprove ? 'abilitata' : 'disattivata'}. Pubblicazione 11G ${saved.autoPublish ? 'abilitata per i nuovi lavori idonei' : 'disattivata'}.`
+        : `Rules saved. Strict approval ${saved.autoApprove ? 'enabled' : 'disabled'}. 11G publishing ${saved.autoPublish ? 'enabled for new eligible jobs' : 'disabled'}.`);
     } catch (error) { setAutomationPolicyError(localizeAutomationError(error, language)); }
+    finally { setAutomationBusy(false); }
+  };
+
+  const stopStrictPublication = async () => {
+    setAutomationBusy(true);setAutomationPolicyError(null);setAutomationFeedback(null);
+    try {
+      const stopped = await apiCall('/api/backend/automation-publication-stop',{method:'POST'},false);
+      setAutomationAutoPublish(false);setAutomationPersistedAutoPublish(false);setAutomationSchedulerEnabled(false);
+      await loadAutomationPolicy();
+      setAutomationSavedSnapshot({mode:stopped.mode==='DEEPL'?'DEEPL':'DETECT',scope:stopped.scope==='ALL'?'ALL':'SELECTED',types:stopped.resourceTypes ?? [],enabled:false,interval:String(stopped.intervalHours)+'h'});
+      setAutomationFeedback('saved');
+      setAutomationPolicyMessage(language==='it'?'Scheduler e pubblicazione automatica disattivati. Una richiesta Shopify già inviata può concludersi: verifica il registro.':'Scheduler and automatic publishing disabled. An already submitted Shopify request may finish; check the audit.');
+    } catch (error) { setAutomationPolicyError(localizeAutomationError(error,language)); }
     finally { setAutomationBusy(false); }
   };
 
@@ -3360,6 +3416,7 @@ export default function Index() {
             </div>
             {automationMonitorError ? <InfoCallout tone="orange">{automationMonitorError}</InfoCallout> : null}
             {automationPolicyError ? <div role="alert" className="aca-automation-feedback is-error"><strong>{language==='it'?'Operazione non riuscita':'Action failed'}</strong><p>{automationPolicyError}</p></div> : null}
+            {automationPersistedAutoPublish ? <button type="button" className="aca-btn" disabled={automationBusy} onClick={()=>void stopStrictPublication()}>{language==='it'?'Arresta pubblicazione e scheduler':'Stop publishing and scheduler'}</button> : null}
             {automationFeedback && automationPolicyMessage ? <div className={`aca-automation-feedback is-${automationFeedback}`} role="status" aria-live="polite">
               <div className="aca-automation-feedback-icon" aria-hidden="true">{automationFeedback==='saved'?'✓':automationFeedback==='queued'?'↻':'i'}</div>
               <div className="aca-automation-feedback-copy">
@@ -3389,15 +3446,15 @@ export default function Index() {
                   <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Modalità selezionata' : 'Selected mode'}</span><strong>{automationMode === 'DETECT' ? (language === 'it' ? 'Rilevamento' : 'Detection') : automationMode === 'DEEPL' ? 'DeepL' : (language === 'it' ? 'Completa (progetto)' : 'Full (design)')}</strong></div>
                   <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Intervallo preferito' : 'Preferred interval'}</span><strong>{automationInterval}</strong></div>
                   <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Approvazione automatica' : 'Automatic approval'}</span><strong>{automationAutoApprove ? (language==='it'?'Rigorosa (abilitata)':'Strict (enabled)') : (language === 'it' ? 'Disattivata' : 'Disabled')}</strong></div>
-                  <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Pubblicazione automatica: disattivata' : 'Automatic publishing: off'}</span><strong>{language === 'it' ? 'Disattivata in produzione' : 'Off in production'}</strong></div>
+                  <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Pubblicazione automatica (11G)' : 'Automatic publishing (11G)'}</span><strong>{automationPersistedAutoPublish ? (language==='it'?'Consenso salvato':'Consent saved') : (language==='it'?'Disattivata':'Disabled')}</strong></div>
                   <div className="aca-automation-actions-inline"><button type="button" className="aca-btn" onClick={() => setAutomationView('rules')}>{language === 'it' ? 'Esplora regole →' : 'Explore rules →'}</button><button type="button" className="aca-btn" onClick={() => setAutomationView('events')}>{language === 'it' ? 'Vedi eventi →' : 'See events →'}</button></div>
                 </section>
                 <section className="aca-automation-panel aca-automation-flow-v2">
                   <h2>{language === 'it' ? 'Stato del flusso' : 'Workflow status'}</h2>
                   <div className="aca-automation-steps">
-                    {([['01',language === 'it' ? 'Rilevamento' : 'Detection',language === 'it' ? 'Webhook ricevuti' : 'Webhooks received',true],['02',language === 'it' ? 'Traduzione' : 'Translation',language === 'it' ? 'DeepL su opt-in' : 'Opt-in DeepL',false],['03',language === 'it' ? 'Approvazione' : 'Approval',language === 'it' ? 'Manuale' : 'Manual',false],['04',language === 'it' ? 'Pubblicazione' : 'Publishing',language === 'it' ? 'Manuale' : 'Manual',false]] as const).map(([n,title,subtitle,active]) => <div key={n} className={active ? 'is-live' : ''}><b>{n}</b><strong>{title}</strong><small>{subtitle}</small></div>)}
+                    {([['01',language === 'it' ? 'Rilevamento' : 'Detection',language === 'it' ? 'Webhook ricevuti' : 'Webhooks received',true],['02',language === 'it' ? 'Traduzione' : 'Translation',language === 'it' ? 'DeepL su opt-in' : 'Opt-in DeepL',false],['03',language === 'it' ? 'Approvazione' : 'Approval',automationAutoApprove ? (language==='it'?'Rigorosa':'Strict') : (language==='it'?'Manuale':'Manual'),automationAutoApprove],['04',language === 'it' ? 'Pubblicazione' : 'Publishing',automationPersistedAutoPublish ? (language==='it'?'Consenso salvato':'Consent saved') : (language==='it'?'Manuale':'Manual'),automationPersistedAutoPublish]] as const).map(([n,title,subtitle,active]) => <div key={n} className={active ? 'is-live' : ''}><b>{n}</b><strong>{title}</strong><small>{subtitle}</small></div>)}
                   </div>
-                  <p className="aca-automation-guide">{language === 'it' ? 'DeepL e scansioni sono disponibili. Approvazione rigorosa solo con consenso esplicito, pubblicazione sempre manuale.' : 'DeepL and scans are available. Strict approval requires opt-in; publishing always remains manual.'}</p>
+                  <p className="aca-automation-guide">{language === 'it' ? 'DeepL e scansioni disponibili. Approvazione e pubblicazione protetta hanno consensi separati.' : 'DeepL and scans are available. Strict approval and protected publishing require separate opt-ins.'}</p>
                 </section>
               </div>
               <section className="aca-automation-panel"><h2>{language === 'it' ? 'Azioni disponibili' : 'Available actions'}</h2><div className="aca-automation-actions-grid">
@@ -3417,25 +3474,25 @@ export default function Index() {
                 <h2>{language === 'it' ? '2. Livello di automazione' : '2. Automation level'}</h2>
                 <fieldset className="aca-automation-fieldset"><legend>{language === 'it' ? 'Modalità selezionata' : 'Selected mode'}</legend>
                   <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'DETECT'} onChange={() => setAutomationMode('DETECT')}/>{language === 'it' ? 'Solo rilevamento' : 'Detection only'}</label>
-                  <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'DEEPL'} onChange={() => setAutomationMode('DEEPL')}/>{language === 'it' ? 'Traduzione DeepL automatica con revisione manuale' : 'Automatic DeepL translation with manual review'}</label>
+                  <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'DEEPL'} onChange={() => setAutomationMode('DEEPL')}/>{language === 'it' ? 'Traduzione DeepL automatica con controllo qualità' : 'Automatic DeepL translation with quality checks'}</label>
                 {automationMode === 'DEEPL' && automationSchedulerEnabled && automationPersistedMode !== 'DEEPL' ? <div className="aca-automation-safety-warning" role="status">
                   <strong>{language === 'it' ? 'Prima disattiva lo scheduler' : 'Disable the scheduler first'}</strong>
                   <p>{language === 'it' ? 'La pianificazione è ancora selezionata. Per passare a DeepL senza avviare traduzioni a pagamento, apri Pianificazione, togli la spunta, salva, poi torna qui per salvare DeepL.' : 'Scheduling is still selected. Open Scheduling, disable it and save, then return to Rules to save DeepL.'}</p>
                   <button type="button" className="aca-btn" onClick={() => setAutomationView('schedule')}>{language === 'it' ? 'Vai a Pianificazione →' : 'Go to Scheduling →'}</button>
                 </div> : null}
-                {automationMode === 'DEEPL' ? <div className="aca-automation-deepl-limits"><div className="aca-automation-limit-grid"><label><span>{language==='it'?'Limite giornaliero':'Daily character limit'}</span><small>1.000 – 20.000 {language==='it'?'caratteri':'characters'}</small><input type="number" min={1000} max={20000} value={deeplDailyLimit} onChange={e=>setDeeplDailyLimit(Number(e.target.value))}/></label><label><span>{language==='it'?'Limite per scansione':'Per-scan limit'}</span><small>500 – 5.000 {language==='it'?'caratteri':'characters'}</small><input type="number" min={500} max={5000} value={deeplRunLimit} onChange={e=>setDeeplRunLimit(Number(e.target.value))}/></label></div><p>{language==='it'?'Prima disattiva lo scheduler, salva la modalità DeepL e poi riattivalo con un secondo salvataggio. Queste soglie limitano l’ammissione dei campi, non garantiscono un importo massimo fatturato. Approvazione e pubblicazione restano manuali.':'Disable the scheduler, save DeepL mode, then re-enable it with a second save. Admission limits do not guarantee a maximum bill. Approval and publishing stay manual.'}</p></div> : null}
+                {automationMode === 'DEEPL' ? <div className="aca-automation-deepl-limits"><div className="aca-automation-limit-grid"><label><span>{language==='it'?'Limite giornaliero':'Daily character limit'}</span><small>1.000 – 20.000 {language==='it'?'caratteri':'characters'}</small><input type="number" min={1000} max={20000} value={deeplDailyLimit} onChange={e=>setDeeplDailyLimit(Number(e.target.value))}/></label><label><span>{language==='it'?'Limite per scansione':'Per-scan limit'}</span><small>500 – 5.000 {language==='it'?'caratteri':'characters'}</small><input type="number" min={500} max={5000} value={deeplRunLimit} onChange={e=>setDeeplRunLimit(Number(e.target.value))}/></label></div><p>{language==='it'?'Prima disattiva lo scheduler, salva la modalità DeepL e poi riattivalo con un secondo salvataggio. Queste soglie limitano l’ammissione dei campi, non garantiscono un importo massimo fatturato. Approvazione e pubblicazione dipendono dai consensi separati.':'Disable the scheduler, save DeepL mode, then re-enable it with a second save. Admission limits do not guarantee a maximum bill. Approval and publishing depend on separate opt-ins.'}</p></div> : null}
                   <label className="aca-automation-choice"><input type="radio" name="automationMode" checked={automationMode === 'FULL'} onChange={() => setAutomationMode('FULL')}/>{language === 'it' ? 'Automazione completa (solo anteprima)' : 'Full automation (preview only)'}</label>
                 </fieldset>
               </section>
               <section className="aca-automation-panel">
                 <h2>{language === 'it' ? '3. Controlli di approvazione e pubblicazione' : '3. Approval and publishing controls'}</h2>
-                <p className="aca-automation-sub">{language === 'it' ? 'Approvazione rigorosa disponibile con consenso esplicito. Non pubblica mai su Shopify.' : 'Strict opt-in approval is available. It never publishes to Shopify.'}</p>
+                <p className="aca-automation-sub">{language === 'it' ? 'L’approvazione 11F da sola non pubblica mai su Shopify. La pubblicazione 11G richiede un consenso separato.' : '11F approval alone never publishes to Shopify. 11G publication requires separate consent.'}</p>
                 <label className="aca-automation-toggle-preview"><input type="checkbox" checked={automationAutoApprove} disabled={automationBusy || automationMode !== 'DEEPL'} onChange={e=>setAutomationAutoApprove(e.target.checked)}/><span><strong>{language === 'it' ? 'Approvazione automatica rigorosa (11F)' : 'Strict automatic approval (11F)'}</strong><small>{language === 'it' ? 'Solo nuovi lavori DeepL, sorgente invariata e validazione senza errori o avvisi. Richiede anche Impostazioni negozio: revisione umana non obbligatoria e pubblicazione automatica spenta. I campi esclusi restano in Revisione.' : 'Only future DeepL jobs with unchanged source and zero validation issues. Shop settings must allow non-mandatory human review and disable auto publishing. Excluded items remain for human review.'}</small></span></label>
                 <div className="aca-actions"><button type="button" className="aca-btn" onClick={() => setActiveTab("settings")}>{language === 'it' ? 'Apri sicurezza traduzioni' : 'Open translation safety settings'}</button></div>
                 {automationAutoApprove && automationSchedulerEnabled && !automationPersistedAutoApprove ? <div className="aca-automation-safety-warning" role="status">{language==='it'?'Per attivare l’approvazione automatica, disattiva lo scheduler e salva. Potrai riattivarlo con un altro salvataggio.':'Disable scheduling and save strict approval first, then re-enable scheduling separately.'}<button type="button" className="aca-btn" onClick={()=>setAutomationView('schedule')}>{language==='it'?'Vai a Pianificazione':'Go to Scheduling'}</button></div>:null}
-                <label className="aca-automation-toggle-preview"><input type="checkbox" checked={false} disabled readOnly/><span><strong>{language === 'it' ? 'Pubblicazione automatica (proposta)' : 'Automatic publishing (draft)'}</strong><small>{language === 'it' ? 'Richiederà digest Shopify, controllo versioni e blocco sovrascritture.' : 'Requires Shopify digest, freshness and overwrite protections.'}</small></span></label>
-                <div className="aca-automation-guide">{language === 'it' ? '11F: l’approvazione automatica è opzionale e auditata. 11G: la pubblicazione automatica resta disattivata.' : '11F: automatic approval is optional and audited. 11G: automatic publishing remains disabled.'}</div>
-                <button type="button" className="aca-btn aca-btn-primary" disabled={automationBusy || automationMode === 'FULL' || (automationMode === 'DEEPL' && automationSchedulerEnabled && automationPersistedMode !== 'DEEPL') || (automationAutoApprove && (automationMode !== 'DEEPL' || (automationSchedulerEnabled && !automationPersistedAutoApprove))) || automationAutoPublish || (automationScope === 'SELECTED' && !automationTypes.length)} onClick={() => void saveAutomationPolicy()}>{automationBusy ? (language === 'it' ? 'Salvataggio…' : 'Saving…') : (language === 'it' ? 'Salva regole e pianificazione' : 'Save rules and schedule')}</button><button type="button" className="aca-btn" onClick={() => setAutomationView('schedule')}>{language === 'it' ? 'Continua alla pianificazione →' : 'Continue to scheduling →'}</button>
+                <label className="aca-automation-toggle-preview"><input type="checkbox" checked={automationAutoPublish} disabled={automationBusy || (!automationAutoPublish && (!automationPersistedAutoApprove || !automationAutoApprove || automationMode !== 'DEEPL' || automationSchedulerEnabled || automationScope !== 'SELECTED' || automationTypes.includes('THEME')))} onChange={e=>setAutomationAutoPublish(e.target.checked)}/><span><strong>{language === 'it' ? 'Pubblicazione automatica protetta (11G)' : 'Protected automatic publishing (11G)'}</strong><small>{language === 'it' ? 'Consenso a pubblicare su Shopify solo nuovi campi mancanti, approvati dalla 11F. Nessuna sovrascrittura intenzionale, nessuna pubblicazione retroattiva. Salva prima con scheduler spento.' : 'Consent to publish only new missing fields approved by 11F. No intentional overwrite or retroactive publishing. Save with scheduling off first.'}</small></span></label>
+                <div className="aca-automation-guide">{language === 'it' ? '11G: salva l’approvazione rigorosa, disattiva la revisione umana in Sicurezza traduzioni, salva il consenso alla pubblicazione e infine attiva lo scheduler. Shopify non offre un blocco atomico contro modifiche esterne concorrenti: evita modifiche contemporanee.' : '11G: save strict approval, disable mandatory human review in Translation safety, save publication consent, then enable scheduling. Shopify has no atomic guard against concurrent external edits; avoid simultaneous edits.'}</div>
+                <button type="button" className="aca-btn aca-btn-primary" disabled={automationBusy || automationMode === 'FULL' || (automationMode === 'DEEPL' && automationSchedulerEnabled && automationPersistedMode !== 'DEEPL') || (automationAutoApprove && (automationMode !== 'DEEPL' || (automationSchedulerEnabled && !automationPersistedAutoApprove))) || (automationAutoPublish && (!automationAutoApprove || automationMode !== 'DEEPL' || automationScope !== 'SELECTED' || automationTypes.includes('THEME') || (automationSchedulerEnabled && !automationPersistedAutoPublish))) || (automationScope === 'SELECTED' && !automationTypes.length)} onClick={() => void saveAutomationPolicy()}>{automationBusy ? (language === 'it' ? 'Salvataggio…' : 'Saving…') : (language === 'it' ? 'Salva regole e pianificazione' : 'Save rules and schedule')}</button><button type="button" className="aca-btn" onClick={() => setAutomationView('schedule')}>{language === 'it' ? 'Continua alla pianificazione →' : 'Continue to scheduling →'}</button>
               </section>
             </div> : null}
             {automationView === 'schedule' ? <div className="aca-automation-main">
@@ -3445,7 +3502,7 @@ export default function Index() {
                   {([['6h','6'],['12h','12'],['24h','24']] as const).map(([value,hours]) => <label key={value} className="aca-automation-choice"><input type="radio" name="automationInterval" checked={automationInterval === value} onChange={() => setAutomationInterval(value)}/>{language === 'it' ? `Ogni ${hours} ore` : `Every ${hours} hours`}</label>)}
                 </fieldset>
                 <label className="aca-automation-toggle-preview"><input type="checkbox" checked={automationSchedulerEnabled} onChange={(e)=>setAutomationSchedulerEnabled(e.target.checked)}/><span><strong>{language === 'it' ? 'Abilita scheduler Shopify' : 'Enable Shopify scheduler'}</strong><small>{language === 'it' ? 'La scansione periodica rileva le modifiche; in modalita DeepL crea traduzioni da revisionare.' : 'Scheduled scanning synchronizes content and, in DeepL mode, creates translations for manual review.'}</small></span></label>
-                <button type="button" className="aca-btn aca-btn-primary" disabled={automationBusy || automationMode === 'FULL' || automationAutoPublish} onClick={()=>void saveAutomationPolicy()}>{language === 'it' ? 'Salva configurazione scheduler' : 'Save scheduler settings'}</button>
+                <button type="button" className="aca-btn aca-btn-primary" disabled={automationBusy || automationMode === 'FULL' || (automationAutoPublish && automationSchedulerEnabled && !automationPersistedAutoPublish)} onClick={()=>void saveAutomationPolicy()}>{language === 'it' ? 'Salva configurazione scheduler' : 'Save scheduler settings'}</button>
               </section>
               <section className="aca-automation-panel">
                 <h2>{language === 'it' ? 'Stato della pianificazione' : 'Scheduling status'}</h2>
@@ -3486,12 +3543,17 @@ export default function Index() {
                 <div className="aca-automation-next-steps">
                   <strong>{language==='it'?'Registro approvazioni automatiche (11F)':'Automatic approval decisions (11F)'}</strong>
                   <p>{language==='it'?'Decisioni reali, registrate dopo l’esecuzione dei lavori DeepL. Nessuna approvazione automatica equivale a pubblicazione Shopify.':'Recorded decisions after DeepL execution. Automatic approval never means Shopify publication.'}</p>
-                  {automationApprovalDecisions.length ? <div className="aca-automation-run-list">{automationApprovalDecisions.map(d=><div key={d.id} className="aca-automation-summary-row"><span>{new Date(d.createdAt).toLocaleString(language==='it'?'it-IT':'en-US')} · {d.decision==='APPROVED'?(language==='it'?'Approvata':'Approved'):(language==='it'?'Revisione manuale':'Manual review')} · {d.reason}</span><button type="button" className="aca-btn" onClick={()=>{setJobSearch('');setJobStatusFilter('ALL');setJobOriginFilter('ALL');setJobsPage(1);setSelectedJobId(d.jobId);setActiveTab('jobs');void loadJobDetail(d.jobId);}}>{language==='it'?'Apri lavoro':'Open job'}</button></div>)}</div> : <p>{language==='it'?'Nessuna approvazione automatica registrata.':'No automatic approval decisions recorded.'}</p>}
+                  {automationApprovalDecisions.length ? <div className="aca-automation-run-list">{automationApprovalDecisions.map(d=><div key={d.id} className="aca-automation-summary-row"><span>{new Date(d.createdAt).toLocaleString(language==='it'?'it-IT':'en-US')} · {d.decision==='APPROVED'?(language==='it'?'Approvata':'Approved'):(language==='it'?'Revisione manuale':'Manual review')} · {d.reason==='STRICT_VALIDATION_PASSED' ? (language==='it'?'Validazione rigorosa superata':'Strict validation passed') : d.reason}</span><button type="button" className="aca-btn" onClick={()=>{setJobSearch('');setJobStatusFilter('ALL');setJobOriginFilter('ALL');setJobsPage(1);setSelectedJobId(d.jobId);setActiveTab('jobs');void loadJobDetail(d.jobId);}}>{language==='it'?'Apri lavoro':'Open job'}</button></div>)}</div> : <p>{language==='it'?'Nessuna approvazione automatica registrata.':'No automatic approval decisions recorded.'}</p>}
+                </div>
+                <div className="aca-automation-next-steps">
+                  <div className="aca-automation-log-head"><strong>{language==='it'?'Registro pubblicazioni automatiche (11G)':'Automatic publication audit (11G)'}</strong><button type="button" className="aca-btn" disabled={automationBusy} onClick={()=>void loadAutomationPolicy()}>{language==='it'?'Aggiorna':'Refresh'}</button></div>
+                  <p>{language==='it'?'Esiti per campo, incluse esclusioni, errori e conferme Shopify. Le operazioni interrotte non vengono ripetute automaticamente.':'Per-field outcomes, including exclusions, errors and Shopify confirmations. Interrupted writes are not blindly repeated.'}</p>
+                  {automationPublicationError ? <p role="alert">{language==='it'?'Registro non disponibile. Riprova.':'Audit unavailable. Try again.'}</p> : automationPublicationDecisions.length ? <div className="aca-automation-run-list">{automationPublicationDecisions.map(d=><div key={d.id} className="aca-automation-summary-row"><span>{new Date(d.updatedAt).toLocaleString(language==='it'?'it-IT':'en-US')} · {d.item?.field.resource.resourceType ?? '—'} / {d.item?.field.key ?? '—'} · {language==='it' ? ({PUBLISHED:'Pubblicata',RECONCILED:'Confermata su Shopify',SKIPPED:'Esclusa',FAILED:'Da verificare',IN_PROGRESS:'In lavorazione / interrotta'} as Record<string,string>)[d.decision] ?? d.decision : d.decision} · <span title={d.reason}>{publicationReasonLabel(d.reason,language)}</span> · {language==='it'?'Tentativi':'Attempts'}: {d.attempts}</span><button type="button" className="aca-btn" onClick={()=>{setJobSearch('');setJobStatusFilter('ALL');setJobOriginFilter('ALL');setJobsPage(1);setSelectedJobId(d.jobId);setActiveTab('jobs');void loadJobDetail(d.jobId);}}>{language==='it'?'Apri lavoro':'Open job'}</button></div>)}</div> : <p>{language==='it'?'Nessuna pubblicazione automatica registrata.':'No automatic publication decisions recorded.'}</p>}
                 </div>
                 <div className="aca-automation-next-steps"><strong>{language==='it'?'Dove trovo le traduzioni?':'Where are translations?'}</strong><p>{language==='it'?'Le scansioni compaiono qui. Solo se DeepL genera un job, quel lavoro compare in Lavori e le proposte da approvare in Revisione.':'Scans appear here. If DeepL creates a job, find it under Jobs and approve proposals under Review.'}</p><div className="aca-automation-feedback-actions"><button className="aca-btn" type="button" onClick={()=>setActiveTab('jobs')}>{language==='it'?'Apri Lavori →':'Open Jobs →'}</button><button className="aca-btn" type="button" onClick={()=>setActiveTab('review')}>{language==='it'?'Apri Revisione →':'Open Review →'}</button></div></div>
               </section>
             </div> : null}
-            <p className="aca-automation-disclaimer">{language === 'it' ? `Dati aggiornati: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('it-IT') : 'non caricati'}. Regole e scheduler possono essere salvati; L'uso DeepL richiede selezione esplicita; pubblicazione resta manuale.` : `Snapshot: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('en-US') : 'not loaded'}. Rules and Scheduling controls are local previews and do not change the backend.`}</p>
+            <p className="aca-automation-disclaimer">{language === 'it' ? `Dati aggiornati: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('it-IT') : 'non caricati'}. Regole e scheduler possono essere salvati; L'uso DeepL richiede selezione esplicita; pubblicazione protetta solo su consenso 11G.` : `Snapshot: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('en-US') : 'not loaded'}. Rules and scheduling are persisted; 11G requires separate consent.`}</p>
           </div>
         ) : null}
 
@@ -4761,7 +4823,7 @@ export default function Index() {
                   <MiniStat label={language === "it" ? "Revisione IA globale" : "Global AI review"} value={shopReviewSettings.enableAiReview ? (language === "it" ? "Attiva" : "Enabled") : (language === "it" ? "Spenta" : "Disabled")} />
                 </div>
                 <label className="aca-system-check"><input type="checkbox" checked={shopReviewRequired} onChange={e => setShopReviewRequired(e.target.checked)} disabled={shopReviewBusy} />{language === "it" ? "Revisione umana obbligatoria" : "Require human review"}</label>
-                <p className="aca-muted-small">{language === "it" ? "Per consentire l’approvazione rigorosa 11F, prima salva il consenso esplicito in Automazioni con lo scheduler spento, poi disattiva la revisione umana obbligatoria. La pubblicazione resta manuale; gli altri interruttori globali sono in sola lettura." : "To allow strict 11F approval, first save the explicit opt-in in Automations with scheduling disabled, then turn off mandatory human review. Publishing remains manual; other global switches are read-only."}</p>
+                <p className="aca-muted-small">{language === "it" ? "Per consentire l’approvazione rigorosa 11F, prima salva il consenso esplicito in Automazioni con lo scheduler spento, poi disattiva la revisione umana obbligatoria. Per la pubblicazione protetta 11G serve un consenso separato in Automazioni. Gli interruttori globali restano in sola lettura." : "To allow strict 11F approval, first save the explicit opt-in in Automations with scheduling disabled, then turn off mandatory human review. Protected 11G publishing requires separate consent in Automations. Other global switches remain read-only."}</p>
                 <button type="button" className="aca-btn" disabled={shopReviewBusy || shopReviewRequired === shopReviewSettings.requireHumanReview} onClick={() => void saveShopReviewSettings()}>{language === "it" ? "Salva revisione umana" : "Save human review"}</button>
               </> : null}
               <div className="aca-actions" style={{ marginTop: 12 }}>

@@ -73,7 +73,8 @@ export const ModelName = {
   AutomationPolicy: 'AutomationPolicy',
   AutomationApprovalDecision: 'AutomationApprovalDecision',
   AutomationSimulation: 'AutomationSimulation',
-  AutomationRun: 'AutomationRun'
+  AutomationRun: 'AutomationRun',
+  AutomationPublicationDecision: 'AutomationPublicationDecision'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -444,6 +445,7 @@ export const AutomationPolicyScalarFieldEnum = {
   autoPublish: 'autoPublish',
   autoApproveStrict: 'autoApproveStrict',
   approvalEnabledAt: 'approvalEnabledAt',
+  publicationEnabledAt: 'publicationEnabledAt',
   targetLocale: 'targetLocale',
   nextRunAt: 'nextRunAt',
   lockedUntil: 'lockedUntil',
@@ -502,6 +504,26 @@ export const AutomationRunScalarFieldEnum = {
 } as const
 
 export type AutomationRunScalarFieldEnum = (typeof AutomationRunScalarFieldEnum)[keyof typeof AutomationRunScalarFieldEnum]
+
+
+export const AutomationPublicationDecisionScalarFieldEnum = {
+  id: 'id',
+  shopId: 'shopId',
+  jobId: 'jobId',
+  itemId: 'itemId',
+  decision: 'decision',
+  reason: 'reason',
+  sourceDigest: 'sourceDigest',
+  valueDigest: 'valueDigest',
+  publicationEnabledAt: 'publicationEnabledAt',
+  attemptToken: 'attemptToken',
+  attempts: 'attempts',
+  writeAuthorizedAt: 'writeAuthorizedAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type AutomationPublicationDecisionScalarFieldEnum = (typeof AutomationPublicationDecisionScalarFieldEnum)[keyof typeof AutomationPublicationDecisionScalarFieldEnum]
 
 
 export const SortOrder = {

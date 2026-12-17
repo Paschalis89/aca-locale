@@ -54,6 +54,11 @@ describe('11F strict automatic approval', () => {
       data: expect.objectContaining({ decision: 'APPROVED', itemId: 'item-1' }),
     }));
   });
+  it('retains identical 11F checks when independent 11G consent is present', async () => {
+    const { service, tx } = make({ ...policy, autoPublish: true, publicationEnabledAt: new Date('2026-12-13T19:30:00Z') } as typeof policy);
+    expect(await service.evaluate('shop.myshopify.com','job-1')).toMatchObject({attempted:true,approved:1});
+    expect(tx.automationApprovalDecision.create).toHaveBeenCalledOnce();
+  });
   it('never approves an item with warnings or changed source', async () => {
     for (const alternate of [
       { ...item, validationWarnings: 1 },

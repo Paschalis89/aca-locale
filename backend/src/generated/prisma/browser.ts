@@ -135,3 +135,8 @@ export type AutomationSimulation = Prisma.AutomationSimulationModel
  * 
  */
 export type AutomationRun = Prisma.AutomationRunModel
+/**
+ * Model AutomationPublicationDecision
+ * 
+ */
+export type AutomationPublicationDecision = Prisma.AutomationPublicationDecisionModel

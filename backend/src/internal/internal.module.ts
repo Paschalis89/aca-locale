@@ -30,11 +30,14 @@ import {
   InternalTranslationChangeService,
 } from './internal-translation-change.service.js';
 
+import { TranslationPublicationModule } from '../translation-publication/translation-publication.module.js';
+
 @Module({
   imports: [
     DatabaseModule,
     TranslationScannerModule,
     TranslationJobsModule,
+    TranslationPublicationModule,
   ],
 
   controllers: [

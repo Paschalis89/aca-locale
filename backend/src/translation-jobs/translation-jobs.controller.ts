@@ -177,6 +177,16 @@ export class TranslationJobsController {
     return this.automationPolicy!.approvalDecisions(shop.shopDomain);
   }
 
+  @Post('automation/publications/stop')
+  stopAutomationPublication(@CurrentShop() shop: ShopifyAuthContext) {
+    return this.automationPolicy!.stopPublication(shop.shopDomain);
+  }
+
+  @Get('automation/publications')
+  automationPublications(@CurrentShop() shop: ShopifyAuthContext) {
+    return this.automationPolicy!.publicationDecisions(shop.shopDomain);
+  }
+
   @Get('automation/simulations')
   automationSimulations(@CurrentShop() shop: ShopifyAuthContext) {
     return this.automationPolicy!.history(shop.shopDomain);

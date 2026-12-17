@@ -36,6 +36,8 @@ import {
   InternalTranslationChangeService,
 } from './internal-translation-change.service.js';
 
+import { StrictTranslationPublicationService } from '../translation-publication/strict-translation-publication.service.js';
+
 @ApiTags(
   'Internal',
 )
@@ -53,7 +55,16 @@ export class InternalShopifyController {
     private readonly translationChanges:
       InternalTranslationChangeService,
     private readonly scanner: TranslationScannerService,
+    private readonly strictPublication: StrictTranslationPublicationService,
   ) {}
+
+  @Post('strict-publication/authorize')
+  authorizeStrictPublication(@Body() body: { shopifyDomain:string; jobId:string; itemId:string; attemptToken:string; forWrite:boolean }) {
+    if (!body || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(body.shopifyDomain ?? '') ||
+        !/^[a-zA-Z0-9_-]{1,100}$/.test(body.jobId ?? '') || !/^[a-zA-Z0-9_-]{1,100}$/.test(body.itemId ?? '') ||
+        !/^[a-f0-9-]{36}$/.test(body.attemptToken ?? '') || typeof body.forWrite !== 'boolean') throw new BadRequestException('Invalid strict publication claim.');
+    return this.strictPublication.authorize(body, body.forWrite);
+  }
 
   @Post('automation-sync')
   automationSync(@Body() body: {shopifyDomain:string; scan:SyncTranslationScanDto}) {

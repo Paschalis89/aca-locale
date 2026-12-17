@@ -26,12 +26,12 @@ test('internal scan persistence is guarded and existing scanner service is reuse
  assert.match(c,/@Post\('automation-sync'\)/);
  assert.match(c,/this.scanner.sync\(/);
 });
-test('scheduler retains 11D detection baseline and keeps approval and publication locked',()=>{
+test('scheduler retains historical 11D detection migration and enforces typed opt-ins',()=>{
  const m=read('backend/prisma/migrations/20261213150000_automation_scheduler/migration.sql');
  assert.match(m,/CHECK \("mode" = 'DETECT' AND "autoApprove" = false AND "autoPublish" = false\)/);
  const s=read('backend/src/translation-jobs/automation-policy.service.ts');
  assert.match(s,/typeof v.autoApprove !== 'boolean'/);
- assert.match(s,/v.autoPublish !== false/);
+ assert.match(s,/typeof v.autoPublish !== 'boolean'/);
  assert.match(s,/typeof v.autoApprove !== 'boolean'/);
  assert.match(s,/current\?\.mode === 'DEEPL'/);
 });

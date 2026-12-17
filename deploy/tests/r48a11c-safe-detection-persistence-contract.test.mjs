@@ -8,7 +8,7 @@ test('safe policy is tenant scoped and enforced before save', () => {
   assert.match(s, /where: \{ shopId \}/);
   assert.match(s, /\['DETECT','DEEPL'\]/);
   assert.match(s, /typeof v.autoApprove !== 'boolean'/);
-  assert.match(s, /v.autoPublish !== false/);
+  assert.match(s, /typeof v.autoPublish !== 'boolean'/);
   assert.match(s, /typeof v.enabled !== 'boolean'/);
 });
 test('simulation is bounded and does not enqueue jobs or Shopify requests', () => {
@@ -38,6 +38,6 @@ test('UI has save, simulation, and explicitly opted in scheduler controls', () =
   assert.match(s, /void saveAutomationPolicy\(\)/);
   assert.match(s, /void simulateAutomation\(\)/);
   assert.match(s, /automationMode === 'FULL'/);
-  assert.match(s, /autoPublish:false/);
+  assert.match(s, /autoPublish:automationAutoPublish/);
   assert.match(s, /runShopifyAutomation/);
 });

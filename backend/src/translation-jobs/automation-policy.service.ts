@@ -90,7 +90,8 @@ export class AutomationPolicyService implements OnModuleInit, OnModuleDestroy {
       const now = new Date();
       await this.prisma.$transaction([
         this.prisma.automationRun.update({where:{id:runId},data:{status:error?'FAILED':'SUCCESS',finishedAt:now,scannedResources:count,errorMessage:error}}),
-        this.prisma.automationPolicy.update({where:{shopId},data:{lockedUntil:null,lastRunAt:now,lastError:error,nextRunAt:new Date(now.getTime()+(error?15*60_000:hours*60*60_000))}}),
+        this.prisma.automationPolicy.updateMany({where:{shopId,enabled:true},data:{lockedUntil:null,lastRunAt:now,lastError:error,nextRunAt:new Date(now.getTime()+(error?15*60_000:hours*60*60_000))}}),
+        this.prisma.automationPolicy.updateMany({where:{shopId,enabled:false},data:{lockedUntil:null,lastRunAt:now,lastError:error,nextRunAt:null}}),
       ]);
     }
   }
@@ -101,6 +102,23 @@ export class AutomationPolicyService implements OnModuleInit, OnModuleDestroy {
       where: { shopId },
       select: { id: true, jobId: true, itemId: true, decision: true, reason: true, createdAt: true },
       orderBy: { createdAt: 'desc' }, take: 50,
+    });
+  }
+
+  async stopPublication(domain: string) {
+    const shopId = await this.shopId(domain);
+    await this.prisma.automationPolicy.updateMany({where:{shopId},data:{
+      enabled:false, autoPublish:false, publicationEnabledAt:null, nextRunAt:null,
+    }});
+    return this.get(domain);
+  }
+
+  async publicationDecisions(domain: string) {
+    return this.prisma.automationPublicationDecision.findMany({
+      where: { shopId: await this.shopId(domain) },
+      select: { id: true, jobId: true, itemId: true, decision: true, reason: true, attempts: true, createdAt: true, updatedAt: true,
+        item: { select: { field: { select: { key: true, resource: { select: { resourceType: true } } } } } } },
+      orderBy: { updatedAt: 'desc' }, take: 100,
     });
   }
 
@@ -117,7 +135,7 @@ export class AutomationPolicyService implements OnModuleInit, OnModuleDestroy {
   async get(domain: string) {
     const shopId = await this.shopId(domain);
     const policy = await this.prisma.automationPolicy.findUnique({ where: { shopId } });
-    return { ...(policy ?? DEFAULTS), autoPublish: false, schedulerImplemented: true, persistenceEnabled: true, simulationKind: 'STORED_WEBHOOK_EVENTS_ONLY' };
+    return { ...(policy ?? DEFAULTS), schedulerImplemented: true, persistenceEnabled: true, simulationKind: 'STORED_WEBHOOK_EVENTS_ONLY' };
   }
 
   async save(domain: string, value: unknown) {
@@ -129,24 +147,58 @@ export class AutomationPolicyService implements OnModuleInit, OnModuleDestroy {
       v.resourceTypes.some(x => typeof x !== 'string' || !ALLOWED.includes(x as typeof ALLOWED[number])) ||
       new Set(v.resourceTypes).size !== v.resourceTypes.length) throw new BadRequestException('Invalid resource types.');
     if (![6,12,24].includes(v.intervalHours as number)) throw new BadRequestException('Invalid interval.');
-    if (!['DETECT','DEEPL'].includes(v.mode as string) || typeof v.enabled !== 'boolean' || typeof v.autoApprove !== 'boolean' || v.autoPublish !== false || (v.autoApprove === true && (v.mode !== 'DEEPL' || v.autoApproveStrict !== true))) {
-      throw new BadRequestException('Approval requires explicit DeepL mode and strict quality checks; publication stays disabled.');
+    if (!['DETECT','DEEPL'].includes(v.mode as string) || typeof v.enabled !== 'boolean' || typeof v.autoApprove !== 'boolean' || typeof v.autoPublish !== 'boolean' || (v.autoApprove === true && (v.mode !== 'DEEPL' || v.autoApproveStrict !== true))) {
+      throw new BadRequestException('Approval requires explicit DeepL mode and strict quality checks.');
     }
     if (v.enabled && v.scope==='SELECTED' && (v.resourceTypes as string[]).every(t => t==='THEME')) throw new BadRequestException('Select a Shopify content type for the scheduler. Theme scanning is separate.');
-    const previousPolicy = await this.prisma.automationPolicy.findUnique({where:{shopId},select:{mode:true,autoApprove:true,enabled:true,approvalEnabledAt:true}});
+    return this.prisma.$transaction(async tx => {
+    const previousPolicy = await tx.automationPolicy.findUnique({where:{shopId}});
+    // Stopping a running scheduler revokes publication consent. Re-arm only
+    // with an explicit save while stopped, then enable scheduling separately.
+    const autoPublish = v.autoPublish === true && !(previousPolicy?.enabled && !v.enabled);
+    if (autoPublish) {
+      if (v.mode !== 'DEEPL' || v.autoApprove !== true || v.autoApproveStrict !== true ||
+          v.scope !== 'SELECTED' || (v.resourceTypes as string[]).some(t => t === 'THEME')) {
+        throw new BadRequestException('11G_PUBLICATION_REQUIRES_SELECTED_STRICT_DEEPL');
+      }
+      if (!previousPolicy?.autoPublish && (previousPolicy?.enabled || v.enabled || !previousPolicy?.autoApprove || !previousPolicy.approvalEnabledAt)) {
+        throw new BadRequestException('11G_PUBLICATION_SAVE_WHILE_STOPPED');
+      }
+      if (previousPolicy?.autoPublish && (previousPolicy.scope !== v.scope ||
+          JSON.stringify([...(previousPolicy.resourceTypes as string[])].sort()) !== JSON.stringify([...(v.resourceTypes as string[])].sort()))) {
+        throw new BadRequestException('11G_PUBLICATION_DISARM_BEFORE_SCOPE_CHANGE');
+      }
+      const shop = await tx.shop.findUnique({where:{id:shopId},include:{settings:true}});
+      if (shop?.status !== 'ACTIVE' || shop.settings?.requireHumanReview !== false ||
+          shop.settings.autoTranslate !== false || shop.settings.autoPublish !== false) {
+        throw new BadRequestException('11G_PUBLICATION_REVIEW_GUARD');
+      }
+      if (!previousPolicy?.autoPublish || (!previousPolicy.enabled && v.enabled)) {
+        const [jobs, runs] = await Promise.all([
+          tx.translationJob.count({where:{shopId,status:{in:['QUEUED','RUNNING']}}}),
+          tx.automationRun.count({where:{shopId,status:'RUNNING'}}),
+        ]);
+        if (jobs || runs || (previousPolicy?.lockedUntil && previousPolicy.lockedUntil > new Date())) {
+          throw new BadRequestException('11G_PUBLICATION_ACTIVE_WORK');
+        }
+      }
+    }
     if (v.mode === 'DEEPL' && v.enabled === true && previousPolicy?.mode !== 'DEEPL') throw new BadRequestException('Disable the scheduler, save DeepL mode, then explicitly enable the scheduler in a second action.');
     if (v.autoApprove === true && v.enabled === true && previousPolicy?.autoApprove !== true) throw new BadRequestException('Disable the scheduler, save strict auto approval, then enable the scheduler in a separate action.');
     if (v.mode === 'DEEPL' && (!Number.isInteger(v.deeplDailyCharacterLimit) || !Number.isInteger(v.deeplPerRunCharacterLimit) || (v.deeplDailyCharacterLimit as number)<1000 || (v.deeplDailyCharacterLimit as number)>20000 || (v.deeplPerRunCharacterLimit as number)<500 || (v.deeplPerRunCharacterLimit as number)>5000 || (v.deeplPerRunCharacterLimit as number)>(v.deeplDailyCharacterLimit as number))) throw new BadRequestException('Invalid DeepL character admission limits.');
     if (v.targetLocale !== 'en') throw new BadRequestException('Only en target locale is available in this release.');
     const data = {
-      scope: v.scope, resourceTypes: v.resourceTypes as string[] as Prisma.InputJsonValue,
-      mode: v.mode as 'DETECT'|'DEEPL', deeplDailyCharacterLimit: v.mode==='DEEPL' ? v.deeplDailyCharacterLimit as number : 10000, deeplPerRunCharacterLimit: v.mode==='DEEPL' ? v.deeplPerRunCharacterLimit as number : 2000, intervalHours: v.intervalHours as number, enabled: v.enabled,
+      scope: v.scope as 'ALL'|'SELECTED', resourceTypes: v.resourceTypes as string[] as Prisma.InputJsonValue,
+      mode: v.mode as 'DETECT'|'DEEPL', deeplDailyCharacterLimit: v.mode==='DEEPL' ? v.deeplDailyCharacterLimit as number : 10000, deeplPerRunCharacterLimit: v.mode==='DEEPL' ? v.deeplPerRunCharacterLimit as number : 2000, intervalHours: v.intervalHours as number, enabled: v.enabled as boolean,
       autoApprove: v.autoApprove as boolean, autoApproveStrict: true,
       approvalEnabledAt: v.autoApprove === true ? (previousPolicy?.autoApprove === true ? previousPolicy.approvalEnabledAt ?? new Date() : new Date()) : null,
-      autoPublish: false, targetLocale: 'en',
+      autoPublish, publicationEnabledAt: autoPublish ? (previousPolicy?.autoPublish ? previousPolicy.publicationEnabledAt ?? new Date() : new Date()) : null,
+      targetLocale: 'en',
     };
-    await this.prisma.automationPolicy.upsert({ where: { shopId }, create: { shopId, ...data, nextRunAt: v.enabled ? new Date() : null }, update: { ...data, nextRunAt: v.enabled ? new Date() : null } });
-    return this.get(domain);
+    const nextRunAt = v.enabled ? (previousPolicy?.enabled ? previousPolicy.nextRunAt ?? new Date() : new Date()) : null;
+    const saved = await tx.automationPolicy.upsert({ where: { shopId }, create: { shopId, ...data, nextRunAt }, update: { ...data, nextRunAt } });
+    return { ...saved, schedulerImplemented: true, persistenceEnabled: true, simulationKind: 'STORED_WEBHOOK_EVENTS_ONLY' };
+    }, { isolationLevel: 'Serializable' });
   }
 
   async simulate(domain: string) {

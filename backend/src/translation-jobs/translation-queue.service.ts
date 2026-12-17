@@ -1358,6 +1358,7 @@ export class TranslationQueueService implements OnModuleInit, OnModuleDestroy {
         completedAt = null;
         break;
 
+      case 'STRICT_PUBLICATION_ATTENTION_REQUIRED':
       case 'AUTO_PUBLISH_DISABLED':
         stage = 'WAITING_PUBLISH';
         completedAt = null;
