@@ -681,7 +681,7 @@ export class TranslationQueueService implements OnModuleInit, OnModuleDestroy {
         },
         items: {
           where: {
-            status: 'VALIDATED',
+            status: { in: ['VALIDATED', 'NEEDS_REVIEW'] },
             aiReviewedAt: null,
             translatedValue: {
               not: null,
@@ -699,13 +699,6 @@ export class TranslationQueueService implements OnModuleInit, OnModuleDestroy {
       return {
         attempted: false,
         reason: 'TRANSLATION_JOB_NOT_FOUND',
-      };
-    }
-
-    if (job.origin !== 'SHOPIFY_CHANGE') {
-      return {
-        attempted: false,
-        reason: 'MANUAL_JOB',
       };
     }
 
@@ -747,6 +740,7 @@ export class TranslationQueueService implements OnModuleInit, OnModuleDestroy {
       const reviewed = await this.translationReviewExecutor.reviewJob(
         shopifyDomain,
         jobId,
+        { automatic: true },
       );
 
       return {

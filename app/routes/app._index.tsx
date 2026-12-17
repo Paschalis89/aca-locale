@@ -1,3 +1,4 @@
+import { readContextReview, contextualReviewSummary, legacyReviewIssues } from "../lib/contextual-review";
 import { GLOSSARY_CSV_COLUMNS, GLOSSARY_CATEGORIES, GLOSSARY_MODES, glossaryFeatures, defaultLinguisticProfile, normalizeLinguisticProfile, type GlossaryCategory, type GlossaryMode, type GlossaryFeature, type GlossaryLinguisticProfile, encodeGlossaryCsv, planGlossaryCsv, glossaryConfigurationWarnings, type GlossaryCsvRow } from "../lib/glossary-csv";
 import { coverageMessage, localizePricingError } from "../lib/provider-quota-ui";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -81,6 +82,7 @@ type JobItem = {
   aiReviewPassed?: boolean | null;
   aiReviewIssues?: unknown;
   aiReviewSuggestedTranslation?: string | null;
+  aiReviewErrorMessage?: string | null;
   humanReviewNote?: string | null;
   validationWarnings?: number;
   validationErrors?: number;
@@ -514,6 +516,7 @@ export default function Index() {
   const [budgetPricingFocus, setBudgetPricingFocus] = useState(false);
   const [shopReviewSettings, setShopReviewSettings] = useState<{ requireHumanReview: boolean; autoTranslate: boolean; autoPublish: boolean; enableAiReview: boolean } | null>(null);
   const [shopReviewRequired, setShopReviewRequired] = useState(true);
+  const [shopAutoAiReview, setShopAutoAiReview] = useState(false);
   const [shopTimezone, setShopTimezone] = useState<string | null>(null);
   const [shopReviewBusy, setShopReviewBusy] = useState(false);
   const [shopReviewError, setShopReviewError] = useState<string | null>(null);
@@ -1130,6 +1133,7 @@ export default function Index() {
       if (typeof data.settings?.requireHumanReview !== "boolean") throw new Error(language === "it" ? "Impostazioni negozio non disponibili." : "Shop settings unavailable.");
       setShopReviewSettings(data.settings);
       setShopReviewRequired(data.settings.requireHumanReview);
+      setShopAutoAiReview(data.settings.enableAiReview === true);
       setShopTimezone(typeof data.ianaTimezone === "string" ? data.ianaTimezone : null);
     } catch (error) {
       setShopReviewSettings(null);
@@ -1145,6 +1149,20 @@ export default function Index() {
     try {
       const data = await apiCall("/api/backend/shops/current", { method: "PATCH", body: JSON.stringify({ requireHumanReview: shopReviewRequired }) }, false);
       setShopReviewSettings(data.settings);
+      setShopReviewRequired(data.settings.requireHumanReview);
+      setShopAutoAiReview(data.settings.enableAiReview === true);
+    } catch (error) { setShopReviewError(error instanceof Error ? error.message : String(error)); }
+    finally { setShopReviewBusy(false); }
+  };
+
+  const saveShopAutoAiReview = async () => {
+    if (!shopReviewSettings || shopReviewBusy) return;
+    setShopReviewBusy(true);
+    setShopReviewError(null);
+    try {
+      const data = await apiCall("/api/backend/shops/current", { method: "PATCH", body: JSON.stringify({ enableAiReview: shopAutoAiReview }) }, false);
+      setShopReviewSettings(data.settings);
+      setShopAutoAiReview(data.settings.enableAiReview === true);
       setShopReviewRequired(data.settings.requireHumanReview);
     } catch (error) { setShopReviewError(error instanceof Error ? error.message : String(error)); }
     finally { setShopReviewBusy(false); }
@@ -1784,14 +1802,20 @@ export default function Index() {
     await runAction(
       "review-job",
       async () => {
-        await apiCall(`/api/backend/translation-jobs/${selectedJobId}/review`, {
+        const result = await apiCall(`/api/backend/translation-jobs/${selectedJobId}/review`, {
           method: "POST",
         });
         await loadJobDetail(selectedJobId);
         await loadJobs();
         await loadUsage();
+        const execution = result.reviewExecution;
+        if (execution) {
+          shopify.toast.show(language === "it"
+            ? `Revisione IA: ${execution.reviewedItems ?? 0} analizzati, ${execution.needsReviewItems ?? 0} da verificare, ${execution.skippedUnsafe ?? 0} esclusi per sicurezza, ${execution.failedReviews ?? 0} errori.`
+            : `AI review: ${execution.reviewedItems ?? 0} reviewed, ${execution.needsReviewItems ?? 0} need review, ${execution.skippedUnsafe ?? 0} unsafe, ${execution.failedReviews ?? 0} errors.`,
+            { isError: Number(execution.failedReviews ?? 0) > 0 });
+        }
       },
-      "AI review completed.",
     );
   };
 
@@ -2485,7 +2509,9 @@ export default function Index() {
     : 0;
 
   const canReviewJob =
-    selectedJob?.status === "COMPLETED" || selectedJob?.status === "PARTIAL";
+    (selectedJob?.status === "COMPLETED" || selectedJob?.status === "PARTIAL") &&
+    Boolean(selectedJob?.reviewProvider && selectedJob?.reviewModel) &&
+    (selectedJob?.items ?? []).some(item => ["VALIDATED", "NEEDS_REVIEW"].includes(item.status) && !item.aiReviewedAt && Boolean(item.translatedValue?.trim()));
   const canCancelJob =
     selectedJob?.status === "QUEUED" || selectedJob?.status === "RUNNING";
   const canResumeJob = selectedJob?.status === "CANCELLED";
@@ -3822,7 +3848,7 @@ export default function Index() {
                     ) : null}
                     {canReviewJob ? (
                       <ActionButton
-                        label={uiTranslate("Run AI Review", language)}
+                        label={language === "it" ? "Avvia revisione IA contestuale" : "Run contextual AI review"}
                         actionKey="review-job"
                         busyAction={busyAction}
                         onClick={reviewJob}
@@ -3856,6 +3882,8 @@ export default function Index() {
                     ) : null}
                   </div>
 
+                  {canReviewJob ? <p className="aca-muted-small">{language === "it" ? "La revisione analizza il contesto, la grammatica e il glossario. Usa token del provider configurato; non approva né pubblica." : "Review analyzes context, grammar and glossary rules. Uses configured provider tokens; does not approve or publish."}</p> : null}
+                  {["COMPLETED", "PARTIAL"].includes(selectedJob.status) && (!selectedJob.reviewProvider || !selectedJob.reviewModel) ? <InfoCallout tone="orange">{language === "it" ? "Questo lavoro non ha un modello di revisione IA registrato. Configura il modello per i nuovi lavori." : "This job has no saved AI review model. Configure a model for new jobs."}</InfoCallout> : null}
                   <div style={{ marginTop: 24 }}>
                     <h3 style={sectionHeadingStyle}><UiText value="Items" /></h3>
                     <div className="aca-item-table-wrap">
@@ -3883,13 +3911,29 @@ export default function Index() {
                               <td style={tableBodyCellStyle}>{item.field?.resource?.resourceType ?? "—"}</td>
                               <td style={tableBodyCellStyle}>{statusBadge(item.status)}</td>
                               <td style={tableBodyCellStyle}>{item.provider ?? "—"}</td>
-                              <td style={tableBodyCellStyle}>{item.aiReviewScore ?? "—"}</td>
+                              <td style={tableBodyCellStyle}>
+                                {item.aiReviewScore == null ? "—" : `${item.aiReviewScore}/100`}
+                                <ContextReviewBadge item={item} language={language} />
+                              </td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
                   </div>
+                  {(selectedJob.items ?? []).some(item => item.aiReviewedAt || item.aiReviewErrorMessage) ? (
+                    <div className="aca-column-stack" style={{ marginTop: 16 }}>
+                      <h3 style={sectionHeadingStyle}>{language === "it" ? "Analisi contestuale per campo" : "Context analysis by field"}</h3>
+                      {(selectedJob.items ?? []).filter(item => item.aiReviewedAt || item.aiReviewErrorMessage).map(item => (
+                        <details key={item.id} style={{ border: "1px solid #d4d9e1", borderRadius: 10, padding: 12 }}>
+                          <summary style={{ cursor: "pointer", fontWeight: 700 }}>{item.field?.key ?? item.id} · {item.aiReviewScore == null ? "—" : `${item.aiReviewScore}/100`}</summary>
+                          <ContextReviewPanel item={item} language={language} />
+                          {item.aiReviewSuggestedTranslation ? <ReadOnlyBlock label={language === "it" ? "Proposta IA" : "AI proposal"} value={item.aiReviewSuggestedTranslation} /> : null}
+                          <button type="button" className="aca-btn" onClick={() => { setSelectedItemId(item.id); setActiveTab("review"); }}>{language === "it" ? "Apri in Revisione" : "Open in Review"}</button>
+                        </details>
+                      ))}
+                    </div>
+                  ) : null}
                 </>
               ) : selectedThemeJob ? (
                 <div className="aca-guided-theme-detail">
@@ -4156,6 +4200,7 @@ export default function Index() {
                     <ReadOnlyBlock label={uiTranslate("Generated translation", language)} value={selectedItem.translatedValue ?? "—"} />
                   </div>
 
+                  <ContextReviewPanel item={selectedItem} language={language} />
                   {selectedItem.aiReviewSuggestedTranslation ? (
                     <ReadOnlyBlock
                       label={uiTranslate("AI suggested translation", language)}
@@ -4164,6 +4209,12 @@ export default function Index() {
                     />
                   ) : null}
 
+                  {canApproveItem && selectedItem.aiReviewSuggestedTranslation && readContextReview(selectedItem.aiReviewIssues)?.correction.state === "VALIDATED" ? (
+                    <div className="aca-actions">
+                      <button type="button" className="aca-btn" disabled={Boolean(busyAction)} onClick={() => setApprovedValue(selectedItem.aiReviewSuggestedTranslation ?? "")}>{language === "it" ? "Usa proposta IA nell’editor" : "Use AI proposal in editor"}</button>
+                      <span className="aca-muted-small">{language === "it" ? "Modifica solo il testo da approvare; nessun salvataggio o pubblicazione." : "Only fills the editor; does not save or publish."}</span>
+                    </div>
+                  ) : null}
                   <Field label={uiTranslate("Approved value", language)}>
                     <textarea
                       value={approvedValue}
@@ -4909,8 +4960,13 @@ export default function Index() {
                   <MiniStat label={language === "it" ? "Revisione IA globale" : "Global AI review"} value={shopReviewSettings.enableAiReview ? (language === "it" ? "Attiva" : "Enabled") : (language === "it" ? "Spenta" : "Disabled")} />
                 </div>
                 <label className="aca-system-check"><input type="checkbox" checked={shopReviewRequired} onChange={e => setShopReviewRequired(e.target.checked)} disabled={shopReviewBusy} />{language === "it" ? "Revisione umana obbligatoria" : "Require human review"}</label>
-                <p className="aca-muted-small">{language === "it" ? "Per consentire l’approvazione rigorosa 11F, prima salva il consenso esplicito in Automazioni con lo scheduler spento, poi disattiva la revisione umana obbligatoria. Per la pubblicazione protetta 11G serve un consenso separato in Automazioni. Gli interruttori globali restano in sola lettura." : "To allow strict 11F approval, first save the explicit opt-in in Automations with scheduling disabled, then turn off mandatory human review. Protected 11G publishing requires separate consent in Automations. Other global switches remain read-only."}</p>
+                <p className="aca-muted-small">{language === "it" ? "Per consentire l’approvazione rigorosa 11F, prima salva il consenso esplicito in Automazioni con lo scheduler spento, poi disattiva la revisione umana obbligatoria. Per la pubblicazione protetta 11G serve un consenso separato in Automazioni. Gli interruttori globali di traduzione e pubblicazione restano in sola lettura." : "To allow strict 11F approval, first save the explicit opt-in in Automations with scheduling disabled, then turn off mandatory human review. Protected 11G publishing requires separate consent in Automations. Global translation and publication switches remain read-only."}</p>
                 <button type="button" className="aca-btn" disabled={shopReviewBusy || shopReviewRequired === shopReviewSettings.requireHumanReview} onClick={() => void saveShopReviewSettings()}>{language === "it" ? "Salva revisione umana" : "Save human review"}</button>
+                <div style={{ borderTop: "1px solid #d4d9e1", marginTop: 16, paddingTop: 16 }}>
+                  <label className="aca-system-check"><input type="checkbox" checked={shopAutoAiReview} onChange={e => setShopAutoAiReview(e.target.checked)} disabled={shopReviewBusy} />{language === "it" ? "Revisione IA contestuale automatica" : "Automatic contextual AI review"}</label>
+                  <p className="aca-muted-small">{language === "it" ? "Se attiva, i nuovi lavori standard e DeepL pianificati con modello IA configurato vengono revisionati dopo la traduzione. Ogni campo idoneo utilizza token del provider; nessuna modifica automatica del glossario o pubblicazione. Puoi sempre avviare la revisione manualmente in Lavori." : "When enabled, new standard and scheduled DeepL jobs with a configured review model are reviewed after translation. Each eligible field uses provider tokens; no automatic glossary changes or publication. Manual review remains available in Jobs."}</p>
+                  <button type="button" className="aca-btn" disabled={shopReviewBusy || shopAutoAiReview === shopReviewSettings.enableAiReview} onClick={() => void saveShopAutoAiReview()}>{language === "it" ? "Salva revisione IA" : "Save AI review"}</button>
+                </div>
               </> : null}
               <div className="aca-actions" style={{ marginTop: 12 }}>
                 <button type="button" className="aca-mini-action" disabled={shopReviewBusy} onClick={() => void loadShopReviewSettings()}>{language === "it" ? "Aggiorna impostazioni negozio" : "Refresh shop settings"}</button>
@@ -5697,6 +5753,53 @@ function ProgressBar({ value, label }: { value: number; label: string }) {
       </div>
     </div>
   );
+}
+
+function ContextReviewBadge({ item, language }: {item: JobItem; language: UiLanguage}) {
+  const summary = contextualReviewSummary(item.aiReviewIssues);
+  if (!summary) return item.aiReviewedAt ? <div className="aca-muted-small">{language === "it" ? "Revisione precedente" : "Legacy review"}</div> : null;
+  return <div style={{ marginTop: 5 }}><Pill tone={summary.needsReview ? "orange" : "green"} text={summary.needsReview ? (language === "it" ? "Verifica umana" : "Human check") : (language === "it" ? "Contesto verificato" : "Context checked")} /> {summary.total > 0 ? <span className="aca-muted-small">{summary.compliant}/{summary.total}</span> : null}</div>;
+}
+
+function ContextReviewPanel({ item, language }: {item: JobItem; language: UiLanguage}) {
+  const it = language === "it";
+  const report = readContextReview(item.aiReviewIssues);
+  const old = legacyReviewIssues(item.aiReviewIssues);
+  const roles: Record<string, string> = { NOUN: "Sostantivo", ADJECTIVE: "Aggettivo", VERB: "Verbo", ADVERB: "Avverbio", PROPER_NAME: "Nome proprio", IDIOM: "Espressione idiomatica", OTHER: "Altro", UNKNOWN: "Incerto" };
+  const labels: Record<string, string> = {
+    COMPLIANT: "Forma compatibile", CONTEXT_MISMATCH: "Contesto non corretto", UNLISTED_FORM: "Variante non autorizzata",
+    MISSING: "Traduzione mancante", FORBIDDEN: "Forma vietata", AMBIGUOUS: "Contesto incerto",
+  };
+  const roleLabel = (v: string) => it ? roles[v] ?? v : v.toLowerCase().replace(/_/g, " ");
+  if (!report && !item.aiReviewedAt && !item.aiReviewErrorMessage) return null;
+  return <div className="aca-column-stack" style={{ border: "1px solid #d4d9e1", borderRadius: 10, padding: 14, marginTop: 10, overflowWrap: "anywhere" }}>
+    <h3 style={sectionHeadingStyle}>{it ? "Revisione IA contestuale" : "Contextual AI review"}</h3>
+    {item.aiReviewErrorMessage ? <InfoCallout tone="orange">{item.aiReviewErrorMessage === "AI_REVIEW_IN_PROGRESS" ? (it ? "Revisione IA in corso. Ricarica il lavoro dopo il completamento." : "AI review in progress. Refresh the job after completion.") : (it ? "Revisione IA non completata. Riprova dal lavoro." : "AI review not completed. Retry from Jobs.")}</InfoCallout> : null}
+    {!report ? (item.aiReviewedAt ? <p className="aca-muted-small">{it ? "Revisione precedente: nessuna analisi contestuale salvata." : "Previous review: no saved context analysis."}</p> : null) : <>
+      <div className="aca-stat-grid-3">
+        <MiniStat label={it ? "Qualità iniziale (stima IA)" : "Initial quality (AI estimate)"} value={item.aiReviewScore == null ? "—" : `${item.aiReviewScore}/100`} />
+        <MiniStat label={it ? "Qualità proposta (stima IA)" : "Proposed quality (AI estimate)"} value={report.correction.score == null ? "—" : `${report.correction.score}/100`} />
+        <MiniStat label={it ? "Occorrenze analizzate" : "Analyzed occurrences"} value={`${report.context.rows.length}/${report.context.totalOccurrences}`} />
+      </div>
+      <ContextReviewBadge item={item} language={language} />
+      {report.context.totalOccurrences === 0 && report.context.complete ? <p className="aca-muted-small">{it ? "Nessuna regola del glossario applicabile. Verifiche linguistiche generali eseguite." : "No applicable glossary rule. General linguistic checks performed."}</p> : null}
+      {!report.context.complete ? <InfoCallout tone="orange">{it ? "Analisi incompleta: nessun esito automatico positivo. Verifica le occorrenze manualmente." : "Incomplete analysis: no automatic positive outcome. Check occurrences manually."}</InfoCallout> : null}
+      {report.context.rows.map(row => <div key={row.id} style={{ border: "1px solid #d4d9e1", borderRadius: 8, padding: 12 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <strong>{row.sourceMatch} → {row.targetForm ?? "—"}</strong>
+          <Pill tone={row.verdict === "COMPLIANT" ? "green" : "orange"} text={it ? labels[row.verdict] ?? row.verdict : row.verdict.toLowerCase().replace(/_/g, " ")} />
+        </div>
+        <p className="aca-muted-small">{it ? "Contesto sorgente" : "Source context"}: {row.excerpt}</p>
+        <p className="aca-muted-small">{it ? "Ruolo grammaticale" : "Grammar role"}: {roleLabel(row.sourceRole)} → {roleLabel(row.targetRole)}</p>
+        <p className="aca-muted-small">{it ? "Forme ammesse" : "Allowed forms"}: {row.allowedForms.join(" · ") || "—"}</p>
+        <p style={{ margin: "6px 0 0", fontSize: 13 }}>{row.explanation}</p>
+      </div>)}
+      {report.correction.state === "VALIDATED" ? <InfoCallout tone="green">{it ? "Proposta verificata dal validatore tecnico. Il punteggio è una stima IA, non una seconda revisione. Serve l’approvazione umana." : "Proposal checked by the technical validator. The score is an AI estimate, not a second review. Human approval is required."}</InfoCallout> : null}
+      {report.correction.state === "BLOCKED" ? <InfoCallout tone="orange">{it ? "Proposta bloccata dal validatore tecnico; non può essere copiata nell’editor." : "Proposal blocked by the technical validator; cannot be copied to the editor."}</InfoCallout> : null}
+      {report.correction.issues.map((issue,index) => <p key={index} className="aca-muted-small">{issue.code}: {issue.message}</p>)}
+    </>}
+    {(report?.issues ?? old).map((issue,index) => <div key={index} className="aca-muted-small"><strong>{issue.severity} · {issue.code}</strong> — {issue.message}</div>)}
+  </div>;
 }
 
 function ReadOnlyBlock({

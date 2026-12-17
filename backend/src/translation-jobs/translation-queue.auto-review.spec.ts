@@ -107,6 +107,7 @@ describe('TranslationQueueService 10E automatic AI review', () => {
     expect(reviewExecutor.reviewJob).toHaveBeenCalledWith(
       'shop-a.myshopify.com',
       'job-1',
+      { automatic: true },
     );
 
     expect(result.automaticReview).toEqual(
@@ -120,15 +121,15 @@ describe('TranslationQueueService 10E automatic AI review', () => {
     );
   });
 
-  it('does not auto-review manual jobs', async () => {
+  it('runs automatic context review for new standard jobs when explicitly enabled', async () => {
     const { service, reviewExecutor, queueJob } = build({
       origin: 'MANUAL',
     });
 
     const result = await (service as any).processJob(queueJob);
 
-    expect(reviewExecutor.reviewJob).not.toHaveBeenCalled();
-    expect(result.automaticReview.reason).toBe('MANUAL_JOB');
+    expect(reviewExecutor.reviewJob).toHaveBeenCalledWith('shop-a.myshopify.com', 'job-1', { automatic: true });
+    expect(result.automaticReview.reason).toBe('AI_REVIEW_COMPLETED');
   });
 
   it('respects enableAiReview=false', async () => {

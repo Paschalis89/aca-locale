@@ -1,3 +1,12 @@
+## R4.8A.12I — Context-Aware AI Review
+
+- Analyze source meaning and grammatical role per server-selected glossary occurrence, including language-specific approved forms, compound adjectives and uncertain contexts.
+- Preserve exact, protected and forbidden rules; bound context reports to 40 occurrences per field and require human verification for incomplete or contextual results.
+- Allow review of correctable lexical-only errors; do not send structurally unsafe content to AI for repair. Revalidate suggested corrections and keep the original draft unchanged.
+- Show contextual findings, original and estimated proposal scores in Jobs and Review; copy validated proposals into the manual editor without approval or publication.
+- Reuse the configured reviewer and AI_REVIEW usage ledger; expose an explicit automatic-review setting for new standard jobs, including scheduled DeepL jobs. No configuration is enabled by deployment.
+- No database migration. Versioned review reports reuse the existing JSON field; historical arrays remain readable. Preserve and strengthen strict approval safeguards.
+
 ## R4.8A.12H — Glossary confirmation dialogs
 
 - Replace browser-native DeepL test and rule deletion confirmations with accessible in-app dialogs.

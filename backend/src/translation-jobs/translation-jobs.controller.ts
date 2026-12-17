@@ -276,14 +276,26 @@ export class TranslationJobsController {
     description:
       'Development/manual execution endpoint. Production jobs are normally executed by the BullMQ background worker. Duplicate execution is protected by the atomic database claim.',
   })
-  execute(
+  async execute(
     @CurrentShop()
     shop: ShopifyAuthContext,
 
     @Param('id')
     jobId: string,
   ) {
-    return this.translationExecutorService.execute(shop.shopDomain, jobId);
+    const result = await this.translationExecutorService.execute(shop.shopDomain, jobId);
+    if (!('skipped' in result.execution) && ['COMPLETED', 'PARTIAL'].includes(result.status ?? '')) {
+      // Only a newly executed job may trigger opt-in review. If the queue
+      // races this endpoint, the executor's per-item claim prevents duplicate calls.
+      try {
+        const reviewed = await this.translationReviewExecutorService.reviewCompletedJobIfEnabled(shop.shopDomain, jobId);
+        if (reviewed) return { ...result, ...reviewed, execution: result.execution };
+      } catch {
+        // A failed optional review must not turn a completed translation into a failed one.
+        return { ...result, automaticReview: { attempted: true, reason: 'AI_REVIEW_FAILED' } };
+      }
+    }
+    return result;
   }
 
   @Post(':id/cancel')

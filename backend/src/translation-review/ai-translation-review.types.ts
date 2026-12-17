@@ -1,3 +1,4 @@
+import type { ContextReport } from './contextual-review.js';
 import type { ResolvedGlossaryRule } from '../glossary/glossary.types.js';
 
 export type AiTranslationReviewSeverity = 'ERROR' | 'WARNING';
@@ -40,6 +41,10 @@ export type AiTranslationReviewResult = {
   issues: AiTranslationReviewIssue[];
 
   suggestedTranslation: string | null;
+
+  suggestedScore: number | null;
+
+  context: ContextReport;
 
   provider: 'OPENAI' | 'ANTHROPIC' | 'GOOGLE';
 

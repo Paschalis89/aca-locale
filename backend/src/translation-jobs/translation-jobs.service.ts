@@ -252,9 +252,10 @@ export class TranslationJobsService {
       const fallbackModel = internalAutomation ? null :
         fallbackProvider === 'DEEPL' ? null : (shop.aiConfiguration?.fallbackModel ?? null);
 
-      const reviewProvider = internalAutomation ? null : (shop.aiConfiguration?.reviewProvider ?? null);
+      // Snapshot the configured reviewer for scheduled DeepL jobs as well; calls remain opt-in.
+      const reviewProvider = shop.aiConfiguration?.reviewProvider ?? null;
 
-      const reviewModel = internalAutomation ? null : (shop.aiConfiguration?.reviewModel ?? null);
+      const reviewModel = shop.aiConfiguration?.reviewModel ?? null;
 
       return tx.translationJob.create({
         data: {

@@ -34,5 +34,7 @@ describe('AiTranslationReviewerService glossary prompt', () => {
     expect(prompt).toContain('DO_NOT_TRANSLATE');
     expect(prompt).toContain('Treat every glossary rule as mandatory');
     expect(prompt).toContain('suggestedTranslation');
+    expect(prompt).toContain('Server-selected glossary occurrences');
+    expect(prompt).toContain('Vietri');
   });
 });

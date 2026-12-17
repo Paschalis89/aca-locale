@@ -26,6 +26,17 @@ describe('12A shop human-review settings', () => {
     }
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+  it('only enables automatic AI review for a configured active shop, without other mutations', async () => {
+    const { service, tx } = fixture({ ...shop, aiConfiguration: { reviewProvider: 'ANTHROPIC', reviewModel: 'model' } });
+    await service.updateReviewSettings(domain, { enableAiReview: true });
+    expect(tx.shopSettings.updateMany).toHaveBeenCalledWith(expect.objectContaining({data:{enableAiReview:true}}));
+    const unavailable = fixture();
+    await expect(unavailable.service.updateReviewSettings(domain, { enableAiReview: true })).rejects.toThrow();
+    expect(unavailable.tx.shopSettings.updateMany).not.toHaveBeenCalled();
+    await unavailable.service.updateReviewSettings(domain, { enableAiReview: false });
+    expect(unavailable.tx.shopSettings.updateMany).toHaveBeenCalledWith(expect.objectContaining({data:{enableAiReview:false}}));
+    await expect(service.updateReviewSettings(domain, { enableAiReview: true, autoPublish: true })).rejects.toThrow();
+  });
   it('saves only human review for the authenticated shop and keeps the policy unchanged', async () => {
     const { service, tx } = fixture();
     await expect(service.updateReviewSettings(domain, { requireHumanReview: false })).resolves.toMatchObject({ settings: { requireHumanReview: false, autoPublish: false } });

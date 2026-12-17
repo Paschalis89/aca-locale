@@ -97,11 +97,28 @@ export class ShopsService {
     });
   }
 
-  // 12A: only the existing human-review guard is editable. No global
-  // automation switch, provider setting, job or Shopify mutation is exposed.
+  // 12I: one explicit review switch per request. Translation/publication
+  // controls remain inaccessible here.
   async updateReviewSettings(shopifyDomain: string, body: unknown) {
+    if (body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 1 &&
+        typeof (body as { enableAiReview?: unknown }).enableAiReview === 'boolean') {
+      const enableAiReview = (body as { enableAiReview: boolean }).enableAiReview;
+      return this.prisma.$transaction(async tx => {
+        const shop = await tx.shop.findUnique({ where: { shopifyDomain }, include: { settings: true, aiConfiguration: true } });
+        if (!shop?.settings) throw new ConflictException('Shop settings unavailable.');
+        if (enableAiReview && (shop.status !== 'ACTIVE' || !shop.aiConfiguration?.reviewModel?.trim())) {
+          throw new ConflictException('Configure an AI review provider and model first.');
+        }
+        const updated = await tx.shopSettings.updateMany({
+          where: { shopId: shop.id, ...(enableAiReview ? { shop: { is: { shopifyDomain, status: 'ACTIVE' as const } } } : {}) },
+          data: { enableAiReview },
+        });
+        if (updated.count !== 1) throw new ConflictException('Safety settings changed. Refresh and retry.');
+        return { settings: await tx.shopSettings.findUniqueOrThrow({ where: { shopId: shop.id } }) };
+      });
+    }
     if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 || typeof (body as { requireHumanReview?: unknown }).requireHumanReview !== 'boolean') {
-      throw new BadRequestException('Only requireHumanReview (boolean) can be changed.');
+      throw new BadRequestException('Only one review setting (requireHumanReview or enableAiReview) can be changed.');
     }
     const requireHumanReview = (body as { requireHumanReview: boolean }).requireHumanReview;
     return this.prisma.$transaction(async tx => {

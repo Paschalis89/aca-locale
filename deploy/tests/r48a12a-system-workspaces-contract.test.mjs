@@ -33,7 +33,7 @@ test('12A settings preserves theme inventory and provider controls, and removes 
   assert.match(source, /apiCall\("\/api\/backend\/ai-configuration", \{\}, false\)/);
   assert.doesNotMatch(source, /const latest = jobs\[0\];[\s\S]{0,100}setAiConfiguration/);
 });
-test('12A authenticated shop patch accepts only the existing human-review field', () => {
+test('12A authenticated shop patch preserves one-field human-review guard', () => {
   const controller = read('backend/src/shops/shops.controller.ts');
   const proxy = read('app/routes/api.backend.shops.current.ts');
   assert.match(controller, /@Patch\('current'\)\s*@UseGuards\(ShopifyAuthGuard\)/);

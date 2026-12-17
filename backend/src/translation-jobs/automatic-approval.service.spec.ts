@@ -75,6 +75,11 @@ describe('11F strict automatic approval', () => {
       }));
     }
   });
+  it('does not approve when automatic AI review is enabled but not passed', async () => {
+    const { service, tx } = make(policy, { ...job, shop: { settings: { requireHumanReview: false, autoPublish: false, enableAiReview: true } } });
+    expect((await service.evaluate('shop.myshopify.com','job-1')).approved).toBe(0);
+    expect(tx.translationJobItem.updateMany).not.toHaveBeenCalled();
+  });
   it('stops if kill switch changes while evaluating', async () => {
     const { service, tx } = make();
     tx.automationPolicy.findUnique.mockResolvedValue({ ...policy, autoApprove: false });

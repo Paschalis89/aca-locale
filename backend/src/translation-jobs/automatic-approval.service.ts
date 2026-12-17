@@ -13,7 +13,7 @@ export class AutomaticApprovalService {
       where: { id: jobId, shop: { shopifyDomain } },
       select: {
         id: true, shopId: true, origin: true, automationKey: true,
-        shop: { select: { settings: { select: { requireHumanReview: true, autoPublish: true } } } },
+        shop: { select: { settings: { select: { requireHumanReview: true, autoPublish: true, enableAiReview: true } } } },
         provider: true, status: true, createdAt: true,
         items: {
           where: { status: { in: ['VALIDATED', 'NEEDS_REVIEW'] } },
@@ -21,7 +21,7 @@ export class AutomaticApprovalService {
             id: true, status: true, sourceDigest: true, sourceValue: true,
             translatedValue: true, validationPassed: true,
             validationErrors: true, validationWarnings: true,
-            aiReviewedAt: true, aiReviewPassed: true, aiReviewScore: true,
+            aiReviewedAt: true, aiReviewPassed: true, aiReviewScore: true, aiReviewErrorMessage: true,
             field: {
               select: {
                 sourceDigest: true, sourceValue: true, deletedAt: true,
@@ -57,7 +57,8 @@ export class AutomaticApprovalService {
       else if (field.deletedAt || field.resource.deletedAt || field.sourceDigest !== item.sourceDigest || field.sourceValue !== item.sourceValue) reason = 'SOURCE_CHANGED';
       else if (item.validationPassed !== true || item.validationErrors !== 0 || item.validationWarnings !== 0) reason = 'QUALITY_GUARD_FAILED';
       else if (!item.translatedValue?.trim() || item.translatedValue.trim() === item.sourceValue.trim()) reason = 'NO_VALID_TRANSLATION';
-      else if (item.aiReviewedAt && (item.aiReviewPassed !== true || (item.aiReviewScore ?? 0) < 90)) reason = 'AI_REVIEW_NOT_PASSED';
+      else if (item.aiReviewErrorMessage) reason = 'AI_REVIEW_NOT_PASSED';
+      else if ((job.shop.settings?.enableAiReview || item.aiReviewedAt) && (!item.aiReviewedAt || item.aiReviewPassed !== true || (item.aiReviewScore ?? 0) < 90)) reason = 'AI_REVIEW_NOT_PASSED';
 
       try {
         const changed = await this.prisma.$transaction(async tx => {
@@ -65,10 +66,11 @@ export class AutomaticApprovalService {
           // before attempting each item; never relax the 11F criteria.
           const live = await tx.automationPolicy.findUnique({ where: { shopId: job.shopId } });
           if (!live?.enabled || !live.autoApprove || !live.autoApproveStrict || (live.autoPublish && !live.publicationEnabledAt) || live.mode !== 'DEEPL' || !live.approvalEnabledAt || job.createdAt < live.approvalEnabledAt) return false;
-          const settings = await tx.shopSettings.findUnique({ where: { shopId: job.shopId }, select: { requireHumanReview: true, autoPublish: true } });
+          const settings = await tx.shopSettings.findUnique({ where: { shopId: job.shopId }, select: { requireHumanReview: true, autoPublish: true, enableAiReview: true } });
           if (settings?.requireHumanReview !== false || settings.autoPublish !== false) return false;
           const exists = await tx.automationApprovalDecision.findUnique({ where: { itemId: item.id } });
           if (exists) return false;
+          if (reason === 'STRICT_VALIDATION_PASSED' && settings.enableAiReview && (!item.aiReviewedAt || item.aiReviewPassed !== true || (item.aiReviewScore ?? 0) < 90)) reason = 'AI_REVIEW_NOT_PASSED';
           if (reason === 'STRICT_VALIDATION_PASSED') {
             const updated = await tx.translationJobItem.updateMany({
               where: {
@@ -76,7 +78,8 @@ export class AutomaticApprovalService {
                 sourceDigest: item.sourceDigest,
                 validationPassed: true, validationErrors: 0, validationWarnings: 0,
                 approvedAt: null, publishedAt: null,
-                job: { shop: { settings: { is: { requireHumanReview: false, autoPublish: false } } } },
+                aiReviewErrorMessage: null, aiReviewedAt: item.aiReviewedAt, aiReviewPassed: item.aiReviewPassed, aiReviewScore: item.aiReviewScore,
+                job: { shop: { settings: { is: { requireHumanReview: false, autoPublish: false, ...(!item.aiReviewedAt || item.aiReviewPassed !== true || (item.aiReviewScore ?? 0) < 90 ? { enableAiReview: false } : {}) } } } },
                 field: { sourceDigest: item.sourceDigest, sourceValue: item.sourceValue, deletedAt: null, resource: { deletedAt: null } },
               },
               data: { status: 'APPROVED', approvedValue: item.translatedValue, approvedAt: new Date(), humanReviewedAt: null },
