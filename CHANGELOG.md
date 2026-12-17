@@ -1,3 +1,8 @@
+## R4.8A.12F — Glossary action buttons
+
+- Style edit, duplicate, enable/disable and delete as compact shared buttons with a distinct destructive variant.
+- Preserve all handlers, confirmations, disabled states, glossary rules and automation behavior.
+
 ## R4.8A.12E — Intelligent glossary workspace
 
 - Deterministic longest-match terminology resolution, structural protection, conflict detection and occurrence-aware validation.

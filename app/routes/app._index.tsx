@@ -4641,20 +4641,22 @@ export default function Index() {
                             <div className="aca-glossary-actions">
                               <button
                                 type="button"
+                                className="aca-btn aca-glossary-row-button"
                                 disabled={Boolean(busyAction)} onClick={() => editGlossaryEntry(entry)}
                               >
                                 <UiText value="Edit" />
                               </button>
-                              <button type="button" disabled={Boolean(busyAction)} onClick={()=>{editGlossaryEntry(entry);setEditingGlossaryEntryId(null);}}><UiText value="Duplicate" /></button>
+                              <button type="button" className="aca-btn aca-glossary-row-button" disabled={Boolean(busyAction)} onClick={()=>{editGlossaryEntry(entry);setEditingGlossaryEntryId(null);}}><UiText value="Duplicate" /></button>
                               <button
                                 type="button"
+                                className="aca-btn aca-glossary-row-button"
                                 disabled={Boolean(busyAction)} onClick={() => void toggleGlossaryEntry(entry)}
                               >
                                 <UiText value={entry.enabled ? "Disable" : "Enable"} />
                               </button>
                               <button
                                 type="button"
-                                className="aca-danger-link"
+                                className="aca-btn aca-glossary-row-button aca-glossary-row-danger"
                                 disabled={Boolean(busyAction)} onClick={() => void deleteGlossaryEntry(entry)}
                               >
                                 <UiText value="Delete" />
@@ -6511,9 +6513,10 @@ const responsiveCss = `
   .aca-glossary-checks label { display: inline-flex; gap: 7px; align-items: center; }
   .aca-file-button { display: inline-flex; align-items: center; min-height: 38px; padding: 9px 13px; border-radius: 11px; border: 1px solid transparent; background: ${ACA.green}; color: ${ACA.white}; font-size: 12px; font-weight: 800; cursor: pointer; }
   .aca-file-button input { display: none; }
-  .aca-glossary-actions { display: flex; gap: 9px; flex-wrap: wrap; }
-  .aca-glossary-actions button { padding: 0; border: 0; background: transparent; color: ${ACA.blue}; font-family: inherit; font-size: 11px; font-weight: 800; cursor: pointer; text-decoration: underline; }
-  .aca-glossary-actions .aca-danger-link { color: ${ACA.danger}; }
+  .aca-glossary-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .aca-glossary-workspace .aca-glossary-actions .aca-glossary-row-button { min-height: 34px; padding: 7px 10px; border-radius: 9px; font-size: 12px; font-weight: 800; white-space: nowrap; text-decoration: none; }
+  .aca-glossary-actions .aca-glossary-row-danger { color: ${ACA.danger}; background: #FFF1F1; border-color: #F2C6C6; }
+  .aca-glossary-actions .aca-glossary-row-danger:hover:not(:disabled) { background: #FFE6E6; border-color: #E4AAAA; color: ${ACA.danger}; }
 
   .aca-action-button {
     min-height: 38px;
