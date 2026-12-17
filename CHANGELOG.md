@@ -1,3 +1,8 @@
+## R4.8A.12H — Glossary confirmation dialogs
+
+- Replace browser-native DeepL test and rule deletion confirmations with accessible in-app dialogs.
+- Keep explicit provider consent, existing API calls, cancellation, busy guards and destructive confirmation unchanged.
+
 ## R4.8A.12G — Intelligent multilingual glossary
 
 - Add localized language profiles, lexical categories, explicit source aliases, approved target forms and exact/variants/contextual modes.

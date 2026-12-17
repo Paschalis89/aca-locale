@@ -672,6 +672,8 @@ export default function Index() {
   const [glossaryWarningFilter, setGlossaryWarningFilter] = useState("ALL");
   const [glossaryTestSource, setGlossaryTestSource] = useState("");
   const [glossaryTestLocale, setGlossaryTestLocale] = useState("en");
+  const [glossaryConfirmation, setGlossaryConfirmation] = useState<GlossaryConfirmation | null>(null);
+  useEffect(() => { if (activeTab !== "glossary") setGlossaryConfirmation(null); }, [activeTab]);
   const [glossaryRealPreview, setGlossaryRealPreview] = useState<GlossaryRealPreview | null>(null);
   const [glossaryPreview, setGlossaryPreview] = useState<GlossaryPreview | null>(null);
   const [glossaryCsvPreview, setGlossaryCsvPreview] = useState<GlossaryCsvRow[] | null>(null);
@@ -1043,6 +1045,7 @@ export default function Index() {
         false,
       )) as GlossaryData;
       setGlossary(data);
+      setGlossaryConfirmation(null);
       setGlossaryRealPreview(null);
       setGlossaryPreview(null);
       setGlossaryCsvPreview(null);
@@ -2382,23 +2385,26 @@ export default function Index() {
   };
 
   const deleteGlossaryEntry = async (entry: GlossaryEntry) => {
-    if (!window.confirm(`${uiTranslate("Delete glossary term?",language)} ${entry.sourceTerm}`)) {
-      return;
-    }
-
-    await runAction(
-      `delete-glossary-${entry.id}`,
-      async () => {
-        await apiCall(`/api/backend/glossary/entries/${entry.id}`, {
-          method: "DELETE",
-        });
-        if (editingGlossaryEntryId === entry.id) {
-          resetGlossaryForm();
-        }
-        await loadGlossary();
+    if (busyAction || glossaryConfirmation) return;
+    setGlossaryConfirmation({
+      kind: "delete",
+      sourceTerm: entry.sourceTerm,
+      confirm: async () => {
+        await runAction(
+          `delete-glossary-${entry.id}`,
+          async () => {
+            await apiCall(`/api/backend/glossary/entries/${entry.id}`, {
+              method: "DELETE",
+            });
+            if (editingGlossaryEntryId === entry.id) {
+              resetGlossaryForm();
+            }
+            await loadGlossary();
+          },
+          uiTranslate("Glossary term deleted.",language),
+        );
       },
-      uiTranslate("Glossary term deleted.",language),
-    );
+    });
   };
 
   const exportGlossaryCsv = (template = false) => {
@@ -2455,13 +2461,22 @@ export default function Index() {
   };
 
   const testGlossaryTranslation = async () => {
-    if (!glossaryPreview || glossaryPreview.conflicts.length || glossaryTestSource.trim().length===0 || glossaryTestSource.length>2000) return;
-    if (!window.confirm(uiTranslate("Confirm DeepL glossary test usage?",language))) return;
-    setGlossaryRealPreview(null);
-    await runAction("translate-glossary-preview",async()=>{
-      const result=await apiCall("/api/backend/glossary/translate-preview",{method:"POST",
-        body:JSON.stringify({sourceValue:glossaryTestSource,targetLocale:glossaryTestLocale,confirmProviderUsage:true})},false) as GlossaryRealPreview;
-      setGlossaryRealPreview(result);
+    if (busyAction || glossaryConfirmation || !glossaryPreview || glossaryPreview.conflicts.length || glossaryTestSource.trim().length===0 || glossaryTestSource.length>2000) return;
+    // Capture the exact source and locale the merchant is confirming.
+    const sourceValue = glossaryTestSource;
+    const targetLocale = glossaryTestLocale;
+    setGlossaryConfirmation({
+      kind: "translate",
+      characters: sourceValue.length,
+      localeLabel: glossaryLocaleName(targetLocale),
+      confirm: async () => {
+        setGlossaryRealPreview(null);
+        await runAction("translate-glossary-preview",async()=>{
+          const result=await apiCall("/api/backend/glossary/translate-preview",{method:"POST",
+            body:JSON.stringify({sourceValue,targetLocale,confirmProviderUsage:true})},false) as GlossaryRealPreview;
+          setGlossaryRealPreview(result);
+        });
+      },
     });
   };
 
@@ -4368,6 +4383,18 @@ export default function Index() {
 
         {activeTab === "glossary" ? (
           <div className="aca-glossary-workspace">
+            {glossaryConfirmation ? <GlossaryConfirmDialog
+              confirmation={glossaryConfirmation}
+              language={language}
+              disabled={Boolean(busyAction)}
+              onCancel={() => setGlossaryConfirmation(null)}
+              onConfirm={() => {
+                if (busyAction) return;
+                const confirm = glossaryConfirmation.confirm;
+                setGlossaryConfirmation(null);
+                void confirm();
+              }}
+            /> : null}
             <div className="aca-layout-glossary">
               <Card
                 title={editingGlossaryEntryId ? "Edit Glossary Term" : "Add Glossary Term"}
@@ -5730,6 +5757,51 @@ function GlossaryRuleBadge({ rule }: { rule: GlossaryRuleType }) {
   );
 }
 
+type GlossaryConfirmation =
+  | { kind: "translate"; characters: number; localeLabel: string; confirm: () => Promise<void> }
+  | { kind: "delete"; sourceTerm: string; confirm: () => Promise<void> };
+
+function GlossaryConfirmDialog({ confirmation, language, disabled, onCancel, onConfirm }: {
+  confirmation: GlossaryConfirmation;
+  language: "it" | "en";
+  disabled: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const submitted = useRef(false);
+  useEffect(() => {
+    const node = dialog.current;
+    const previousFocus = document.activeElement;
+    if (node && !node.open) node.showModal();
+    return () => {
+      if (node?.open) node.close();
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
+    };
+  }, []);
+  const it = language === "it";
+  return <dialog ref={dialog} className="aca-budget-dialog aca-glossary-dialog" aria-labelledby="aca-glossary-confirm-title" aria-describedby="aca-glossary-confirm-text"
+    onCancel={event => { event.preventDefault(); onCancel(); }}>
+    <h2 id="aca-glossary-confirm-title">{confirmation.kind === "translate" ? (it ? "Traduzione con DeepL" : "Translate with DeepL") : (it ? "Elimina termine" : "Delete term")}</h2>
+    <div id="aca-glossary-confirm-text">
+      {confirmation.kind === "translate" ? <>
+        <div className="aca-glossary-confirm-summary"><strong>{confirmation.localeLabel}</strong><span>{confirmation.characters} {it ? "caratteri sorgente" : "source characters"}</span></div>
+        <p>{it ? "La prova utilizza la quota DeepL e potrebbe avere un costo. Non crea lavori e non pubblica nulla su Shopify." : "This test uses the DeepL quota and may incur a cost. It creates no jobs and publishes nothing to Shopify."}</p>
+      </> : <>
+        <div className="aca-glossary-confirm-summary"><strong>{confirmation.sourceTerm}</strong></div>
+        <p>{it ? "Vuoi rimuovere questa regola dal glossario? Le traduzioni già pubblicate non saranno modificate." : "Remove this glossary rule? Previously published translations will not be changed."}</p>
+      </>}
+    </div>
+    <div className="aca-actions aca-budget-dialog-actions">
+      <button type="button" className="aca-btn" autoFocus onClick={onCancel}>{it ? "Annulla" : "Cancel"}</button>
+      <button type="button" className={`aca-btn ${confirmation.kind === "delete" ? "aca-glossary-confirm-danger" : "aca-glossary-confirm-primary"}`} disabled={disabled}
+        onClick={() => { if (submitted.current || disabled) return; submitted.current = true; onConfirm(); }}>
+        {confirmation.kind === "translate" ? (it ? "Traduci con DeepL" : "Translate with DeepL") : (it ? "Elimina termine" : "Delete term")}
+      </button>
+    </div>
+  </dialog>;
+}
+
 type BudgetConfirmation = { kind: "budget"; amount: number; confirm: () => Promise<void> } | { kind: "pricing"; confirm: () => Promise<void> };
 
 function BudgetConfirmDialog({ confirmation, language, onCancel, onConfirm }: { confirmation: BudgetConfirmation; language: "it" | "en"; onCancel: () => void; onConfirm: () => void }) {
@@ -6325,6 +6397,13 @@ const responsiveCss = `
   .aca-budget-dialog-actions { justify-content: flex-end; flex-wrap: wrap; }
   .aca-budget-dialog .aca-budget-primary { background: ${ACA.blue}; border-color: ${ACA.blue}; color: white; }
   .aca-budget-dialog .aca-budget-primary:hover:not(:disabled) { background: #204fb3; color: white; }
+  .aca-glossary-dialog .aca-glossary-confirm-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; background: ${ACA.blueSoft}; border-radius: 10px; padding: 12px; margin-bottom: 14px; }
+  .aca-glossary-dialog .aca-glossary-confirm-summary span { color: ${ACA.ink}; font-size: 12px; }
+  .aca-glossary-dialog .aca-glossary-confirm-primary { color: white; background: ${ACA.blue}; border-color: ${ACA.blue}; }
+  .aca-glossary-dialog .aca-glossary-confirm-primary:hover:not(:disabled) { background: #204fb3; color: white; }
+  .aca-glossary-dialog .aca-glossary-confirm-danger { color: white; background: ${ACA.danger}; border-color: ${ACA.danger}; }
+  .aca-glossary-dialog .aca-glossary-confirm-danger:hover:not(:disabled) { background: #953737; color: white; }
+
   @media (max-width: 760px) { .aca-system-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); } .aca-system-kpis .aca-mini-stat > strong { font-size: 18px; } }
 
   .aca-system-detail { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr); gap: 18px; align-items: start; }
