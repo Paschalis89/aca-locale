@@ -27,6 +27,9 @@ import type {
 } from './dto/update-glossary-entry.dto.js';
 
 import {
+  analyzeGlossaryText,
+  protectGlossaryTerms,
+  restoreGlossaryTerms,
   glossaryLocaleCandidates,
   selectGlossaryRulesForText,
 } from './glossary-rule.utils.js';
@@ -191,19 +194,20 @@ export class GlossaryService {
   }
 
 
-  async resolveRulesForText(
-    shopifyDomain:
-      string,
+  async resolveRulesForText(shopifyDomain: string, sourceLocale: string, targetLocale: string, sourceValue: string): Promise<ResolvedGlossaryRule[]> {
+    return selectGlossaryRulesForText(await this.loadRules(shopifyDomain, sourceLocale, targetLocale), sourceValue, targetLocale);
+  }
 
-    sourceLocale:
-      string,
+  async preview(shopifyDomain: string, sourceValue: string, targetLocale: string) {
+    const shop = await this.findShop(shopifyDomain);
+    const locale = this.normalizeLocale(targetLocale, false);
+    const rules = await this.loadRules(shopifyDomain, shop.sourceLocale ?? 'en', locale);
+    const analysis = analyzeGlossaryText(rules, sourceValue, locale);
+    const protectedText = protectGlossaryTerms(sourceValue, rules, locale);
+    return { ...analysis, preview: restoreGlossaryTerms(protectedText.text, protectedText.protections) };
+  }
 
-    targetLocale:
-      string,
-
-    sourceValue:
-      string,
-  ): Promise<ResolvedGlossaryRule[]> {
+  private async loadRules(shopifyDomain: string, sourceLocale: string, targetLocale: string): Promise<ResolvedGlossaryRule[]> {
     const shop =
       await this.findShop(
         shopifyDomain,
@@ -308,11 +312,7 @@ export class GlossaryService {
           }),
         );
 
-    return selectGlossaryRulesForText(
-      rules,
-      sourceValue,
-      targetLocale,
-    );
+    return rules;
   }
 
   async findOne(

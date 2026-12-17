@@ -19,6 +19,7 @@ export type ResolvedGlossaryRule = {
   ruleType: GlossaryRuleType;
 
   caseSensitive: boolean;
+  enabled?: boolean;
 
   notes: string | null;
 };

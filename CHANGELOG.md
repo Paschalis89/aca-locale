@@ -1,3 +1,10 @@
+## R4.8A.12E — Intelligent glossary workspace
+
+- Deterministic longest-match terminology resolution, structural protection, conflict detection and occurrence-aware validation.
+- Free authenticated terminology preview, localized controls, rule filters and reviewed CSV import/export.
+- Strict Shopify automatic publication revalidates current glossary rules before write authorization.
+- No migration, automatic configuration changes, provider quota changes, or retroactive publication. Legacy preferred rules remain mandatory.
+
 ## R4.8A.11G — Protected Shopify automatic publication
 
 - Separate publication opt-in epoch; existing 11F approvals and published items are untouched.

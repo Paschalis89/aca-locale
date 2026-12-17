@@ -33,6 +33,7 @@ export class DeepLTranslationAdapter implements TranslationProviderAdapter {
       protectGlossaryTerms(
         input.text,
         input.glossaryRules ?? [],
+        input.targetLocale,
       );
 
     const result = await this.deepL.translate({

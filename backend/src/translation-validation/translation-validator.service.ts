@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-import { glossaryTermMatches } from '../glossary/glossary-rule.utils.js';
+import { analyzeGlossaryText, countGlossaryTerms, glossaryTermMatches } from '../glossary/glossary-rule.utils.js';
 import { inspectShopifyHtml } from './html-safety.js';
 
 import type {
@@ -11,7 +11,7 @@ import type {
 
 @Injectable()
 export class TranslationValidatorService {
-  private readonly version = 'deterministic-v3-html-safety';
+  private readonly version = 'deterministic-v4-glossary-overlap';
 
   validate(input: TranslationValidationInput): TranslationValidationResult {
     const issues: TranslationValidationIssue[] = [];
@@ -84,105 +84,44 @@ export class TranslationValidatorService {
 
     issues: TranslationValidationIssue[],
   ) {
-    for (const rule of input.glossaryRules ?? []) {
-      if (
-        !glossaryTermMatches(
-          source,
-          rule.sourceTerm,
-          rule.caseSensitive,
-        )
-      ) {
-        continue;
-      }
-
-      if (rule.ruleType === 'DO_NOT_TRANSLATE') {
-        if (
-          !glossaryTermMatches(
-            translated,
-            rule.sourceTerm,
-            rule.caseSensitive,
-          )
-        ) {
-          issues.push({
-            code: 'GLOSSARY_PROTECTED_TERM_CHANGED',
-
-            severity: 'ERROR',
-
-            message: `Protected glossary term "${rule.sourceTerm}" must remain unchanged.`,
-
-            expected: [rule.sourceTerm],
-
-            actual: [],
-
-            glossaryEntryId: rule.id,
-
-            sourceTerm: rule.sourceTerm,
-
-            targetTerm: null,
-          });
+    const analysis = analyzeGlossaryText(input.glossaryRules ?? [], source, input.targetLocale);
+    for (const hit of analysis.conflicts) {
+      issues.push({
+        code: 'GLOSSARY_RULE_CONFLICT', severity: 'ERROR',
+        message: `Conflicting glossary rules for "${hit.text}".`,
+        glossaryEntryId: hit.rule.id, sourceTerm: hit.rule.sourceTerm, targetTerm: hit.rule.targetTerm,
+      });
+    }
+    const requirements = new Map<string, { term: string; count: number; rule: (typeof analysis.selected)[number]['rule'] }>();
+    for (const hit of analysis.selected) {
+      const rule = hit.rule;
+      if (rule.ruleType === 'FORBIDDEN_TRANSLATION') {
+        if (rule.targetTerm && glossaryTermMatches(translated, rule.targetTerm, rule.caseSensitive) &&
+            !issues.some(i => i.code === 'GLOSSARY_FORBIDDEN_TERM_USED' && i.glossaryEntryId === rule.id)) {
+          issues.push({ code: 'GLOSSARY_FORBIDDEN_TERM_USED', severity: 'ERROR',
+            message: `Glossary forbids "${rule.targetTerm}" for source term "${rule.sourceTerm}".`,
+            expected: [], actual: [rule.targetTerm], glossaryEntryId: rule.id, sourceTerm: rule.sourceTerm, targetTerm: rule.targetTerm });
         }
-
         continue;
       }
-
-      if (rule.ruleType === 'PREFERRED_TRANSLATION') {
-        if (
-          rule.targetTerm &&
-          !glossaryTermMatches(
-            translated,
-            rule.targetTerm,
-            rule.caseSensitive,
-          )
-        ) {
-          issues.push({
-            code: 'GLOSSARY_REQUIRED_TERM_MISSING',
-
-            severity: 'ERROR',
-
-            message: `Glossary requires "${rule.targetTerm}" for source term "${rule.sourceTerm}".`,
-
-            expected: [rule.targetTerm],
-
-            actual: [],
-
-            glossaryEntryId: rule.id,
-
-            sourceTerm: rule.sourceTerm,
-
-            targetTerm: rule.targetTerm,
-          });
-        }
-
-        continue;
-      }
-
-      if (
-        rule.ruleType === 'FORBIDDEN_TRANSLATION' &&
-        rule.targetTerm &&
-        glossaryTermMatches(
-          translated,
-          rule.targetTerm,
-          rule.caseSensitive,
-        )
-      ) {
+      const term = rule.ruleType === 'DO_NOT_TRANSLATE' ? hit.text : rule.targetTerm;
+      if (!term) continue;
+      const key = JSON.stringify([rule.caseSensitive, rule.caseSensitive ? term : term.toLowerCase()]);
+      const current = requirements.get(key);
+      if (current) current.count++;
+      else requirements.set(key, { term, count: 1, rule });
+    }
+    for (const { term, count, rule } of requirements.values()) {
+      if (countGlossaryTerms(translated, term, rule.caseSensitive) < count) {
         issues.push({
-          code: 'GLOSSARY_FORBIDDEN_TERM_USED',
-
-          severity: 'ERROR',
-
-          message: `Glossary forbids "${rule.targetTerm}" for source term "${rule.sourceTerm}".`,
-
-          expected: [],
-
-          actual: [rule.targetTerm],
-
-          glossaryEntryId: rule.id,
-
-          sourceTerm: rule.sourceTerm,
-
-          targetTerm: rule.targetTerm,
+          code: rule.ruleType === 'DO_NOT_TRANSLATE' ? 'GLOSSARY_PROTECTED_TERM_CHANGED' : 'GLOSSARY_REQUIRED_TERM_MISSING',
+          severity: 'ERROR', message: `Glossary requires ${count} occurrence(s) of "${term}".`,
+          expected: [term], actual: [], glossaryEntryId: rule.id, sourceTerm: rule.sourceTerm, targetTerm: rule.targetTerm,
         });
       }
+    }
+    if ([...translated.matchAll(/__ACA_GLOSSARY_\d+(?:_\d+)?__/g)].some(hit => !source.includes(hit[0]))) {
+      issues.push({ code: 'GLOSSARY_TOKEN_UNRESOLVED', severity: 'ERROR', message: 'A glossary protection token was not restored.' });
     }
   }
 

@@ -28,14 +28,16 @@ function fixture() {
   prisma.$transaction=vi.fn(async(fn:any)=>fn(prisma));
   const publication = {prepare:vi.fn(async()=>({resourceId:'gid://shopify/Article/1',resourceType:'ARTICLE',key:'title',sourceLocale:'it',targetLocale:'en',sourceDigest:'digest',value:'Hello',alreadyPublished:false}))};
   const config={get:vi.fn((key:string)=>key==='ACA_LOCALE_WEB_INTERNAL_URL'?'http://web:3000':'secret')};
-  const service=new StrictTranslationPublicationService(prisma,config as any,publication as any);
+  const glossary={resolveRulesForText:vi.fn(async()=>[])};
+  const validator={validate:vi.fn(()=>({passed:true,errorCount:0,warningCount:0}))};
+  const service=new StrictTranslationPublicationService(prisma,config as any,publication as any,glossary as any,validator as any);
   const fetchMock=vi.fn(async (_url:string,opts:any)=>{
     const identity=JSON.parse(opts.body);
     if(!identity.reconcileOnly) await service.authorize(identity,true);
     return Response.json({outcome:'PUBLISHED',reason:'SHOPIFY_CONFIRMED'});
   });
   vi.stubGlobal('fetch',fetchMock);
-  return {service,prisma,item,job,policy,audit,fetchMock,publication};
+  return {validator,glossary,service,prisma,item,job,policy,audit,fetchMock,publication};
 }
 afterEach(()=>vi.unstubAllGlobals());
 describe('11G strict publication orchestration',()=>{
@@ -91,6 +93,18 @@ describe('11G strict publication orchestration',()=>{
     expect(f.fetchMock).not.toHaveBeenCalled();
     expect(f.item.publicationDecision.decision).toBe('SKIPPED');
     expect((await f.service.authorize({shopifyDomain:domain,jobId:'job',itemId:'item',attemptToken:'wrong'})).allowed).toBe(false);
+  });
+  it('blocks a write if current glossary revalidation fails',async()=>{
+    const f=fixture();
+    f.validator.validate.mockReturnValueOnce({passed:true,errorCount:0,warningCount:0}).mockReturnValue({passed:false,errorCount:1,warningCount:0});
+    f.fetchMock.mockImplementationOnce(async (_url,opts)=>{
+      expect(await f.service.authorize(JSON.parse(opts.body),true)).toMatchObject({allowed:false,reason:'GLOSSARY_REVALIDATION_BLOCKED'});
+      return Response.json({outcome:'SKIPPED',reason:'GLOSSARY_REVALIDATION_BLOCKED'});
+    });
+    await f.service.publishEligibleItems(domain,'job');
+    expect(f.item.publicationDecision.writeAuthorizedAt).toBeNull();
+    expect(f.item.publicationDecision).toMatchObject({decision:'SKIPPED',reason:'GLOSSARY_REVALIDATION_BLOCKED'});
+    expect(f.fetchMock).toHaveBeenCalledTimes(1);
   });
   it('issues at most one write permit for the same claim',async()=>{
     const f=fixture();

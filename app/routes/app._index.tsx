@@ -1,3 +1,4 @@
+import { GLOSSARY_CSV_COLUMNS, encodeGlossaryCsv, planGlossaryCsv, glossaryConfigurationWarnings, type GlossaryCsvRow } from "../lib/glossary-csv";
 import { coverageMessage, localizePricingError } from "../lib/provider-quota-ui";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, CSSProperties, ReactNode } from "react";
@@ -375,6 +376,9 @@ type GlossaryData = {
   entries: GlossaryEntry[];
 };
 
+type GlossaryPreviewMatch = { start:number; end:number; text:string; localeRank:number; rule:{ id:string; sourceTerm:string; targetTerm:string|null; targetLocale:string; ruleType:GlossaryRuleType } };
+type GlossaryPreview = { preview:string; selected:GlossaryPreviewMatch[]; suppressed:GlossaryPreviewMatch[]; conflicts:GlossaryPreviewMatch[] };
+
 type GlossaryDraft = {
   sourceTerm: string;
   targetLocale: string;
@@ -478,7 +482,7 @@ function publicationReasonLabel(reason: string, language: UiLanguage): string {
     RESTRICTED_FIELD:'Campo escluso', PUBLICATION_NOT_OPTED_IN:'Consenso non attivo',
     JOB_PREDATES_OPT_IN:'Lavoro precedente al consenso', MERCHANT_GUARD:'Protezione negozio attiva',
     CLAIM_INACTIVE:'Operazione non più autorizzata', SCAN_LINK_MISSING:'Scansione non associata',
-    LOCAL_PUBLICATION_GUARD:'Controllo locale non superato', SNAPSHOT_CHANGED:'Versione locale modificata',
+    GLOSSARY_REVALIDATION_BLOCKED:'Nuova validazione terminologica non superata', LOCAL_PUBLICATION_GUARD:'Controllo locale non superato', SNAPSHOT_CHANGED:'Versione locale modificata',
     SHOPIFY_READ_FAILED:'Lettura Shopify non riuscita', SHOPIFY_READ_INCOMPLETE:'Risposta Shopify incompleta',
     AUTHORIZATION_UNAVAILABLE:'Autorizzazione non disponibile', SHOPIFY_USER_ERROR:'Shopify ha rifiutato la richiesta',
     UNCERTAIN_NO_CONFIRMATION:'Esito remoto incerto: controllo manuale', REMOTE_CONFIRMED_LOCAL_CONFLICT:'Conferma remota, conflitto locale',
@@ -659,6 +663,15 @@ export default function Index() {
   const [glossaryLocaleFilter, setGlossaryLocaleFilter] = useState("ALL");
   const [editingGlossaryEntryId, setEditingGlossaryEntryId] = useState<string | null>(null);
   const [glossaryDraft, setGlossaryDraft] = useState<GlossaryDraft>(emptyGlossaryDraft);
+  const [glossaryRuleFilter, setGlossaryRuleFilter] = useState("ALL");
+  const [glossaryStatusFilter, setGlossaryStatusFilter] = useState("ALL");
+  const [glossaryWarningFilter, setGlossaryWarningFilter] = useState("ALL");
+  const [glossaryTestSource, setGlossaryTestSource] = useState("");
+  const [glossaryTestLocale, setGlossaryTestLocale] = useState("en");
+  const [glossaryPreview, setGlossaryPreview] = useState<GlossaryPreview | null>(null);
+  const [glossaryCsvPreview, setGlossaryCsvPreview] = useState<GlossaryCsvRow[] | null>(null);
+  const [glossaryCsvUpdate, setGlossaryCsvUpdate] = useState(false);
+  const [glossaryCsvReport, setGlossaryCsvReport] = useState<string[]>([]);
 
   const [aiConfiguration, setAiConfiguration] = useState<AiConfigurationForm>({
     translationProvider: "DEEPL",
@@ -755,7 +768,7 @@ export default function Index() {
       console.error(error);
       const message =
         error instanceof Error ? error.message : "Operation failed";
-      shopify.toast.show(message, { isError: true });
+      shopify.toast.show(actionKey.includes("glossary") ? uiTranslate(message,language) : message, { isError: true });
     } finally {
       setBusyAction(null);
     }
@@ -1025,6 +1038,8 @@ export default function Index() {
         false,
       )) as GlossaryData;
       setGlossary(data);
+      setGlossaryPreview(null);
+      setGlossaryCsvPreview(null);
     } catch (error) {
       console.error(error);
       setGlossaryError(
@@ -1280,6 +1295,9 @@ export default function Index() {
       void loadShopifyThemeInventory();
     }
     if (activeTab === "scanner" && !scannerLocales && !scannerLocalesLoading && !scannerLocalesError) {
+      void loadScannerLocales();
+    }
+    if (activeTab === "glossary" && !scannerLocales && !scannerLocalesLoading && !scannerLocalesError) {
       void loadScannerLocales();
     }
     if (activeTab === "overview") { void loadThemeDrafts(); }
@@ -1559,13 +1577,19 @@ export default function Index() {
   const activeJobCount = jobs.filter(job => job.status === "QUEUED" || job.status === "RUNNING").length;
 
   const glossaryLocales = useMemo(() => {
-    const values = new Set<string>();
+    const values = new Set<string>(["en", ...(scannerLocales ?? []).filter(l => !l.primary).map(l => l.locale.toLowerCase())]);
     for (const entry of glossary?.entries ?? []) {
       values.add(entry.targetLocale);
     }
     return Array.from(values).sort();
-  }, [glossary]);
+  }, [glossary, scannerLocales]);
+  const glossaryLocaleName = (locale:string) => {
+    if(locale==="*") return uiTranslate("All locales",language);
+    try { return new Intl.DisplayNames([language],{type:"language"}).of(locale) ?? locale; }
+    catch { return locale; }
+  };
 
+  const glossaryWarnings = useMemo<Record<string,"conflict"|"overlap">>(()=>glossary?.enabled ? glossaryConfigurationWarnings(glossary.entries) : {},[glossary]);
   const filteredGlossaryEntries = useMemo(() => {
     const search = glossarySearch.trim().toLowerCase();
 
@@ -1577,6 +1601,10 @@ export default function Index() {
         return false;
       }
 
+      if(glossaryWarningFilter==="WARNING"&&!glossaryWarnings[entry.id])return false;
+      if(glossaryWarningFilter==="NONE"&&glossaryWarnings[entry.id])return false;
+      if (glossaryRuleFilter !== "ALL" && entry.ruleType !== glossaryRuleFilter) return false;
+      if (glossaryStatusFilter !== "ALL" && entry.enabled !== (glossaryStatusFilter === "ENABLED")) return false;
       if (!search) return true;
 
       return [
@@ -1590,7 +1618,7 @@ export default function Index() {
         .toLowerCase()
         .includes(search);
     });
-  }, [glossary, glossaryLocaleFilter, glossarySearch]);
+  }, [glossary, glossaryLocaleFilter, glossarySearch, glossaryRuleFilter, glossaryStatusFilter, glossaryWarningFilter, glossaryWarnings]);
 
   const formatDateTime = (value?: string | null) => {
     if (!value) return "—";
@@ -2288,9 +2316,12 @@ export default function Index() {
       "save-glossary-entry",
       async () => {
         if (!glossaryDraft.sourceTerm.trim()) {
-          throw new Error("Source term is required.");
+          throw new Error(uiTranslate("Source term is required.",language));
         }
 
+        if (glossaryDraft.ruleType !== "DO_NOT_TRANSLATE" && !glossaryDraft.targetTerm.trim()) {
+          throw new Error(uiTranslate("Target term is required.",language));
+        }
         const payload = {
           sourceTerm: glossaryDraft.sourceTerm.trim(),
           targetLocale: glossaryDraft.targetLocale.trim() || "*",
@@ -2317,7 +2348,7 @@ export default function Index() {
         resetGlossaryForm();
         await loadGlossary();
       },
-      editingGlossaryEntryId ? "Glossary term updated." : "Glossary term added.",
+      uiTranslate(editingGlossaryEntryId ? "Glossary term updated." : "Glossary term added.",language),
     );
   };
 
@@ -2331,12 +2362,12 @@ export default function Index() {
         });
         await loadGlossary();
       },
-      entry.enabled ? "Glossary term disabled." : "Glossary term enabled.",
+      uiTranslate(entry.enabled ? "Glossary term disabled." : "Glossary term enabled.",language),
     );
   };
 
   const deleteGlossaryEntry = async (entry: GlossaryEntry) => {
-    if (!window.confirm(`Delete glossary term "${entry.sourceTerm}"?`)) {
+    if (!window.confirm(`${uiTranslate("Delete glossary term?",language)} ${entry.sourceTerm}`)) {
       return;
     }
 
@@ -2351,129 +2382,59 @@ export default function Index() {
         }
         await loadGlossary();
       },
-      "Glossary term deleted.",
+      uiTranslate("Glossary term deleted.",language),
     );
   };
 
-  const exportGlossaryCsv = () => {
+  const exportGlossaryCsv = (template = false) => {
     const rows = [
-      [
-        "source_term",
-        "target_locale",
-        "target_term",
-        "rule_type",
-        "case_sensitive",
-        "enabled",
-        "notes",
-      ],
-      ...(glossary?.entries ?? []).map((entry) => [
-        entry.sourceTerm,
-        entry.targetLocale,
-        entry.targetTerm ?? "",
-        entry.ruleType,
-        String(entry.caseSensitive),
-        String(entry.enabled),
-        entry.notes ?? "",
-      ]),
+      [...GLOSSARY_CSV_COLUMNS],
+      ...(template ? [] : (glossary?.entries ?? []).map(entry => [
+        entry.sourceTerm,entry.targetLocale,entry.targetTerm ?? "",entry.ruleType,
+        String(entry.caseSensitive),String(entry.enabled),entry.notes ?? "",
+      ])),
     ];
-
-    const csv = rows
-      .map((row) => row.map(escapeCsvCell).join(","))
-      .join("\n");
-
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob(["\uFEFF",encodeGlossaryCsv(rows)], {type:"text/csv;charset=utf-8"});
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "aca-locale-glossary.csv";
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
+    anchor.href=url;anchor.download=template?"aca-locale-glossary-template.csv":"aca-locale-glossary.csv";
+    document.body.appendChild(anchor);anchor.click();anchor.remove();URL.revokeObjectURL(url);
   };
 
   const importGlossaryCsv = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-
-    await runAction("import-glossary", async () => {
-      const text = await file.text();
-      const rows = parseCsv(text);
-      if (rows.length < 2) {
-        throw new Error("CSV contains no glossary rows.");
+    const file=event.target.files?.[0];event.target.value="";
+    if(!file || !glossary)return;
+    setGlossaryCsvPreview(null);setGlossaryCsvReport([]);setGlossaryCsvUpdate(false);
+    await runAction("preview-glossary-csv",async()=>{
+      if(file.size>2_000_000)throw new Error(uiTranslate("CSV limit: 2 MB",language));
+      try{setGlossaryCsvPreview(planGlossaryCsv(await file.text(),glossary.entries));}
+      catch(error){throw new Error(uiTranslate(error instanceof Error?error.message:"Invalid glossary CSV row",language));}
+    });
+  };
+  const applyGlossaryCsv = async () => {
+    if(!glossaryCsvPreview)return;
+    await runAction("import-glossary",async()=>{
+      const report:string[]=[];
+      let imported=0,skipped=0;
+      for(const row of glossaryCsvPreview){
+        if(!row.payload||row.problem||(row.existingId&&!glossaryCsvUpdate)){skipped++;continue;}
+        try{
+          await apiCall(row.existingId?`/api/backend/glossary/entries/${row.existingId}`:"/api/backend/glossary/entries",
+            {method:row.existingId?"PATCH":"POST", body:JSON.stringify(row.payload)},false);
+          imported++;
+        }catch(error){report.push(`#${row.row}: ${error instanceof Error?error.message:uiTranslate("Operation failed",language)}`);}
       }
+      setGlossaryCsvPreview(null);setGlossaryCsvReport(report);await loadGlossary();
+      shopify.toast.show(`${uiTranslate("CSV import completed",language)}: ${imported} ${uiTranslate("saved",language)}, ${skipped} ${uiTranslate("skipped",language)}, ${report.length} ${uiTranslate("errors",language)}`);
+    });
+  };
 
-      const header = rows[0].map((value) => value.trim().toLowerCase());
-      const indexOf = (name: string) => header.indexOf(name);
-      const sourceIndex = indexOf("source_term");
-      const localeIndex = indexOf("target_locale");
-      const targetIndex = indexOf("target_term");
-      const ruleIndex = indexOf("rule_type");
-      const caseIndex = indexOf("case_sensitive");
-      const enabledIndex = indexOf("enabled");
-      const notesIndex = indexOf("notes");
-
-      if (sourceIndex < 0 || ruleIndex < 0) {
-        throw new Error("CSV requires source_term and rule_type columns.");
-      }
-
-      let imported = 0;
-      let skipped = 0;
-
-      for (const row of rows.slice(1)) {
-        const sourceTerm = row[sourceIndex]?.trim();
-        if (!sourceTerm) continue;
-
-        const rawRule = (row[ruleIndex] ?? "DO_NOT_TRANSLATE")
-          .trim()
-          .toUpperCase();
-
-        if (
-          rawRule !== "DO_NOT_TRANSLATE" &&
-          rawRule !== "PREFERRED_TRANSLATION" &&
-          rawRule !== "FORBIDDEN_TRANSLATION"
-        ) {
-          skipped += 1;
-          continue;
-        }
-
-        try {
-          await apiCall(
-            "/api/backend/glossary/entries",
-            {
-              method: "POST",
-              body: JSON.stringify({
-                sourceTerm,
-                targetLocale:
-                  localeIndex >= 0 ? row[localeIndex]?.trim() || "*" : "*",
-                targetTerm:
-                  targetIndex >= 0 ? row[targetIndex]?.trim() || null : null,
-                ruleType: rawRule,
-                caseSensitive:
-                  caseIndex >= 0
-                    ? parseCsvBoolean(row[caseIndex], false)
-                    : false,
-                enabled:
-                  enabledIndex >= 0
-                    ? parseCsvBoolean(row[enabledIndex], true)
-                    : true,
-                notes:
-                  notesIndex >= 0 ? row[notesIndex]?.trim() || null : null,
-              }),
-            },
-            false,
-          );
-          imported += 1;
-        } catch {
-          skipped += 1;
-        }
-      }
-
-      await loadGlossary();
-      shopify.toast.show(
-        `CSV import completed: ${imported} imported, ${skipped} skipped.`,
-      );
+  const testGlossary = async () => {
+    setGlossaryPreview(null);
+    await runAction("test-glossary",async()=>{
+      const result=await apiCall("/api/backend/glossary/preview",{method:"POST",
+        body:JSON.stringify({sourceValue:glossaryTestSource,targetLocale:glossaryTestLocale})},false) as GlossaryPreview;
+      setGlossaryPreview(result);
     });
   };
 
@@ -4379,11 +4340,11 @@ export default function Index() {
         ) : null}
 
         {activeTab === "glossary" ? (
-          <div className="aca-layout-glossary">
-            <div className="aca-column-stack">
+          <div className="aca-glossary-workspace">
+            <div className="aca-layout-glossary">
               <Card
                 title={editingGlossaryEntryId ? "Edit Glossary Term" : "Add Glossary Term"}
-                subtitle="Define protected terminology and preferred translations without hardcoding ACA-specific rules into the app."
+                subtitle="Define protected and mandatory terminology."
               >
                 <div className="aca-column-stack">
                   <Field label={uiTranslate("Source term", language)}>
@@ -4395,7 +4356,7 @@ export default function Index() {
                           sourceTerm: event.target.value,
                         }))
                       }
-                      placeholder={uiTranslate("e.g. Vietri sul Mare", language)}
+                      placeholder={uiTranslate("Enter a term or phrase", language)}
                       style={inputStyle}
                     />
                   </Field>
@@ -4417,31 +4378,26 @@ export default function Index() {
                         style={inputStyle}
                       >
                         <option value="DO_NOT_TRANSLATE">{uiTranslate("Do not translate", language)}</option>
-                        <option value="PREFERRED_TRANSLATION">{uiTranslate("Preferred translation", language)}</option>
+                        <option value="PREFERRED_TRANSLATION">{uiTranslate("Mandatory translation (legacy preferred)", language)}</option>
                         <option value="FORBIDDEN_TRANSLATION">{uiTranslate("Forbidden translation", language)}</option>
                       </select>
                     </Field>
 
                     <Field label={uiTranslate("Target locale", language)}>
-                      <input
-                        value={glossaryDraft.targetLocale}
-                        onChange={(event) =>
-                          setGlossaryDraft((current) => ({
-                            ...current,
-                            targetLocale: event.target.value,
-                          }))
-                        }
-                        placeholder="* / it / de / ja"
-                        style={inputStyle}
-                      />
+                      <select value={glossaryDraft.targetLocale} style={inputStyle}
+                        onChange={event=>setGlossaryDraft(current=>({...current,targetLocale:event.target.value}))}>
+                        {Array.from(new Set(["*", ...glossaryLocales, glossaryDraft.targetLocale])).map(locale=>
+                          <option key={locale} value={locale}>{glossaryLocaleName(locale)}</option>)}
+                      </select>
+                      {scannerLocalesError?<small><UiText value="Shopify locales unavailable; showing known locales." /></small>:null}
                     </Field>
                   </div>
 
                   <Field
                     label={
                       glossaryDraft.ruleType === "FORBIDDEN_TRANSLATION"
-                        ? "Forbidden target term"
-                        : "Target term"
+                        ? uiTranslate("Forbidden target term",language)
+                        : uiTranslate("Target term",language)
                     }
                   >
                     <input
@@ -4455,8 +4411,8 @@ export default function Index() {
                       }
                       placeholder={
                         glossaryDraft.ruleType === "DO_NOT_TRANSLATE"
-                          ? "Not required"
-                          : "Required for this rule"
+                          ? uiTranslate("Not required",language)
+                          : uiTranslate("Required for this rule",language)
                       }
                       style={{
                         ...inputStyle,
@@ -4534,47 +4490,41 @@ export default function Index() {
                 </div>
               </Card>
 
-              <Card
-                title={uiTranslate("CSV Import / Export", language)}
-                subtitle="Share terminology with marketing or maintain larger glossaries in a spreadsheet."
-              >
-                <div className="aca-actions">
-                  <label className="aca-file-button">
-                    {busyAction === "import-glossary" ? "Importing…" : "Import CSV"}
-                    <input
-                      type="file"
-                      accept=".csv,text/csv"
-                      onChange={importGlossaryCsv}
-                      disabled={Boolean(busyAction)}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className="aca-action-button"
-                    onClick={exportGlossaryCsv}
-                    disabled={!glossary || Boolean(busyAction)}
-                    style={{
-                      border: `1px solid ${ACA.line}`,
-                      background: ACA.white,
-                      color: ACA.ink,
-                    }}
-                  >
-                    <UiText value="Export CSV" />
-                  </button>
-                </div>
-                <div style={{ marginTop: 14 }}>
-                  <InfoCallout tone="blue">
-                    <UiText value="CSV columns: source_term, target_locale, target_term, rule_type, case_sensitive, enabled, notes. Use * for all target locales." />
-                  </InfoCallout>
+              <Card title="Glossary playground" subtitle="Free terminology simulation. No provider calls or Shopify writes.">
+                <div className="aca-column-stack">
+                  <Field label={uiTranslate("Source text",language)}>
+                    <textarea style={{...inputStyle,minHeight:128,resize:"vertical"}} maxLength={10000} value={glossaryTestSource} disabled={busyAction==="test-glossary"}
+                      onChange={event=>{setGlossaryTestSource(event.target.value);setGlossaryPreview(null);}} />
+                  </Field>
+                  <Field label={uiTranslate("Target locale",language)}>
+                    <select style={inputStyle} value={glossaryTestLocale} disabled={busyAction==="test-glossary"} onChange={event=>{setGlossaryTestLocale(event.target.value);setGlossaryPreview(null);}}>
+                      {glossaryLocales.filter(l=>l!=="*").map(locale=><option key={locale} value={locale}>{glossaryLocaleName(locale)}</option>)}
+                    </select>
+                  </Field>
+                  <ActionButton label="Test glossary" actionKey="test-glossary" busyAction={busyAction} disabled={!glossaryTestSource.trim()||!glossary} primary onClick={()=>void testGlossary()}/>
+                  {glossaryPreview ? <>
+                    <h3 style={sectionHeadingStyle}><UiText value="Matched rules" /></h3>
+                    <div className="aca-glossary-result">
+                      {glossaryPreview.selected.length===0?<UiText value="No matching rules" />:glossaryPreview.selected.map((match,i)=><div key={i}>
+                        <strong>{match.text}</strong> · {glossaryLocaleName(match.rule.targetLocale)} · <GlossaryRuleBadge rule={match.rule.ruleType}/>
+                        <div className="aca-muted-small">{match.rule.targetTerm??match.text}</div>
+                      </div>)}
+                    </div>
+                    <h3 style={sectionHeadingStyle}><UiText value="Terminology-only preview" /></h3>
+                    <div className="aca-glossary-preview">{glossaryPreview.preview}</div>
+                    {glossaryPreview.suppressed.length>0?<InfoCallout tone="blue"><UiText value="Overlapping or less specific rules not applied" />: {Array.from(new Set(glossaryPreview.suppressed.map(m=>m.rule.sourceTerm))).join(", ")}</InfoCallout>:null}
+                    {glossaryPreview.conflicts.length>0?<InfoCallout tone="orange"><UiText value="Conflicting rules: automatic approval blocked" />: {Array.from(new Set(glossaryPreview.conflicts.map(m=>m.rule.sourceTerm))).join(", ")}</InfoCallout>:<Pill text={uiTranslate("No conflicts detected",language)} tone="green"/>}
+                    <p className="aca-muted-small"><UiText value="Unmatched text is not translated in this preview." /></p>
+                  </>:null}
                 </div>
               </Card>
             </div>
 
             <Card
-              title={glossary?.name ?? "Master Glossary"}
+              title={glossary?.isDefault ? "Master Glossary" : glossary?.name ?? "Master Glossary"}
               subtitle={
                 glossary
-                  ? `${glossary.entries.length} terminology rules · source ${glossary.sourceLocale}`
+                  ? `${glossary.entries.filter(e=>e.enabled&&glossary.enabled).length} ${uiTranslate("active rules",language)} / ${glossary.entries.length} · ${uiTranslate("Source locale",language)}: ${glossaryLocaleName(glossary.sourceLocale)}`
                   : "Shop-specific terminology rules."
               }
             >
@@ -4586,34 +4536,54 @@ export default function Index() {
                   style={inputStyle}
                 />
                 <select
-                  value={glossaryLocaleFilter}
+                  aria-label={uiTranslate("Target locale",language)} value={glossaryLocaleFilter}
                   onChange={(event) => setGlossaryLocaleFilter(event.target.value)}
                   style={inputStyle}
                 >
                   <option value="ALL">{uiTranslate("All locales", language)}</option>
-                  {glossaryLocales.map((locale) => (
+                  {Array.from(new Set(["*",...glossaryLocales])).map((locale) => (
                     <option key={locale} value={locale}>
-                      {locale === "*" ? "* · All locales" : locale}
+                      {glossaryLocaleName(locale)}
                     </option>
                   ))}
                 </select>
               </div>
 
-              <div className="aca-actions" style={{ marginBottom: 14 }}>
-                <ActionButton
-                  label={uiTranslate("Refresh", language)}
-                  actionKey="refresh-glossary"
-                  busyAction={busyAction}
-                  onClick={() =>
-                    void runAction(
-                      "refresh-glossary",
-                      loadGlossary,
-                      "Glossary refreshed.",
-                    )
-                  }
-                />
+              <div className="aca-filter-row">
+                <select aria-label={uiTranslate("Rule type",language)} style={inputStyle} value={glossaryRuleFilter} onChange={e=>setGlossaryRuleFilter(e.target.value)}>
+                  <option value="ALL">{uiTranslate("All rule types",language)}</option>
+                  <option value="DO_NOT_TRANSLATE">{uiTranslate("Do not translate",language)}</option>
+                  <option value="PREFERRED_TRANSLATION">{uiTranslate("Mandatory translation (legacy preferred)",language)}</option>
+                  <option value="FORBIDDEN_TRANSLATION">{uiTranslate("Forbidden translation",language)}</option>
+                </select>
+                <select aria-label={uiTranslate("State",language)} style={inputStyle} value={glossaryStatusFilter} onChange={e=>setGlossaryStatusFilter(e.target.value)}>
+                  <option value="ALL">{uiTranslate("All statuses",language)}</option><option value="ENABLED">{uiTranslate("Enabled",language)}</option><option value="DISABLED">{uiTranslate("Disabled",language)}</option>
+                </select>
               </div>
-
+              <div className="aca-filter-row">
+                <select aria-label={uiTranslate("Warnings",language)} style={inputStyle} value={glossaryWarningFilter} onChange={e=>setGlossaryWarningFilter(e.target.value)}>
+                  <option value="ALL">{uiTranslate("Warnings",language)} · {uiTranslate("All",language)}</option>
+                  <option value="WARNING">{uiTranslate("Any warning",language)}</option><option value="NONE">{uiTranslate("No warnings",language)}</option>
+                </select>
+                <span className="aca-muted-small"><UiText value="Scope: longest match, then specific locale." /></span>
+              </div>
+              <div className="aca-actions aca-glossary-toolbar">
+                <button type="button" className="aca-btn aca-glossary-import" disabled={!glossary||Boolean(busyAction)}
+                  onClick={()=>document.getElementById("glossary-csv-input")?.click()}><UiText value="Import CSV" /></button>
+                <input id="glossary-csv-input" type="file" accept=".csv,text/csv" onChange={importGlossaryCsv} hidden />
+                <ActionButton label="Export CSV" actionKey="export-glossary" busyAction={busyAction} disabled={!glossary} onClick={()=>exportGlossaryCsv()} />
+                <ActionButton label="CSV template" actionKey="template-glossary" busyAction={busyAction} onClick={()=>exportGlossaryCsv(true)} />
+                <ActionButton label="Refresh" actionKey="refresh-glossary" busyAction={busyAction} onClick={()=>void runAction("refresh-glossary",loadGlossary,uiTranslate("Glossary refreshed.",language))} />
+              </div>
+              {glossaryCsvPreview ? <div className="aca-column-stack aca-glossary-csv-preview">
+                <h3 style={sectionHeadingStyle}><UiText value="CSV import preview" /></h3>
+                <p>{glossaryCsvPreview.filter(r=>r.payload&&!r.existingId).length} <UiText value="new rules" /> · {glossaryCsvPreview.filter(r=>r.existingId).length} <UiText value="existing rules" /> · {glossaryCsvPreview.filter(r=>r.problem).length} <UiText value="invalid rows" /></p>
+                <div className="aca-glossary-result">{glossaryCsvPreview.map(row=><div key={row.row}>#{row.row} · {row.problem?uiTranslate(row.problem,language):`${row.payload?.sourceTerm} → ${row.payload?.targetTerm??"—"} · ${row.payload?.targetLocale} · ${uiTranslate(row.existingId?"Existing rule":"New rule",language)}`}</div>)}</div>
+                <label><input type="checkbox" checked={glossaryCsvUpdate} onChange={e=>setGlossaryCsvUpdate(e.target.checked)} disabled={Boolean(busyAction)} /> <UiText value="Update existing rules (otherwise skip)" /></label>
+                <div className="aca-actions"><ActionButton label="Confirm import" actionKey="import-glossary" busyAction={busyAction} primary disabled={!glossaryCsvPreview.some(r=>r.payload&&(!r.existingId||glossaryCsvUpdate))} onClick={()=>void applyGlossaryCsv()}/>
+                <ActionButton label="Cancel" actionKey="cancel-import" busyAction={busyAction} onClick={()=>setGlossaryCsvPreview(null)}/></div>
+              </div>:null}
+              {glossaryCsvReport.length>0?<InfoCallout tone="orange"><UiText value="CSV rows not saved" />: {glossaryCsvReport.join(" · ")}</InfoCallout>:null}
               {loadingGlossary ? (
                 <p style={mutedTextStyle}><UiText value="Loading glossary…" /></p>
               ) : glossaryError ? (
@@ -4621,7 +4591,7 @@ export default function Index() {
               ) : filteredGlossaryEntries.length === 0 ? (
                 <EmptyState
                   title={uiTranslate("No glossary terms found", language)}
-                  text="Add a protected term, preferred translation or forbidden translation."
+                  text="Add a rule or change the search filters."
                 />
               ) : (
                 <div className="aca-item-table-wrap">
@@ -4633,6 +4603,7 @@ export default function Index() {
                         <th style={tableHeadCellStyle}><UiText value="Target / Forbidden" /></th>
                         <th style={tableHeadCellStyle}><UiText value="Rule" /></th>
                         <th style={tableHeadCellStyle}><UiText value="State" /></th>
+                        <th style={tableHeadCellStyle}><UiText value="Warnings" /></th>
                         <th style={tableHeadCellStyle}><UiText value="Actions" /></th>
                       </tr>
                     </thead>
@@ -4646,11 +4617,11 @@ export default function Index() {
                             ) : null}
                           </td>
                           <td style={tableBodyCellStyle}>
-                            {entry.targetLocale === "*" ? "All" : entry.targetLocale}
+                            {glossaryLocaleName(entry.targetLocale)}
                           </td>
                           <td style={tableBodyCellStyle}>
                             {entry.ruleType === "DO_NOT_TRANSLATE"
-                              ? "Keep source unchanged"
+                              ? uiTranslate("Keep source unchanged",language)
                               : entry.targetTerm ?? "—"}
                           </td>
                           <td style={tableBodyCellStyle}>
@@ -4661,28 +4632,30 @@ export default function Index() {
                           </td>
                           <td style={tableBodyCellStyle}>
                             <Pill
-                              text={entry.enabled ? "Enabled" : "Disabled"}
-                              tone={entry.enabled ? "green" : "orange"}
+                              text={uiTranslate(entry.enabled&&glossary?.enabled ? "Enabled" : "Disabled",language)}
+                              tone={entry.enabled&&glossary?.enabled ? "green" : "orange"}
                             />
                           </td>
+                          <td style={tableBodyCellStyle}>{glossaryWarnings[entry.id]?<Pill text={uiTranslate(glossaryWarnings[entry.id]==="conflict"?"Possible conflicting rule":"Possible overlapping rule",language)} tone="orange"/>:"—"}</td>
                           <td style={tableBodyCellStyle}>
                             <div className="aca-glossary-actions">
                               <button
                                 type="button"
-                                onClick={() => editGlossaryEntry(entry)}
+                                disabled={Boolean(busyAction)} onClick={() => editGlossaryEntry(entry)}
                               >
                                 <UiText value="Edit" />
                               </button>
+                              <button type="button" disabled={Boolean(busyAction)} onClick={()=>{editGlossaryEntry(entry);setEditingGlossaryEntryId(null);}}><UiText value="Duplicate" /></button>
                               <button
                                 type="button"
-                                onClick={() => void toggleGlossaryEntry(entry)}
+                                disabled={Boolean(busyAction)} onClick={() => void toggleGlossaryEntry(entry)}
                               >
-                                {entry.enabled ? "Disable" : "Enable"}
+                                <UiText value={entry.enabled ? "Disable" : "Enable"} />
                               </button>
                               <button
                                 type="button"
                                 className="aca-danger-link"
-                                onClick={() => void deleteGlossaryEntry(entry)}
+                                disabled={Boolean(busyAction)} onClick={() => void deleteGlossaryEntry(entry)}
                               >
                                 <UiText value="Delete" />
                               </button>
@@ -5656,7 +5629,7 @@ function Pill({ text, tone }: { text: string; tone: "blue" | "green" | "orange" 
 function GlossaryRuleBadge({ rule }: { rule: GlossaryRuleType }) {
   const map: Record<GlossaryRuleType, { label: string; bg: string; fg: string }> = {
     DO_NOT_TRANSLATE: { label: "Keep", bg: ACA.blueSoft, fg: ACA.blue },
-    PREFERRED_TRANSLATION: { label: "Prefer", bg: ACA.greenSoft, fg: ACA.success },
+    PREFERRED_TRANSLATION: { label: "Required", bg: ACA.greenSoft, fg: ACA.success },
     FORBIDDEN_TRANSLATION: { label: "Forbid", bg: "#FDEAEA", fg: ACA.danger },
   };
   const value = map[rule];
@@ -5666,7 +5639,7 @@ function GlossaryRuleBadge({ rule }: { rule: GlossaryRuleType }) {
       className="aca-pill"
       style={{ background: value.bg, color: value.fg }}
     >
-      {value.label}
+      <UiText value={value.label} />
     </span>
   );
 }
@@ -5793,62 +5766,6 @@ function ActionButton({
       <UiText value={isBusy ? `${label}…` : label} />
     </button>
   );
-}
-
-function escapeCsvCell(value: string) {
-  if (/[",\n\r]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
-  }
-  return value;
-}
-
-function parseCsvBoolean(value: string | undefined, fallback: boolean) {
-  if (value === undefined || value.trim() === "") return fallback;
-  return ["true", "1", "yes", "y"].includes(value.trim().toLowerCase());
-}
-
-function parseCsv(text: string) {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let quoted = false;
-
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    const next = text[index + 1];
-
-    if (char === '"') {
-      if (quoted && next === '"') {
-        cell += '"';
-        index += 1;
-      } else {
-        quoted = !quoted;
-      }
-      continue;
-    }
-
-    if (char === "," && !quoted) {
-      row.push(cell);
-      cell = "";
-      continue;
-    }
-
-    if ((char === "\n" || char === "\r") && !quoted) {
-      if (char === "\r" && next === "\n") index += 1;
-      row.push(cell);
-      if (row.some((value) => value.length > 0)) rows.push(row);
-      row = [];
-      cell = "";
-      continue;
-    }
-
-    cell += char;
-  }
-
-  row.push(cell);
-  if (row.some((value) => value.length > 0)) rows.push(row);
-
-  return rows;
 }
 
 const mutedTextStyle: CSSProperties = {
@@ -6341,7 +6258,19 @@ const responsiveCss = `
   .aca-layout-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
   .aca-layout-jobs { display: grid; grid-template-columns: minmax(390px, 0.92fr) minmax(560px, 1.45fr); gap: 18px; }
   .aca-layout-review { display: grid; grid-template-columns: minmax(320px, 0.72fr) minmax(600px, 1.55fr); gap: 18px; }
-  .aca-layout-glossary { display: grid; grid-template-columns: minmax(330px, 0.78fr) minmax(650px, 1.55fr); gap: 18px; }
+  .aca-glossary-workspace { display:grid; gap:18px; min-width:0; }
+  .aca-layout-glossary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
+  .aca-glossary-workspace .aca-card { min-width:0; }
+  .aca-glossary-workspace .aca-btn, .aca-glossary-workspace .aca-action-button { min-height:40px; padding:9px 14px; border-radius:10px; font-size:12px; font-weight:800; }
+  .aca-glossary-workspace .aca-glossary-import { background:${ACA.green}; color:white; border-color:transparent; }
+  .aca-glossary-workspace .aca-glossary-import:hover:not(:disabled) { background:${ACA.success}; }
+  .aca-glossary-workspace .aca-item-table-wrap { overflow:auto; }
+  .aca-glossary-toolbar { margin: 14px 0; }
+  .aca-glossary-preview { background:${ACA.greenSoft}; padding:12px; border-radius:10px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .aca-glossary-result { max-height:240px; overflow:auto; display:grid; gap:8px; overflow-wrap:anywhere; }
+  .aca-glossary-csv-preview { border:1px solid ${ACA.line}; border-radius:12px; padding:14px; margin-bottom:14px; }
+  .aca-glossary-actions button:disabled { opacity:.5; cursor:not-allowed; }
+
   .aca-overview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 
   .aca-card {

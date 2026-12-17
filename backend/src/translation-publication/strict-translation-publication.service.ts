@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomUUID } from 'node:crypto';
+import { GlossaryService } from '../glossary/glossary.service.js';
+import { TranslationValidatorService } from '../translation-validation/translation-validator.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { TranslationPublicationService } from './translation-publication.service.js';
 import { strictItemBlock, strictJobBlock } from './strict-publication-guard.js';
@@ -15,7 +17,8 @@ const safeReason = (s: unknown) => typeof s === 'string' && /^[A-Z0-9_]{1,80}$/.
 export class StrictTranslationPublicationService {
   private readonly logger = new Logger(StrictTranslationPublicationService.name);
   constructor(private readonly prisma: PrismaService, private readonly config: ConfigService,
-    private readonly publication: TranslationPublicationService) {}
+    private readonly publication: TranslationPublicationService, private readonly glossary: GlossaryService,
+    private readonly validator: TranslationValidatorService) {}
 
   private loadItem(identity: Omit<RequestIdentity, 'attemptToken'>) {
     return this.prisma.translationJobItem.findFirst({
@@ -47,8 +50,17 @@ export class StrictTranslationPublicationService {
     // Existing HTML and local digest guard is retained.
     try {
       const prepared = await this.publication.prepare(identity.shopifyDomain, identity.jobId, identity.itemId, identity.attemptToken);
-      if (prepared.alreadyPublished || prepared.value !== item.approvedValue || prepared.sourceDigest !== item.sourceDigest)
+      if (prepared.alreadyPublished || !prepared.value || prepared.value !== item.approvedValue || prepared.sourceDigest !== item.sourceDigest)
         return { allowed: false as const, reason: 'SNAPSHOT_CHANGED' };
+      // Re-read current rules before authorizing a Shopify write; old approval
+      // alone is insufficient if terminology changed after validation.
+      const glossaryRules = await this.glossary.resolveRulesForText(identity.shopifyDomain,
+        item.job.sourceLocale, item.job.targetLocale, item.sourceValue);
+      const review = this.validator.validate({ sourceValue: item.sourceValue, translatedValue: prepared.value,
+        sourceLocale: item.job.sourceLocale, targetLocale: item.job.targetLocale,
+        contentType: item.field.type, resourceType: item.field.resource.resourceType, fieldKey: item.field.key, glossaryRules });
+      if (!review.passed || review.errorCount || review.warningCount)
+        return { allowed: false as const, reason: 'GLOSSARY_REVALIDATION_BLOCKED' };
       if (forWrite) {
         // A single atomic write permit per item, even if the gateway request
         // is delivered twice. A lost permit response is not replayable.

@@ -326,7 +326,7 @@ describe('TranslationValidatorService', () => {
     });
 
     expect(result.passed).toBe(true);
-    expect(result.version).toBe('deterministic-v3-html-safety');
+    expect(result.version).toBe('deterministic-v4-glossary-overlap');
   });
 
 });
@@ -358,5 +358,23 @@ describe('HTML safety at deterministic validation boundary', () => {
   it('blocks malformed nested tags and unsafe active content', () => {
     expect(check('<p><strong>Testo</p></strong>', '<p><strong>Text</p></strong>').passed).toBe(false);
     expect(check('<p>Testo</p>', '<p><script>alert(1)</script>Text</p>').passed).toBe(false);
+  });
+});
+
+describe('12E glossary occurrence validation', () => {
+  const validator = new TranslationValidatorService();
+  const base = { glossaryId:'g',glossaryName:'Master',targetLocale:'en',ruleType:'PREFERRED_TRANSLATION' as const,caseSensitive:false,notes:null };
+  const rules = ['Vietri','Vietri sul Mare','Vietri sul Mare, Italia'].map((sourceTerm,i)=>({...base,id:String(i),sourceTerm,targetTerm:'Vietri sul Mare, Italy'}));
+  it('counts multiple independent occurrences instead of accepting a single target',()=>{
+    const result=validator.validate({sourceLocale:'it',targetLocale:'en',sourceValue:'Vietri e Vietri sul Mare',translatedValue:'Vietri sul Mare, Italy',glossaryRules:rules});
+    expect(result.issues).toContainEqual(expect.objectContaining({code:'GLOSSARY_REQUIRED_TERM_MISSING',severity:'ERROR'}));
+  });
+  it('rejects a conflicting mandatory target',()=>{
+    const result=validator.validate({sourceLocale:'it',targetLocale:'en',sourceValue:'Vietri',translatedValue:'Vietri sul Mare, Italy',glossaryRules:[rules[0],{...rules[0],id:'conflict',targetTerm:'Vietri coast'}]});
+    expect(result.issues).toContainEqual(expect.objectContaining({code:'GLOSSARY_RULE_CONFLICT',severity:'ERROR'}));
+  });
+  it('fails leaked or duplicated provider tokens',()=>{
+    const result=validator.validate({sourceLocale:'it',targetLocale:'en',sourceValue:'Vietri',translatedValue:'Vietri sul Mare, Italy __ACA_GLOSSARY_0__',glossaryRules:rules});
+    expect(result.issues).toContainEqual(expect.objectContaining({code:'GLOSSARY_TOKEN_UNRESOLVED',severity:'ERROR'}));
   });
 });

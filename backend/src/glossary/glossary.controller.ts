@@ -1,3 +1,5 @@
+import { IsString, MinLength, MaxLength } from 'class-validator';
+
 import {
   Body,
   Controller,
@@ -47,6 +49,18 @@ import {
   GlossaryService,
 } from './glossary.service.js';
 
+class GlossaryPreviewDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(10000)
+  sourceValue!: string;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(35)
+  targetLocale!: string;
+}
+
 @ApiTags(
   'Glossary',
 )
@@ -91,6 +105,11 @@ export class GlossaryController {
     return this.glossaryService.getDefault(
       shop.shopDomain,
     );
+  }
+
+  @Post('preview')
+  preview(@CurrentShop() shop: ShopifyAuthContext, @Body() body: GlossaryPreviewDto) {
+    return this.glossaryService.preview(shop.shopDomain, body.sourceValue, body.targetLocale);
   }
 
   @Post('default/entries')
