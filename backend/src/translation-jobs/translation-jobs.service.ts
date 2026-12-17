@@ -724,7 +724,7 @@ export class TranslationJobsService {
   /** Server-side, tenant-scoped review queue. Never returns other shops' items. */
   async reviewQueue(
     shopifyDomain: string,
-    query: { page?: string; limit?: string; locale?: string; resourceType?: string; status?: string; search?: string },
+    query: { page?: string; limit?: string; locale?: string; resourceType?: string; status?: string; search?: string; sort?: string },
   ) {
     const shop = await this.prisma.shop.findUnique({
       where: { shopifyDomain }, select: { id: true },
@@ -744,36 +744,53 @@ export class TranslationJobsService {
     const locale = query.locale && query.locale !== 'ALL' ? query.locale.trim() : undefined;
     const resourceType = query.resourceType && query.resourceType !== 'ALL' ? query.resourceType.trim().toUpperCase() : undefined;
     const search = query.search?.trim().slice(0, 200);
-    const where: Prisma.TranslationJobItemWhereInput = {
+    const scopedWhere: Prisma.TranslationJobItemWhereInput = {
       job: { shopId: shop.id, ...(locale ? { targetLocale: locale } : {}) },
-      status: { in: query.status && query.status !== 'ALL' ? [query.status as (typeof allowedStatuses)[number]] : [...actionableStatuses] },
       ...(resourceType ? { field: { resource: { resourceType } } } : {}),
       ...(search ? {
         OR: [
+          { id: search },
+          { jobId: search },
           { sourceValue: { contains: search, mode: 'insensitive' } },
           { translatedValue: { contains: search, mode: 'insensitive' } },
           { field: { key: { contains: search, mode: 'insensitive' } } },
           { field: { resource: { shopifyResourceId: { contains: search, mode: 'insensitive' } } } },
+          { field: { resource: { fields: { some: { key: 'title', deletedAt: null, sourceValue: { contains: search, mode: 'insensitive' } } } } } },
         ],
       } : {}),
     };
-    const [total, items] = await this.prisma.$transaction([
+    const where: Prisma.TranslationJobItemWhereInput = {
+      ...scopedWhere,
+      status: { in: query.status && query.status !== 'ALL' ? [query.status as (typeof allowedStatuses)[number]] : [...actionableStatuses] },
+    };
+    if (query.sort && !['priority', 'recent'].includes(query.sort)) throw new BadRequestException('Invalid review sort.');
+    // Counts use the same search, locale and resource scope but not the selected status or page.
+    const [total, items, groups] = await this.prisma.$transaction([
       this.prisma.translationJobItem.count({ where }),
       this.prisma.translationJobItem.findMany({
         where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: query.sort === 'priority' ? [{ status: 'desc' }, { validationErrors: 'desc' }, { validationWarnings: 'desc' }, { aiReviewScore: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'desc' }] : [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
         include: {
           job: { select: { id: true, sourceLocale: true, targetLocale: true, status: true, createdAt: true } },
+          approvalDecision: { select: { decision: true, reason: true, createdAt: true } },
+          publicationDecision: { select: { decision: true, reason: true, updatedAt: true } },
           field: { select: {
             key: true, type: true, sourceLocale: true,
-            resource: { select: { resourceType: true, shopifyResourceId: true } },
+            resource: { select: { resourceType: true, shopifyResourceId: true,
+              fields: { where: { key: 'title', deletedAt: null }, orderBy: { updatedAt: 'desc' }, take: 1, select: { sourceValue: true } },
+            } },
           } },
         },
       }),
+      this.prisma.translationJobItem.groupBy({
+        by: ['status'], where: { ...scopedWhere, status: { in: [...allowedStatuses] } }, _count: { _all: true },
+      }),
     ]);
-    return { items, total, page, limit, pages: Math.max(1, Math.ceil(total / limit)) };
+    const counts: Record<string, number> = Object.fromEntries(allowedStatuses.map(status => [status, 0]));
+    for (const group of groups) counts[group.status] = group._count._all;
+    return { items, total, page, limit, pages: Math.max(1, Math.ceil(total / limit)), counts };
   }
 
   async findOne(

@@ -39,7 +39,7 @@ test('Standard job details and manual/automatic origin remain', () => {
 });
 test('Theme drafts keep DeepL next-field and review and technical detail', () => {
   assert.match(jobs, /translateThemeDraftNext\(draft\.id\)/);
-  assert.match(jobs, /setActiveTab\("review"\)/);
+  assert.match(jobs, /openThemeReview\(draft\.id\)/);
   assert.match(jobs, /draft\.resourceGid/);
   assert.match(jobs, /draft\.themeId/);
   assert.match(jobs, /item\.itemStatus \?\? "PENDING"/);

@@ -1,3 +1,12 @@
+## R4.8A.12J — Translation Review Studio
+
+- Redesign the unified editorial queue with filtered database counts, priority sorting, readable synchronized resource titles and exact job/item navigation.
+- Compare generated, original, suggested and approved values with a bounded inert HTML preview, source view and changed-span comparison. No source or Shopify content is rewritten by the preview.
+- Keep technical validation, linguistic AI estimates and glossary findings distinct; show saved approval/publication audit facts in history.
+- Use an explicit edit-and-approve workflow, optional notes, approve-and-continue and conservative page-scoped batch approval. Theme proposals remain read-only.
+- Separate manual publication with in-app confirmation and existing Shopify read-back. Preserve all server-side validation, approval, automation and publication policies.
+- No new dependencies, migrations, provider calls or configuration changes on deployment.
+
 ## R4.8A.12I — Context-Aware AI Review
 
 - Analyze source meaning and grammatical role per server-selected glossary occurrence, including language-specific approved forms, compound adjectives and uncertain contexts.

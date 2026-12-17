@@ -12,7 +12,7 @@ test('homepage has a 4-stage guided workflow with connected existing navigation'
   for(const call of ['onGoToScanner', 'onGoToJobs', 'onGoToReview', 'onGoToPublish']) assert.ok(overview.includes(call));
 });
 test('publication call to action only opens approved review filter, never publishes', () => {
-  assert.match(ui, /onGoToPublish=\{\(\) => \{ setReviewStatus\("APPROVED"\)/);
+  assert.match(ui, /onGoToPublish=\{\(\) => \{ resetReviewFilters\(\); setReviewStatus\("APPROVED"\)/);
   assert.doesNotMatch(overview, /publishApprovedThemeField\(/);
 });
 test('unified activity feed supports jobs, review items and theme drafts with real navigation', () => {

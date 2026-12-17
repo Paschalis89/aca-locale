@@ -135,9 +135,10 @@ export class TranslationJobsController {
     @Query('resourceType') resourceType?: string,
     @Query('status') status?: string,
     @Query('search') search?: string,
+    @Query('sort') sort?: string,
   ) {
     return this.translationJobsService.reviewQueue(shop.shopDomain, {
-      page, limit, locale, resourceType, status, search,
+      page, limit, locale, resourceType, status, search, sort,
     });
   }
 
