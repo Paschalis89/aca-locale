@@ -6,7 +6,8 @@ import { resolve, dirname } from "node:path";
 const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../app/routes/app._index.tsx"), "utf8");
 test("optimization navigation shows Automazioni", () => {
  assert.match(src, /\| "automations";/);
- assert.match(src, /ids: \["seo", "automations", "glossary"/);
+ const nav = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../app/lib/workspace-navigation-domain.ts"), "utf8");
+ assert.match(nav, /Ottimizzazione[\s\S]*id:"automations"/);
  assert.match(src, /activeTab === "automations"/);
 });
 test("automation monitor is no longer loaded on Jobs", () => {

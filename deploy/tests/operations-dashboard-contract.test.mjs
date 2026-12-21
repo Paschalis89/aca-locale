@@ -34,7 +34,7 @@ test('web gateway denies missing token, does not cache and has timeout', () => {
   assert.match(gateway, /AbortSignal\.timeout\(8000\)/);
 });
 test('dashboard has an operations tab, manual refresh and safe no-data messaging', () => {
-  assert.match(ui, /id: "operations", label: "Operations"/);
+  assert.match(read("app/lib/workspace-navigation-domain.ts"), /id:"operations", it:"Operazioni", en:"Operations"/);
   assert.match(ui, /activeTab === "operations"/);
   assert.match(ui, /<OperationsStudio/);
   assert.match(studio, /Refresh data/);

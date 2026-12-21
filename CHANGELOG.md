@@ -1,3 +1,10 @@
+## R4.8A.12U – Navigation Workspace and theme catalog repair
+
+- Persistent ACA-branded sidebar, contextual tabs, responsive layout and a separate Publications workspace; group Usage/Budget and Settings/AI Core without replacing existing operations.
+- Read-only paginated Shopify category catalog scoped to the exact selected theme and locale, with batched details, draft eligibility and explicit partial/unknown diagnostics.
+- Separate direct parent field count from recognized category coverage; do not treat an empty or incomplete catalog as a fully translated theme.
+- Preserve workflow safety, audit, glossary, billing, approval and publication behavior. No dependencies or database migrations.
+
 ## R4.8A.12T – Theme Translation Studio
 
 - Separate store content and theme workspaces; selected-theme/locale nested Shopify scan, six category cards, coverage limited to recognized and fetched resources, excluded and assigned fields.

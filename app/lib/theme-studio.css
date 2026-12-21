@@ -35,3 +35,28 @@
 .aca-ts-switch{display:flex;gap:8px;margin:0 0 16px;flex-wrap:wrap}
 @media(max-width:850px){.aca-ts-categories{grid-template-columns:repeat(2,minmax(0,1fr))}.aca-ts-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.aca-ts-split{grid-template-columns:1fr}}
 @media(max-width:480px){.aca-ts-categories,.aca-ts-controls{grid-template-columns:1fr}}
+
+/* R4.8A.12U: compact category-first workspace, ACA palette retained. */
+.aca-ts{gap:12px}
+.aca-ts-card{padding:16px;border-color:#DDD8CC;border-radius:12px}
+.aca-ts h2,.aca-ts h3,.aca-ts-kpis strong{color:#133C99}
+.aca-ts-kpis>div{background:#F5F3E9;border-color:#DDD8CC}
+.aca-ts progress{accent-color:#28B58D}
+.aca-ts-categories{display:grid;grid-template-columns:1fr;gap:6px}
+.aca-ts-categories button{padding:10px;border-color:transparent;border-radius:8px;gap:5px}
+.aca-ts-categories button.active,.aca-ts-list button.active{border-color:#133C99;background:#EEF3FF;box-shadow:none}
+.aca-ts-category-top{font-size:13px}
+.aca-ts-symbol{background:#EEF3FF;color:#133C99;min-width:28px;height:28px;border-radius:6px}
+.aca-ts-workspace{display:grid;grid-template-columns:minmax(230px,0.65fr) minmax(0,1.35fr);gap:12px;align-items:start}
+.aca-ts-detail{border-top:1px solid #DDD8CC;margin-top:16px;padding-top:16px}
+.aca-ts-diagnostics{margin-top:12px;font-size:12px;color:#667085}
+.aca-ts-diagnostics summary{cursor:pointer;color:#133C99;font-weight:650}
+.aca-ts-category-metrics b{color:#18845F}
+.aca-ts-list button{border-color:#DDD8CC;border-radius:8px;padding:10px}
+.aca-ts-preview{background:#F5F3E9}
+.aca-ts-preview.target{background:#EAF8F3}
+.aca-ts-field-list{max-height:unset;overflow:visible}
+@media(max-width:1000px){.aca-ts-workspace{grid-template-columns:1fr}.aca-ts-categories{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:580px){.aca-ts-categories{grid-template-columns:1fr}.aca-ts-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.aca-ts-content-panel>.aca-ts-list{max-height:300px;overflow:auto;overscroll-behavior:contain}
+.aca-ts-content-panel .aca-ts-list button{min-width:0}

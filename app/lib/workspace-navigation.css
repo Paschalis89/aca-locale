@@ -1,0 +1,54 @@
+/* ACA Locale R4.8A.12U: the navigation shell uses the existing ACA theme. */
+.aca-app-shell.aca-workspace-shell{--aca-blue:#133C99;--aca-green:#28B58D;--aca-orange:#F99F46;--aca-cream:#F5F3E9;--aca-ink:#20324A;--aca-line:#DDD8CC;--aca-soft:#667085;--aca-blue-soft:#EEF3FF;--aca-white:#FFFFFF;padding:12px 16px 24px}
+.aca-workspace-shell .aca-app-topline{height:4px;margin-bottom:8px}
+.aca-workspace-shell .aca-header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 15px;border-radius:12px;box-shadow:none}
+.aca-workspace-shell .aca-brand-block{gap:12px}
+.aca-workspace-shell .aca-logo-wrap{padding:4px 8px;border-radius:8px}
+.aca-workspace-shell .aca-logo{width:128px}
+.aca-workspace-shell .aca-eyebrow{font-size:10px;padding:3px 6px;margin-bottom:4px}
+.aca-workspace-shell .aca-title{font-size:19px}
+.aca-workspace-shell .aca-subtitle{display:none}
+.aca-workspace-shell .aca-header-tools{align-items:center;gap:10px}
+.aca-workspace-shell .aca-header-stats{gap:6px;grid-template-columns:repeat(4,minmax(60px,1fr))}
+.aca-workspace-shell .aca-header-stat{padding:7px 10px;border-radius:8px;border-top-width:3px}
+.aca-workspace-shell .aca-header-stat-value{font-size:19px;margin-top:3px}
+.aca-workspace-frame{display:grid;grid-template-columns:216px minmax(0,1fr);gap:14px;align-items:start;margin-top:12px}
+.aca-workspace-navigation{background:var(--aca-white);border:1px solid var(--aca-line);border-radius:12px;padding:12px 8px;position:sticky;top:8px;min-width:0;max-height:calc(100vh - 16px);overflow:auto}
+.aca-workspace-nav-group{display:grid;gap:3px;margin-bottom:18px}
+.aca-workspace-nav-group:last-child{margin-bottom:0}
+.aca-workspace-nav-title{padding:4px 9px;color:var(--aca-soft);font-size:11px;font-weight:700}
+.aca-workspace-nav-button{width:100%;display:flex;align-items:center;text-align:left;gap:9px;padding:9px;min-height:40px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--aca-ink);font:inherit;font-weight:650;font-size:12px;cursor:pointer;line-height:1.35}
+.aca-workspace-icon{flex:none;width:17px;height:17px;color:var(--aca-soft)}
+.aca-workspace-nav-button:hover:not(:disabled){background:var(--aca-cream)}
+.aca-workspace-nav-button[aria-current="page"]{color:var(--aca-blue);background:var(--aca-blue-soft);border-color:#D7E1F7}
+.aca-workspace-nav-button[aria-current="page"] .aca-workspace-icon{color:var(--aca-blue)}
+.aca-workspace-nav-button .aca-tab-count{margin-left:auto;flex:none}
+.aca-workspace-nav-button:disabled,.aca-workspace-context button:disabled{opacity:.55;cursor:not-allowed}
+.aca-workspace-nav-button:focus-visible,.aca-workspace-context button:focus-visible{outline:2px solid var(--aca-orange);outline-offset:2px}
+.aca-workspace-body,.aca-workspace-shell .aca-main{min-width:0}
+.aca-workspace-heading{background:var(--aca-white);border:1px solid var(--aca-line);border-radius:12px;margin-bottom:14px;overflow:hidden}
+.aca-workspace-heading-row{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:14px 18px}
+.aca-workspace-heading-row h1{color:var(--aca-blue);font-size:22px;line-height:1.3;margin:0;font-weight:800}
+.aca-workspace-context{display:flex;align-items:stretch;flex-wrap:wrap;gap:15px;padding:0 18px;border-top:1px solid var(--aca-line)}
+.aca-workspace-context button{font:inherit;font-size:12px;font-weight:700;color:var(--aca-soft);background:transparent;border:0;border-bottom:3px solid transparent;padding:12px 1px 9px;cursor:pointer}
+.aca-workspace-context button[aria-pressed="true"]{border-bottom-color:var(--aca-blue);color:var(--aca-blue)}
+.aca-workspace-shell .aca-card{padding:16px;border-radius:12px;box-shadow:none;min-width:0}
+.aca-workspace-shell .aca-card-heading h2{font-size:17px}
+.aca-workspace-shell .aca-layout-jobs,.aca-workspace-shell .aca-guided-jobs-main{grid-template-columns:minmax(0,0.9fr) minmax(0,1.1fr);gap:12px;align-items:start}
+.aca-workspace-shell .aca-layout-review{grid-template-columns:minmax(0,0.7fr) minmax(0,1.3fr);gap:12px;align-items:start}
+.aca-workspace-shell .aca-layout-two,.aca-workspace-shell .aca-layout-glossary{gap:12px}
+.aca-workspace-shell .aca-layout-glossary{grid-template-columns:1fr}
+.aca-workspace-shell .aca-layout-review>*{min-width:0}
+.aca-workspace-shell .aca-guided-jobs-heading h1,.aca-workspace-shell .aca-review-overview-head h2,.aca-workspace-shell .aca-scan-intro h2{font-size:17px}
+.aca-workspace-shell .aca-scan-journey,.aca-workspace-shell .aca-guided-jobs-stepper,.aca-workspace-shell .aca-automation-stepper{display:none}
+.aca-workspace-shell .aca-glossary-workspace[data-glossary-view="rules"] .aca-glossary-playground,
+.aca-workspace-shell .aca-glossary-workspace[data-glossary-view="test"] .aca-glossary-editor,
+.aca-workspace-shell .aca-glossary-workspace[data-glossary-view="test"] .aca-glossary-rules{display:none}
+.aca-workspace-shell .aca-workspace-market[data-market-view="languages"] .aca-market-detail,
+.aca-workspace-shell .aca-workspace-market[data-market-view="markets"] .aca-market-language-detail{display:none}
+.aca-workspace-shell .aca-automation-new-hero{box-shadow:none}
+.aca-workspace-shell .aca-debug-panel pre{max-width:100%;overflow:auto}
+@media(min-width:1450px){.aca-workspace-frame{grid-template-columns:232px minmax(0,1fr)}}
+@media(max-width:1250px){.aca-workspace-shell .aca-layout-jobs,.aca-workspace-shell .aca-guided-jobs-main,.aca-workspace-shell .aca-layout-review,.aca-workspace-shell .aca-layout-two{grid-template-columns:1fr}.aca-workspace-shell .aca-review-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:900px){.aca-app-shell.aca-workspace-shell{padding:10px}.aca-workspace-frame{grid-template-columns:180px minmax(0,1fr);gap:10px}.aca-workspace-nav-button{font-size:11.5px;gap:6px;padding:8px}.aca-workspace-shell .aca-header-tools{flex-wrap:wrap}.aca-workspace-heading-row{padding:12px}.aca-workspace-context{padding:0 12px;gap:12px}}
+@media(max-width:680px){.aca-workspace-frame{grid-template-columns:minmax(0,1fr)}.aca-workspace-navigation{position:static;max-height:none;overflow:visible;padding:8px}.aca-workspace-nav-group{display:flex;flex-wrap:wrap;align-items:center;margin-bottom:8px}.aca-workspace-nav-title{flex-basis:100%}.aca-workspace-nav-button{width:auto;min-height:36px}.aca-workspace-shell .aca-header-stats{grid-template-columns:repeat(4,minmax(48px,1fr))}.aca-workspace-shell .aca-header-stat{padding:6px}.aca-workspace-shell .aca-header-stat-label{font-size:10px}.aca-workspace-shell .aca-header{padding:10px}.aca-workspace-shell .aca-logo{width:100px}.aca-workspace-shell .aca-card{padding:12px}.aca-workspace-shell .aca-header-tools{justify-content:flex-start}.aca-workspace-heading-row h1{font-size:19px}}

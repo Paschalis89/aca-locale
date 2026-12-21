@@ -11,7 +11,8 @@ const budget = section('{activeTab === "budget" ? (', '</main>');
 const service = read('backend/src/shops/shops.service.ts');
 const approval = read('backend/src/translation-jobs/automatic-approval.service.ts');
 test('12A adds Budget to the existing system navigation, without changing route architecture', () => {
-  assert.match(source, /ids: \["markets", "ai-core", "usage", "budget", "operations", "settings"\]/);
+  assert.match(source, /contextAction\("budget","Budget",activeTab==="budget"/);
+  assert.match(source, /contextAction\("ai-core","ACA AI Core",activeTab==="ai-core"/);
   assert.match(source, /setActiveTab\("budget"\)/);
   assert.match(source, /getElementById\("aca-budget-pricing"\)/);
 });

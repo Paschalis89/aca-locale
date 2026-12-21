@@ -40,13 +40,16 @@ test('12T: coverage separates available, assigned, outdated and technical fields
   assert.equal(excludedReason(f('script','<script>bad</script>')),'TECHNICAL');
   assert.equal(excludedReason({...f('noDigest'),digest:undefined}),'LIMIT');
 });
-test('12T: server scanner only queries selected parent/nested resources; no provider or mutations',()=>{
+test('12T/12U: scanner discovers by category, loads exact scoped IDs, no provider or mutations',()=>{
   const scan=read('app/routes/api.shopify.theme-studio.ts');
-  assert.match(scan,/theme\(id:\$themeId\)/);
-  assert.match(scan,/nestedTranslatableResources\(first:12, after:\$after\)/);
-  assert.match(scan,/belongsToTheme\(node.resourceId,numericId\)/);
+  const catalog=read('app/lib/theme-catalog.server.ts');
+  assert.match(catalog,/theme\(id:\$themeId\)/);
+  assert.match(catalog,/translatableResources\(first:25,resourceType:\$resourceType,after:\$after\)/);
+  assert.match(catalog,/identity.themeId !== numericId/);
+  assert.match(catalog,/belongsToTheme\(id, numericId\) !== category/);
+  assert.match(catalog,/translatableResourcesByIds\(resourceIds:\$ids,first:\$first\)/);
   assert.match(scan,/theme-drafts\/index/);
-  assert.doesNotMatch(scan,/mutation |translationsRegister|translate-next|method:"POST"/);
+  assert.doesNotMatch(scan+catalog,/mutation |translationsRegister|translate-next|method:"POST"/);
   const gateway=read('app/routes/api.shopify.theme-drafts.ts');
   assert.match(gateway,/themeCategory\(draft.resourceGid\) !== draft.resourceType/);
   assert.match(gateway,/excludedReason\(field\)/);

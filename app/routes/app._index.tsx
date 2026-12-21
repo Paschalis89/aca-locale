@@ -1,3 +1,5 @@
+import { WorkspaceNavigation, WorkspaceHeading, type ContextAction } from "../lib/workspace-navigation";
+import { currentWorkspacePage, matchesJobStatus, type WorkspacePage } from "../lib/workspace-navigation-domain";
 import { ThemeTranslationStudio } from "../lib/theme-studio";
 import { themeResourceName } from "../lib/theme-studio-domain";
 import { GuidedGlossaryReviewPanel } from "../lib/guided-glossary-review-panel";
@@ -426,22 +428,6 @@ const ACA = {
   shadow: "0 10px 28px rgba(19,60,153,0.07)",
 };
 
-const tabs: Array<{ id: AppTab; label: string; short: string }> = [
-  { id: "overview", label: "Overview", short: "Overview" },
-  { id: "scanner", label: "Store Scan", short: "Scan" },
-  { id: "jobs", label: "Jobs", short: "Jobs" },
-  { id: "review", label: "Review", short: "Review" },
-  { id: "seo", label: "International SEO", short: "SEO" },
-  { id: "markets", label: "Markets & Localization", short: "Markets" },
-  { id: "ai-core", label: "ACA AI Core", short: "AI Core" },
-  { id: "glossary", label: "Glossary", short: "Terms" },
-  { id: "usage", label: "Usage", short: "Usage" },
-  { id: "budget", label: "Budget", short: "Budget" },
-  { id: "operations", label: "Operations", short: "Ops" },
-  { id: "automations", label: "Automazioni", short: "Automazioni" },
-  { id: "settings", label: "Settings", short: "Settings" },
-];
-
 const resourceTypes = [
   "PRODUCT",
   "COLLECTION",
@@ -517,6 +503,8 @@ export default function Index() {
   };
 
   const [activeTab, setActiveTab] = useState<AppTab>("overview");
+  const [glossaryView,setGlossaryView]=useState<"rules"|"test">("rules");
+  const [marketView,setMarketView]=useState<"markets"|"languages">("markets");
   const [scannerMode,setScannerMode]=useState<"STORE"|"THEME">("STORE");
   const [budgetPricingFocus, setBudgetPricingFocus] = useState(false);
   const [shopReviewSettings, setShopReviewSettings] = useState<{ requireHumanReview: boolean; autoTranslate: boolean; autoPublish: boolean; enableAiReview: boolean } | null>(null);
@@ -1718,7 +1706,7 @@ export default function Index() {
 
     return jobs.filter((job) => {
       if (jobOriginFilter === "THEME" || !matchesArchive(archiveFilter, archivedKeys.has(workKey("STANDARD",job.id)))) return false;
-      if (jobStatusFilter !== "ALL" && job.status !== jobStatusFilter) {
+      if (!matchesJobStatus("STANDARD",job.status,jobStatusFilter)) {
         return false;
       }
 
@@ -1742,7 +1730,7 @@ export default function Index() {
     const search = jobSearch.trim().toLowerCase();
     return themeDrafts.filter(draft => {
       if (jobOriginFilter === "STANDARD" || !matchesArchive(archiveFilter, archivedKeys.has(workKey("THEME",draft.id)))) return false;
-      if (jobStatusFilter !== "ALL" && draft.status !== jobStatusFilter) return false;
+      if (!matchesJobStatus("THEME",draft.status,jobStatusFilter)) return false;
       if (!search) return true;
       return [draft.id, draft.resourceGid, draft.themeId, draft.targetLocale, draft.status, "theme", "bozza", "deepl"]
         .join(" ").toLowerCase().includes(search);
@@ -2777,9 +2765,63 @@ export default function Index() {
     [liveMarkets, liveLocales, jobs],
   );
 
+  const workspacePage=currentWorkspacePage(activeTab,reviewStatus);
+  const navigationLocked=Boolean(busyAction)||(activeTab==="review"&&editorDirty);
+  const chooseReviewStatus=(status:string, reset=false)=>{
+    if(navigationLocked)return;
+    if(reset){resetReviewFilters();setReviewOrigin("ALL");}
+    else{setReviewSearch("");setReviewPageNumber(1);setSelectedReviewIds([]);selectReview("");}
+    setReviewStatus(status);setActiveTab("review");
+  };
+  const navigateWorkspace=(page:WorkspacePage)=>{
+    if(navigationLocked)return;
+    if(page==="publish"){chooseReviewStatus("APPROVED",true);return;}
+    if(page==="review"){chooseReviewStatus("ALL",true);return;}
+    setActiveTab(page);
+  };
+  const text=(it:string,en:string)=>language==="it"?it:en;
+  const contextualActions:ContextAction[]=[];
+  const contextAction=(id:string,label:string,active:boolean,onClick:()=>void,disabled=false)=>{
+    contextualActions.push({id,label,active,onClick,disabled:navigationLocked||disabled});
+  };
+  if(workspacePage==="scanner"){
+    contextAction("store",text("Contenuti negozio","Store content"),scannerMode==="STORE",()=>setScannerMode("STORE"));
+    contextAction("theme",text("Temi Shopify","Shopify themes"),scannerMode==="THEME",()=>setScannerMode("THEME"));
+  }else if(workspacePage==="jobs"){
+    const jobContext=(filter:string,archive:WorkFilter)=>{setJobStatusFilter(filter);setArchiveFilter(archive);setJobSearch("");setJobsPage(1);setSelectedJobId("");setSelectedThemeDraftId(null);};
+    contextAction("current",text("Correnti","Current"),archiveFilter==="CURRENT"&&!["ACTIVE","DONE"].includes(jobStatusFilter),()=>jobContext("ALL","CURRENT"),!workspaceReady);
+    contextAction("active",text("In corso","In progress"),archiveFilter==="CURRENT"&&jobStatusFilter==="ACTIVE",()=>jobContext("ACTIVE","CURRENT"),!workspaceReady);
+    contextAction("done",text("Completati","Completed"),archiveFilter==="CURRENT"&&jobStatusFilter==="DONE",()=>jobContext("DONE","CURRENT"),!workspaceReady);
+    contextAction("archive",text("Archivio","Archive"),archiveFilter==="ARCHIVED",()=>jobContext("ALL","ARCHIVED"),!workspaceReady);
+    contextAction("all",text("Tutto lo storico","All history"),archiveFilter==="ALL",()=>jobContext("ALL","ALL"),!workspaceReady);
+  }else if(workspacePage==="review"){
+    contextAction("queue",text("Da revisionare","To review"),reviewStatus==="ALL"||reviewStatus==="VALIDATED",()=>chooseReviewStatus("ALL"));
+    contextAction("attention",text("Richiede attenzione","Needs attention"),["NEEDS_REVIEW","FAILED","VALIDATION_FAILED"].includes(reviewStatus),()=>chooseReviewStatus("NEEDS_REVIEW"));
+    contextAction("rejected",text("Scartate","Discarded"),reviewStatus==="REJECTED",()=>chooseReviewStatus("REJECTED"));
+  }else if(workspacePage==="publish"){
+    contextAction("approved",text("Da pubblicare","Ready to publish"),reviewStatus==="APPROVED",()=>chooseReviewStatus("APPROVED"));
+    contextAction("published",text("Pubblicate","Published"),reviewStatus==="PUBLISHED",()=>chooseReviewStatus("PUBLISHED"));
+  }else if(workspacePage==="glossary"){
+    contextAction("rules",text("Regole","Rules"),glossaryView==="rules",()=>setGlossaryView("rules"));
+    contextAction("test",text("Test traduzione","Translation test"),glossaryView==="test",()=>setGlossaryView("test"));
+  }else if(workspacePage==="automations"){
+    for(const [id,it,en] of [["overview","Panoramica","Overview"],["rules","Regole","Rules"],["schedule","Pianificazione","Scheduling"],["events","Eventi e log","Events & logs"]] as const){
+      contextAction(id,text(it,en),automationView===id,()=>{setAutomationView(id);if(id==="events")void loadAutomationPolicy();},automationBusy);
+    }
+  }else if(workspacePage==="markets"){
+    contextAction("markets",text("Mercati","Markets"),marketView==="markets",()=>setMarketView("markets"));
+    contextAction("languages",text("Lingue","Languages"),marketView==="languages",()=>setMarketView("languages"));
+  }else if(workspacePage==="usage"){
+    contextAction("usage",text("Consumi","Usage"),activeTab==="usage",()=>setActiveTab("usage"));
+    contextAction("budget","Budget",activeTab==="budget",()=>setActiveTab("budget"));
+  }else if(workspacePage==="settings"){
+    contextAction("settings",text("Generali e provider","General & providers"),activeTab==="settings",()=>setActiveTab("settings"));
+    contextAction("ai-core","ACA AI Core",activeTab==="ai-core",()=>setActiveTab("ai-core"));
+  }
+
   return (
     <UiLanguageContext.Provider value={language}>
-    <div className="aca-app-shell" lang={language}>
+    <div className="aca-app-shell aca-workspace-shell" lang={language}>
       <style>{responsiveCss}</style>
 
       <div className="aca-app-topline">
@@ -2823,39 +2865,13 @@ export default function Index() {
         </div>
       </header>
 
-      <nav className="aca-grouped-navigation" aria-label={uiTranslate("ACA Locale sections", language)}>
-        {([
-          { title: language === "it" ? "Flusso traduzioni" : "Translation workflow", ids: ["overview", "scanner", "jobs", "review"] },
-          { title: language === "it" ? "Ottimizzazione" : "Optimization", ids: ["seo", "automations", "glossary"] },
-          { title: language === "it" ? "Sistema" : "System", ids: ["markets", "ai-core", "usage", "budget", "operations", "settings"] },
-        ] as Array<{ title: string; ids: AppTab[] }>).map((group) => (
-          <div className="aca-nav-group" key={group.title}>
-            <span className="aca-nav-group-title">{group.title}</span>
-            <div className="aca-nav-group-links">
-              {group.ids.map((id) => {
-                const tab = tabs.find((entry) => entry.id === id);
-                if (!tab) return null;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    className={`aca-tab ${activeTab === tab.id ? "aca-tab-active" : ""}`}
-                    onClick={() => setActiveTab(tab.id)}
-                    aria-current={activeTab === tab.id ? "page" : undefined}
-                  >
-                    <span className="aca-tab-label">{tab.id === "automations" ? (language === "it" ? "Automazioni" : "Automations") : uiTranslate(tab.label, language)}</span>
-                    <span className="aca-tab-short">{tab.id === "automations" ? (language === "it" ? "Automazioni" : "Auto") : uiTranslate(tab.short, language)}</span>
-                    {tab.id === "review" && ((reviewPendingCount ?? reviewQueue.length) + themeDrafts.reduce((sum, draft) => sum + draft.selectedFields.filter(field => field.itemStatus === "NEEDS_REVIEW").length, 0)) > 0 ? (
-                      <span className="aca-tab-count">{(reviewPendingCount ?? reviewQueue.length) + themeDrafts.reduce((sum, draft) => sum + draft.selectedFields.filter(field => field.itemStatus === "NEEDS_REVIEW").length, 0)}</span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </nav>
-
+      <div className="aca-workspace-frame">
+        <WorkspaceNavigation page={workspacePage} language={language} pending={(reviewPendingCount ?? reviewQueue.length) + themeDrafts.reduce((sum, draft) => sum + draft.selectedFields.filter(field => field.itemStatus === "NEEDS_REVIEW").length, 0)} disabled={navigationLocked} onNavigate={navigateWorkspace}/>
+        <div className="aca-workspace-body">
+          <WorkspaceHeading page={workspacePage} language={language} actions={contextualActions}>
+            {activeTab==="automations"&&<button type="button" className="aca-btn" disabled={automationMonitorLoading||automationBusy} onClick={()=>void loadAutomationMonitor()}>{text("Aggiorna dati","Refresh data")}</button>}
+            {activeTab==="review"&&editorDirty&&<span className="aca-muted-small" role="status">{text("Approva o annulla le modifiche prima di cambiare pagina.","Approve or discard edits before changing pages.")}</span>}
+          </WorkspaceHeading>
       <main className="aca-main">
         {activeTab === "overview" ? (
           <OverviewTab
@@ -2885,10 +2901,6 @@ export default function Index() {
           />
         ) : null}
 
-        {activeTab==="scanner" && <div className="aca-ts-switch" role="group" aria-label={language==="it"?"Tipo di scansione":"Scan type"}>
-          <button type="button" aria-pressed={scannerMode==="STORE"} className={`aca-btn ${scannerMode==="STORE"?"aca-btn-primary":""}`} onClick={()=>setScannerMode("STORE")}>{language==="it"?"Contenuti negozio":"Store content"}</button>
-          <button type="button" aria-pressed={scannerMode==="THEME"} className={`aca-btn ${scannerMode==="THEME"?"aca-btn-primary":""}`} onClick={()=>setScannerMode("THEME")}>{language==="it"?"Temi Shopify":"Shopify themes"}</button>
-        </div>}
         {activeTab==="scanner" && scannerMode==="THEME" && <ThemeTranslationStudio language={language} themes={shopifyThemes?.themes??[]} locales={scannerLocales??[]} read={apiCall}
           inventoryBusy={shopifyThemesLoading||scannerLocalesLoading} inventoryError={shopifyThemesError??scannerLocalesError??(shopifyThemes?.access==="SCOPE_REQUIRED"?(language==="it"?"Autorizza read_themes su Shopify.":"Authorize read_themes in Shopify."):null)}
           onReload={()=>{void loadShopifyThemeInventory();void loadScannerLocales();}}
@@ -3572,12 +3584,6 @@ export default function Index() {
               {([['rules','01','Regole','Rules'],['schedule','02','Pianificazione','Scheduling'],['events','03','Esecuzioni','Runs']] as const).map(([id,num,it,en])=><button type="button" key={id} onClick={()=>setAutomationView(id)} className={automationView===id?'is-current':''}><span>{num}</span>{language==='it'?it:en}</button>)}
               <div className="aca-automation-stepper-static"><span>04</span>{language==='it'?'Revisione manuale':'Manual review'}</div>
             </div>
-            <div className="aca-automation-nav" role="group" aria-label={language === 'it' ? 'Sezioni automazione' : 'Automation sections'}>
-              {([['overview','Panoramica','Overview'],['rules','Regole','Rules'],['schedule','Pianificazione','Scheduling'],['events','Eventi e log','Events & logs']] as const).map(([id,it,en]) => (
-                <button key={id} type="button" className={`aca-btn ${automationView === id ? 'aca-btn-primary' : ''}`} aria-pressed={automationView === id} onClick={() => {setAutomationView(id); if(id==='events') void loadAutomationPolicy();}}>{language === 'it' ? it : en}{id==='events' && automationRuns.length ? <span className="aca-automation-nav-count">{automationRuns.length}</span> : null}</button>
-              ))}
-              <button type="button" className="aca-btn aca-automation-refresh" disabled={automationMonitorLoading || automationBusy} onClick={() => void loadAutomationMonitor()}>{automationMonitorLoading ? (language === 'it' ? 'Aggiornamento…' : 'Refreshing…') : (language === 'it' ? '↻ Aggiorna dati' : '↻ Refresh data')}</button>
-            </div>
             {automationMonitorError ? <InfoCallout tone="orange">{automationMonitorError}</InfoCallout> : null}
             {automationPolicyError ? <div role="alert" className="aca-automation-feedback is-error"><strong>{language==='it'?'Operazione non riuscita':'Action failed'}</strong><p>{automationPolicyError}</p></div> : null}
             {automationPersistedAutoPublish ? <button type="button" className="aca-btn" disabled={automationBusy} onClick={()=>void stopStrictPublication()}>{language==='it'?'Arresta pubblicazione e scheduler':'Stop publishing and scheduler'}</button> : null}
@@ -3750,9 +3756,6 @@ export default function Index() {
               </div>
             </div>
             <div className="aca-workspace-toolbar">
-              <div className="aca-guided-jobs-tabs" role="group" aria-label={language==="it"?"Archivio lavori":"Work archive"}>
-                {(["CURRENT","ARCHIVED","ALL"] as const).map(value=><button key={value} type="button" aria-pressed={archiveFilter===value} disabled={!workspaceReady} className={archiveFilter===value?"active":""} onClick={()=>{setArchiveFilter(value);setJobsPage(1);}}>{value==="CURRENT"?(language==="it"?"Correnti":"Current"):value==="ARCHIVED"?(language==="it"?"Archiviati":"Archived"):(language==="it"?"Tutti i lavori":"All work")}{workspaceReady&&value==="ARCHIVED"?` (${archivedKeys.size})`:""}</button>)}
-              </div>
               <span className="aca-muted-small">{language==="it"?"L’archivio nasconde i lavori senza modificare traduzioni o coda di revisione. Bozze tema: ultime 100 e archiviate/ripristinate.":"Archiving hides work without modifying translations or the review queue. Theme drafts: latest 100 plus archived/restored."}</span>
             </div>
             {workspaceError?<InfoCallout tone="orange">{language==="it"?"Archivio non disponibile. Aggiorna l’elenco per verificare lo stato.":"Archive unavailable. Refresh to verify status."}</InfoCallout>:null}
@@ -3881,6 +3884,8 @@ export default function Index() {
                     style={inputStyle}
                   >
                     <option value="ALL">{uiTranslate("All statuses", language)}</option>
+                    <option value="ACTIVE">{text("In corso","In progress")}</option>
+                    <option value="DONE">{text("Completati","Completed")}</option>
                     <option value="DRAFT">{language === "it" ? "Bozza" : "Draft"}</option>
                     <option value="PARTIAL_REVIEW">{language === "it" ? "In revisione (tema)" : "In review (theme)"}</option>
                     <option value="PUBLISHING">{language === "it" ? "Pubblicazione da verificare (tema)" : "Publication needs verification (theme)"}</option>
@@ -4124,7 +4129,7 @@ export default function Index() {
           <div className="aca-layout-review aca-review-studio">
             <section className="aca-review-overview">
               <div className="aca-review-overview-head">
-                <div><h2>{language === "it" ? "Revisione traduzioni" : "Translation review"}</h2><p>{language === "it" ? "Controlla i testi, applica le correzioni e approva prima di pubblicare." : "Check text, apply corrections and approve before publishing."}</p></div>
+                <div><h2>{workspacePage==="publish"?text("Pubblicazione e storico","Publication & history"):text("Revisione traduzioni","Translation review")}</h2><p>{workspacePage==="publish"?text("Pubblica le proposte approvate o riapri le traduzioni registrate. Nessuna pubblicazione automatica.","Publish approved proposals or reopen recorded translations. No automatic publishing."):text("Controlla i testi, applica le correzioni e approva prima di pubblicare.","Check text, apply corrections and approve before publishing.")}</p></div>
                 <div className="aca-actions">{reviewStatus!=="ALL"?<button type="button" className="aca-btn" disabled={Boolean(busyAction)||editorDirty} onClick={()=>{resetReviewFilters();setReviewOrigin("ALL");setReviewStatus("ALL");}}>{language==="it"?"Torna alla coda":"Back to queue"}</button>:null}
                 <button type="button" className="aca-btn" disabled={Boolean(busyAction) || reviewPageLoading || themeDraftsLoading || editorDirty} onClick={refreshReview}>{language === "it" ? "↻ Aggiorna" : "↻ Refresh"}</button></div>
               </div>
@@ -4134,7 +4139,7 @@ export default function Index() {
                   {status:"NEEDS_REVIEW", label:language === "it" ? "Richiede attenzione" : "Needs attention", statuses:["NEEDS_REVIEW"], themes:["NEEDS_REVIEW"]},
                   {status:"APPROVED", label:language === "it" ? "Approvate" : "Approved", statuses:["APPROVED"], themes:["APPROVED"]},
                   {status:"PUBLISHED", label:language === "it" ? "Pubblicate" : "Published", statuses:["PUBLISHED"], themes:["PUBLISHED"]},
-                ].map(kpi => {
+                ].filter(kpi=>workspacePage==="publish"?["APPROVED","PUBLISHED"].includes(kpi.status):!["APPROVED","PUBLISHED"].includes(kpi.status)).map(kpi => {
                   const standardCount = reviewOrigin === "THEME" ? 0 : reviewPageReady ? kpi.statuses.reduce((sum,key) => sum + (reviewPageData?.counts?.[key] ?? 0),0) : null;
                   const themeCount = reviewOrigin === "STANDARD" ? 0 : themeDraftsLoading || themeDraftsError ? null : scopedThemeReviews.filter(({field}) => kpi.themes.includes(field.itemStatus ?? "")).length;
                   return <button key={kpi.status} type="button" className={`aca-review-kpi ${reviewStatus === kpi.status ? "aca-review-kpi-active" : ""}`} aria-pressed={reviewStatus === kpi.status} disabled={Boolean(busyAction) || editorDirty} onClick={() => {setReviewStatus(kpi.status);setReviewPageNumber(1);setSelectedReviewIds([]);selectReview("");}}>
@@ -4145,7 +4150,7 @@ export default function Index() {
               </div>
               <p className="aca-muted-small">{language==="it"?"Conteggi standard nell'ambito dei filtri; per i temi, ultime 100 bozze e quelle archiviate/ripristinate.":"Standard counts within filter scope; theme counts cover the latest 100 drafts plus archived/restored drafts."}</p>
             </section>
-            <Card title={language === "it" ? "Coda di revisione unificata" : "Unified review queue"}>
+            <Card title={workspacePage==="publish"?text("Traduzioni approvate o pubblicate","Approved or published translations"):text("Coda di revisione unificata","Unified review queue")}>
               <fieldset className="aca-review-filter-set" disabled={Boolean(busyAction) || editorDirty}>
                 <input className="aca-review-search" aria-label={language === "it" ? "Cerca traduzioni" : "Search translations"} placeholder={language === "it" ? "Cerca titolo, testo, campo o ID…" : "Search title, text, field or ID…"}
                   value={reviewSearch} onChange={event => {setReviewSearch(event.target.value);setReviewPageNumber(1);setSelectedReviewIds([]);selectReview("");}} style={inputStyle}/>
@@ -4166,12 +4171,12 @@ export default function Index() {
                       ["ALL",language==="it"?"Coda da revisionare":"Review queue"],["VALIDATED",uiTranslate("Validated",language)],["NEEDS_REVIEW",uiTranslate("Needs review",language)],
                       ["APPROVED",uiTranslate("Approved (history)",language)],["PUBLISHED",uiTranslate("Published (history)",language)],["REJECTED",language==="it"?"Scartate / rifiutate (storico)":"Discarded / rejected (history)"],
                       ["VALIDATION_FAILED",language==="it"?"Tema: validazione fallita":"Theme: validation failed"],["FAILED",language==="it"?"Tema: errore":"Theme: failed"],
-                    ].map(([value,label])=><option key={value} value={value}>{label}</option>)}
+                     ].filter(([value])=>workspacePage==="publish"?["APPROVED","PUBLISHED"].includes(value):!["APPROVED","PUBLISHED"].includes(value)).map(([value,label])=><option key={value} value={value}>{label}</option>)}
                   </select>
                   <select aria-label={language==="it"?"Ordinamento standard":"Standard sort"} value={reviewSort} onChange={event=>{setReviewSort(event.target.value);setReviewPageNumber(1);setSelectedReviewIds([]);selectReview("");}} style={inputStyle}>
                     <option value="priority">{language==="it"?"Standard: priorità":"Standard: priority"}</option><option value="recent">{language==="it"?"Standard: più recenti":"Standard: newest"}</option>
                   </select>
-                  <button type="button" className="aca-btn" onClick={()=>{resetReviewFilters();setReviewOrigin("ALL");setReviewStatus("ALL");}}>{language==="it"?"Azzera filtri":"Reset filters"}</button>
+                  <button type="button" className="aca-btn" onClick={()=>{resetReviewFilters();setReviewOrigin("ALL");if(workspacePage!=="publish")setReviewStatus("ALL");}}>{language==="it"?"Azzera filtri":"Reset filters"}</button>
                 </div>
               </fieldset>
               <div className="aca-review-count-row">
@@ -4361,7 +4366,7 @@ export default function Index() {
         ) : null}
 
         {activeTab === "markets" ? (
-          <div className="aca-column-stack">
+          <div className="aca-column-stack aca-workspace-market" data-market-view={marketView}>
             <Card title={uiTranslate("Markets & Localization", language)} subtitle="Live read-only Shopify Markets and published locales. Country-level translation coverage is not inferred from job history.">
               <div className="aca-actions">
                 <button type="button" className="aca-btn" disabled={marketsLoading} onClick={() => void loadMarketSnapshot()}>
@@ -4394,7 +4399,7 @@ export default function Index() {
                     <MiniStat label={uiTranslate("Published Shopify locales", language)} value={String(marketLocalization.publishedLocaleCount)} />
                     <MiniStat label={uiTranslate("Jobs not attributable from web-presence locale data", language)} value={String(marketLocalization.jobsWithoutVerifiableMarketMapping)} />
                   </div>
-                  {marketLocalization.marketsWithoutDedicatedWebPresence > 0 ? (
+                  <div className="aca-market-detail">{marketLocalization.marketsWithoutDedicatedWebPresence > 0 ? (
                     <InfoCallout tone="blue">{marketLocalization.marketsWithoutDedicatedWebPresence} <UiText value="market(s) have no dedicated web presence returned. Shopify may serve them on the primary domain via country selection. Country conditions below are not language coverage, and unmatched ACA jobs do not indicate missing translations." /></InfoCallout>
                   ) : null}
                   {marketLocalization.marketCount === 0 ? <EmptyState title={uiTranslate("No Markets returned", language)} text="Check Markets setup and API permissions in Shopify Admin." /> : (
@@ -4426,7 +4431,7 @@ export default function Index() {
                     </div>
                   )}
                   <p className="aca-muted-small"><UiText value="Country conditions describe the market audience, not which translations are published. A market may have no dedicated web presence and still be available via the primary domain. Shopify Markets may share the same locale: job counts can overlap across markets. A completed job does not imply approved or published translations. To verify true localization coverage, use the Store Scan for each locale and inspect the storefront." /></p>
-                  <h3 style={sectionHeadingStyle}><UiText value="Published languages from Shopify" /></h3>
+                  </div><div className="aca-market-language-detail"><h3 style={sectionHeadingStyle}><UiText value="Published languages from Shopify" /></h3>
                   {liveLocales?.length ? (
                     <div className="aca-market-locales-wrap" role="region" aria-label={uiTranslate("Shopify language publication status", language)} tabIndex={0}>
                       <table className="aca-market-locales-table">
@@ -4441,7 +4446,7 @@ export default function Index() {
                         ))}</tbody>
                       </table>
                     </div>
-                  ) : <p className="aca-muted-small"><UiText value="No locales returned." /></p>}
+                  ) : <p className="aca-muted-small"><UiText value="No locales returned." /></p>}</div>
                 </div>
               ) : !marketsLoading && !marketsError ? <EmptyState title={uiTranslate("No live market snapshot", language)} text="Refresh Shopify Markets to inspect market locales without changing store configuration." /> : null}
             </Card>
@@ -4485,7 +4490,7 @@ export default function Index() {
         ) : null}
 
         {activeTab === "glossary" ? (
-          <div className="aca-glossary-workspace">
+          <div className="aca-glossary-workspace" data-glossary-view={glossaryView}>
             {glossaryConfirmation ? <GlossaryConfirmDialog
               confirmation={glossaryConfirmation}
               language={language}
@@ -4499,7 +4504,7 @@ export default function Index() {
               }}
             /> : null}
             <div className="aca-layout-glossary">
-              <Card
+              <div className="aca-glossary-editor"><Card
                 title={editingGlossaryEntryId ? "Edit Glossary Term" : "Add Glossary Term"}
                 subtitle="Define protected and mandatory terminology."
               >
@@ -4682,9 +4687,9 @@ export default function Index() {
                     ) : null}
                   </div>
                 </div>
-              </Card>
+              </Card></div>
 
-              <Card title="Glossary playground" subtitle="Free terminology simulation and optional real translation. No Shopify writes.">
+              <div className="aca-glossary-playground"><Card title="Glossary playground" subtitle="Free terminology simulation and optional real translation. No Shopify writes.">
                 <div className="aca-column-stack">
                   <Field label={uiTranslate("Source text",language)}>
                     <textarea style={{...inputStyle,minHeight:128,resize:"vertical"}} maxLength={10000} value={glossaryTestSource} disabled={busyAction==="test-glossary"||busyAction==="translate-glossary-preview"}
@@ -4728,10 +4733,10 @@ export default function Index() {
                     </div>
                   </>:null}
                 </div>
-              </Card>
+              </Card></div>
             </div>
 
-            <Card
+            <div className="aca-glossary-rules"><Card
               title={glossary?.isDefault ? "Master Glossary" : glossary?.name ?? "Master Glossary"}
               subtitle={
                 glossary
@@ -4883,7 +4888,7 @@ export default function Index() {
                   </table>
                 </div>
               )}
-            </Card>
+            </Card></div>
           </div>
         ) : null}
 
@@ -5504,6 +5509,8 @@ export default function Index() {
           </pre>
         </div>
       ) : null}
+        </div>
+      </div>
     </div>
     </UiLanguageContext.Provider>
   );
