@@ -112,7 +112,8 @@ export class WorkspaceLifecycleService {
         const item = fields.find(row => row && row.key === field);
         if (!item) throw new NotFoundException('Proposal not found.');
         if (item.itemStatus === 'DISCARDED') return { changed: false };
-        if (typeof item.itemStatus !== 'string' || !themeCandidate.includes(item.itemStatus) || item.approvedAt || item.publishedAt) {
+        if (typeof item.itemStatus !== 'string' || !themeCandidate.includes(item.itemStatus) || item.approvedAt || item.publishedAt ||
+            (Array.isArray(item.revisionHistory) && item.revisionHistory.length > 0)) {
           throw new ConflictException('Only unapproved, unpublished theme proposals can be discarded.');
         }
         const updatedFields = fields.map(row => row === item

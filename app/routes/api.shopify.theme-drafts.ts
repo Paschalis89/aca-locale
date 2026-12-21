@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
 import { parseThemeResourceId } from "./api.shopify.theme-translation-resource";
+import { revisionTargetMatches } from "../lib/manual-revision-publication.server";
 import { readBackShopifyTranslation } from "../lib/shopify-publication-verification.server";
 
 const TEXT_TYPES = new Set(["SINGLE_LINE_TEXT_FIELD", "MULTI_LINE_TEXT_FIELD", "RICH_TEXT_FIELD"]);
@@ -118,6 +119,9 @@ export async function action({ request }: ActionFunctionArgs) {
           typeof item.digest !== "string" || !item.digest) {
         return Response.json({ code: "NOT_APPROVED", message: "Only an explicitly approved, validated field can be published." }, { status: 409 });
       }
+      if ((item.reviewRevision ?? null) !== (requested.revision ?? null)) {
+        return Response.json({ code: "APPROVAL_CHANGED", message: "Approval changed. Reload and confirm the current version." }, { status: 409 });
+      }
       const identity = parseThemeResourceId(draft.resourceGid);
       if (!identity || identity.resourceType !== "OnlineStoreThemeJsonTemplate" ||
           identity.themeId !== draft.themeId || draft.sourceLocale !== "it" ||
@@ -151,12 +155,41 @@ export async function action({ request }: ActionFunctionArgs) {
         return Response.json({ code: "STALE_SOURCE", message: "Source text or digest changed. Refresh and regenerate the translation." }, { status: 409 });
       }
       const existing = (resource.translations ?? []).filter((t: any) => t.key === key && !t.market?.id);
-      if (existing.length > 1 || (existing.length === 1 && !existing[0].outdated &&
-          existing[0].value !== item.translatedValue)) {
+      const revised = item.expectedTargetDigest !== undefined;
+      // A revision may replace only the exact global value previously published by ACA.
+      if (revised ? (!/^[a-f0-9]{64}$/.test(item.expectedTargetDigest) ||
+          !revisionTargetMatches(item.expectedTargetDigest, resource.translations, key, draft.targetLocale, item.translatedValue)) :
+          (existing.length > 1 || (existing.length === 1 && !existing[0].outdated &&
+          existing[0].value !== item.translatedValue))) {
         return Response.json({ code: "EXISTING_TRANSLATION", message: "A different current global translation exists; nothing was overwritten." }, { status: 409 });
       }
       const alreadyCurrent = existing.length === 1 && !existing[0].outdated &&
         existing[0].value === item.translatedValue;
+      if (requested.verifyOnly === true && !alreadyCurrent) {
+        return Response.json({ code: "LIVE_VALUE_NOT_CONFIRMED", message: "The approved value is not current on Shopify. No write performed; investigate before retrying." }, { status: 409 });
+      }
+      // Claim AFTER checking live identity/target and BEFORE the Shopify mutation.
+      // The backend checks the current glossary and locks local editorial state.
+      const secret = process.env.SHOPIFY_API_SECRET;
+      if (!secret) throw new Error("Gateway signing key missing");
+      const claim = { key, digest: item.digest, value: item.translatedValue,
+        revision: item.reviewRevision ?? null, expectedTargetDigest: item.expectedTargetDigest ?? null, alreadyCurrent };
+      const claimTimestamp = String(Date.now());
+      const claimSignature = createHmac("sha256", secret).update(
+        `${claimTimestamp}\n${session.shop}\n${JSON.stringify({ draftId, claim })}`,
+      ).digest("hex");
+      const claimResponse = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(draftId)}/claim-publication`, {
+        method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json",
+          "X-ACA-Theme-Timestamp": claimTimestamp, "X-ACA-Theme-Signature": claimSignature },
+        body: JSON.stringify(claim), signal: AbortSignal.timeout(15000),
+      });
+      if (!claimResponse.ok) return new Response(await claimResponse.text(), {
+        status: claimResponse.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+      });
+      const claimed = await claimResponse.json() as { token?: string; reconciliationOnly?: boolean };
+      if (typeof claimed.token !== "string" || (!alreadyCurrent && claimed.reconciliationOnly !== false)) {
+        return Response.json({ code: "CLAIM_FAILED", message: "Invalid publication claim; no write performed." }, { status: 409 });
+      }
       if (!alreadyCurrent) {
         const mutation = await admin.graphql(`#graphql
           mutation AcaThemePublish($resourceId: ID!, $translations: [TranslationInput!]!) {
@@ -186,10 +219,8 @@ export async function action({ request }: ActionFunctionArgs) {
           verification }, { status: 409 });
       }
       const receipt = { key, digest: item.digest, value: item.translatedValue,
-        resourceGid: draft.resourceGid, locale: draft.targetLocale };
+        resourceGid: draft.resourceGid, locale: draft.targetLocale, token: claimed.token };
       const timestamp = String(Date.now());
-      const secret = process.env.SHOPIFY_API_SECRET;
-      if (!secret) throw new Error("Gateway signing key missing");
       const signature = createHmac("sha256", secret).update(
         `${timestamp}\n${session.shop}\n${JSON.stringify({ draftId, receipt })}`,
       ).digest("hex");
@@ -213,13 +244,16 @@ export async function action({ request }: ActionFunctionArgs) {
   if (requested?.intent === "review") {
     if (typeof requested.draftId !== "string" || !/^c[a-z0-9]{10,40}$/.test(requested.draftId) ||
       typeof requested.key !== "string" || requested.key.length > 300 ||
-      !["APPROVE", "REJECT"].includes(requested.decision)) {
+      !["APPROVE", "REJECT", "CHECK", "REOPEN", "CANCEL_REVISION"].includes(requested.decision) ||
+      (requested.value !== undefined && (!["APPROVE", "CHECK"].includes(requested.decision) ||
+        typeof requested.value !== "string" || requested.value.length > 25000)) ||
+      (requested.revision != null && typeof requested.revision !== "string")) {
       return Response.json({ message: "Invalid review payload." }, { status: 400 });
     }
     try {
       const response = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(requested.draftId)}/review`, {
         method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json" },
-        body: JSON.stringify({ key: requested.key, decision: requested.decision }),
+        body: JSON.stringify({ key: requested.key, decision: requested.decision, value: requested.value, revision: requested.revision }),
         signal: AbortSignal.timeout(15000),
       });
       return new Response(await response.text(), {

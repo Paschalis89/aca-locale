@@ -7,14 +7,14 @@ const shop = 'aca.myshopify.com';
 const receipt = {
   key: 'sections.title', digest: 'digest-sha', value: 'Ceramics of Amalfi',
   resourceGid: 'gid://shopify/OnlineStoreThemeJsonTemplate/collection.collection_ceramic?theme_id=191569199431',
-  locale: 'en',
+  locale: 'en', token: 'claim-token',
 };
 const baseDraft = {
   id: draftId, shopId: 'shop-1', themeId: '191569199431',
   resourceGid: receipt.resourceGid, targetLocale: receipt.locale,
-  status: 'NEEDS_REVIEW', updatedAt: new Date(),
+  status: 'PUBLISHING', updatedAt: new Date(),
   selectedFields: [{ key: receipt.key, digest: receipt.digest,
-    translatedValue: receipt.value, validationPassed: true, itemStatus: 'APPROVED' }],
+    translatedValue: receipt.value, validationPassed: true, itemStatus: 'APPROVED', publicationClaim: { token: receipt.token, previousStatus: 'NEEDS_REVIEW' } }],
 };
 function setup(draft = baseDraft) {
   const prisma = {

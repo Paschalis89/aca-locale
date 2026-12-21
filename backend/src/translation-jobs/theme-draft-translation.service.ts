@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { TranslationProviderRegistryService } from '../translation-engine/translation-provider-registry.service.js';
@@ -20,7 +20,16 @@ type DraftField = {
   billedCharacters?: number;
   errorMessage?: string;
   reviewedAt?: string;
+  publishedAt?: string;
+  reviewRevision?: string;
+  expectedTargetDigest?: string;
+  revisionHistory?: Array<{ value: string; status: string; reviewedAt?: string; publishedAt?: string; reopenedAt: string; provider?: string; validationPassed?: boolean; validationIssues?: unknown }>;
+  publicationClaim?: { token: string; previousStatus: string };
 };
+const idleDrafts = ['DRAFT', 'NEEDS_REVIEW', 'PARTIAL_REVIEW', 'APPROVED', 'PUBLISHED'];
+const hashValue = (value: string) => createHash('sha256').update(value).digest('hex');
+const isEditable = (item: DraftField) => ['NEEDS_REVIEW', 'VALIDATION_FAILED'].includes(item.itemStatus ?? '');
+
 type VerifiedSource = { key: string; digest: string; sourceValue: string; contentType: 'HTML' | 'TEXT' };
 
 /**
@@ -131,6 +140,7 @@ export class ThemeDraftTranslationService {
       item.provider = output.provider;
       item.billedCharacters = output.billedCharacters;
       item.itemStatus = result.passed ? 'NEEDS_REVIEW' : 'VALIDATION_FAILED';
+      item.reviewRevision = randomUUID();
     } catch (error) {
       item.itemStatus = 'FAILED';
       item.errorMessage = error instanceof Error ? error.message.slice(0, 400) : 'Translation provider failed';
@@ -144,43 +154,157 @@ export class ThemeDraftTranslationService {
     });
   }
 
-  async review(shopDomain: string, id: string, key: string, decision: unknown) {
-    if (decision !== 'APPROVE' && decision !== 'REJECT') {
+  private async checkCandidate(shopDomain: string, draft: { sourceLocale: string; targetLocale: string; resourceType: string }, item: DraftField, value: unknown) {
+    if (typeof item.sourceValue !== 'string' || !item.sourceValue.trim() ||
+        !['TEXT', 'HTML'].includes(item.contentType ?? '') ||
+        typeof value !== 'string' || !value.trim() || value.length > 25_000) {
+      throw new ConflictException('Only validated translations can be reviewed. A stored source and non-empty candidate are required.');
+    }
+    const rules = await this.glossary.resolveRulesForText(shopDomain, draft.sourceLocale, draft.targetLocale, item.sourceValue);
+    const validation = this.validator.validate({
+      sourceValue: item.sourceValue, translatedValue: value, sourceLocale: draft.sourceLocale,
+      targetLocale: draft.targetLocale, contentType: item.contentType, resourceType: draft.resourceType,
+      fieldKey: item.key, glossaryRules: rules,
+    });
+    // Preserve the existing publication safety boundary for manual text too.
+    if (/<\s*(?:script|style|iframe)\b|javascript\s*:/i.test(value) || /\{[%{][\s\S]*?[%}]\}/.test(value)) {
+      throw new BadRequestException('Translation contains unsafe markup or Liquid.');
+    }
+    return { validation, rules: rules.map(rule => ({
+      sourceTerm: rule.sourceTerm, targetTerm: rule.targetTerm, ruleType: rule.ruleType,
+      targetLocale: rule.targetLocale, linguisticProfile: rule.linguisticProfile,
+    })) };
+  }
+
+  async review(shopDomain: string, id: string, key: string, decision: unknown, value?: unknown, revision?: unknown) {
+    if (typeof decision !== 'string' || !['APPROVE', 'REJECT', 'CHECK', 'REOPEN', 'CANCEL_REVISION'].includes(decision)) {
       throw new BadRequestException('Invalid review decision.');
     }
     const draft = await this.ownedDraft(shopDomain, id);
-    if (!['NEEDS_REVIEW', 'PARTIAL_REVIEW'].includes(draft.status)) {
-      throw new ConflictException('Draft is not available for human review.');
-    }
     const fields = this.asFields(draft.selectedFields).map(f => ({ ...f }));
     const item = fields.find(f => f.key === key);
-    if (!item || item.itemStatus !== 'NEEDS_REVIEW' || item.validationPassed !== true ||
-      typeof item.translatedValue !== 'string' || !item.translatedValue.trim()) {
-      throw new ConflictException('Only validated translations can be reviewed.');
+    if (!item) throw new ConflictException('Theme field not found.');
+    if (decision === 'CHECK') {
+      return { ...(await this.checkCandidate(shopDomain, draft, item, value ?? item.translatedValue)),
+        status: item.itemStatus, valueDigest: hashValue(String(value ?? item.translatedValue)), published: false };
     }
-    item.itemStatus = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
-    item.reviewedAt = new Date().toISOString();
+    if (!idleDrafts.includes(draft.status) || fields.some(f => f.publicationClaim)) {
+      throw new ConflictException('Draft is not available for human review.');
+    }
+    if ((item.reviewRevision ?? null) !== (revision ?? null)) {
+      throw new ConflictException('Theme revision changed. Reload and retry.');
+    }
+    let status = draft.status;
+    if (decision === 'REOPEN') {
+      if (!['APPROVED', 'PUBLISHED'].includes(item.itemStatus ?? '') ||
+          typeof item.translatedValue !== 'string' || !item.translatedValue.trim() ||
+          typeof item.sourceValue !== 'string' || !item.sourceValue.trim()) {
+        throw new ConflictException('Theme revision requires an approved or published field with saved source.');
+      }
+      const history = item.revisionHistory ?? [];
+      if (history.length >= 20) throw new ConflictException('Theme revision history limit reached.');
+      item.revisionHistory = [...history, {
+        value: item.translatedValue, status: item.itemStatus!, reopenedAt: new Date().toISOString(),
+        ...(item.reviewedAt ? { reviewedAt: item.reviewedAt } : {}),
+        ...(item.publishedAt ? { publishedAt: item.publishedAt } : {}),
+        ...(item.provider ? { provider: item.provider } : {}),
+        ...(item.validationPassed !== undefined ? { validationPassed: item.validationPassed } : {}),
+        ...(item.validationIssues !== undefined ? { validationIssues: item.validationIssues } : {}),
+      }];
+      if (item.itemStatus === 'PUBLISHED') item.expectedTargetDigest = hashValue(item.translatedValue);
+      item.itemStatus = 'NEEDS_REVIEW';
+      delete item.reviewedAt;
+      delete item.publishedAt;
+      delete item.validationPassed;
+      delete item.validationIssues;
+      delete item.errorMessage;
+      status = fields.some(f => !['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED', 'DISCARDED'].includes(f.itemStatus ?? ''))
+        ? 'PARTIAL_REVIEW' : 'NEEDS_REVIEW';
+    } else if (decision === 'CANCEL_REVISION') {
+      const previous = item.revisionHistory?.at(-1);
+      if (item.itemStatus !== 'NEEDS_REVIEW' || !previous || item.reviewedAt ||
+          !['APPROVED','PUBLISHED'].includes(previous.status)) {
+        throw new ConflictException('No open theme revision to cancel.');
+      }
+      item.translatedValue = previous.value;
+      item.itemStatus = previous.status;
+      if (previous.reviewedAt) item.reviewedAt = previous.reviewedAt; else delete item.reviewedAt;
+      if (previous.publishedAt) item.publishedAt = previous.publishedAt; else delete item.publishedAt;
+      if (previous.provider) item.provider = previous.provider; else delete item.provider;
+      if (previous.validationPassed !== undefined) item.validationPassed = previous.validationPassed; else delete item.validationPassed;
+      if (previous.validationIssues !== undefined) item.validationIssues = previous.validationIssues; else delete item.validationIssues;
+      if (previous.status === 'PUBLISHED') delete item.expectedTargetDigest;
+      status = fields.some(f => !['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED', 'DISCARDED'].includes(f.itemStatus ?? ''))
+        ? 'PARTIAL_REVIEW' : 'NEEDS_REVIEW';
+    } else {
+      if (!isEditable(item) || typeof item.translatedValue !== 'string' || !item.translatedValue.trim()) {
+        throw new ConflictException('Only validated translations can be reviewed.');
+      }
+      if (decision === 'REJECT' && item.revisionHistory?.length) {
+        throw new ConflictException('Cancel the open revision instead of discarding its history.');
+      }
+      if (decision === 'APPROVE') {
+        const candidate = value === undefined ? item.translatedValue : value;
+        const { validation } = await this.checkCandidate(shopDomain, draft, item, candidate);
+        if (!validation.passed) throw new BadRequestException({ message: 'The approved translation failed deterministic validation.', validation });
+        if (candidate !== item.translatedValue) item.provider = 'MANUAL';
+        item.translatedValue = candidate as string;
+        item.validationPassed = validation.passed;
+        item.validationIssues = validation.issues;
+        delete item.errorMessage;
+      }
+      item.itemStatus = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
+      item.reviewedAt = new Date().toISOString();
+    }
+    item.reviewRevision = randomUUID();
     // Optimistic lock on updatedAt prevents concurrent review overwrites.
     const changed = await this.prisma.themeTranslationDraft.updateMany({
-      where: { id: draft.id, shopId: draft.shopId, updatedAt: draft.updatedAt,
-        status: { in: ['NEEDS_REVIEW', 'PARTIAL_REVIEW'] } },
-      data: { selectedFields: fields as unknown as Prisma.InputJsonValue },
+      where: { id: draft.id, shopId: draft.shopId, updatedAt: draft.updatedAt, status: draft.status },
+      data: { status, selectedFields: fields as unknown as Prisma.InputJsonValue },
     });
     if (changed.count !== 1) throw new ConflictException('Draft changed during review. Reload and retry.');
     return { id: draft.id, key, decision, status: 'SAVED_FOR_REVIEW_ONLY', published: false };
   }
-  /** R4.8A.6: Shopify gateway sends an attested *verified* read-back receipt.
-   * Browser-provided success signals cannot change publication state. */
-  async recordPublication(shopDomain: string, id: string, body: unknown,
-      timestamp?: string, signature?: string) {
-    const receipt = body as { key?: unknown; digest?: unknown; value?: unknown;
-      resourceGid?: unknown; locale?: unknown } | null;
-    if (!receipt || typeof receipt.key !== 'string' || typeof receipt.digest !== 'string' ||
-      typeof receipt.value !== 'string' || typeof receipt.resourceGid !== 'string' ||
-      typeof receipt.locale !== 'string' || receipt.key.length > 300 ||
-      receipt.value.length > 25_000) {
-      throw new BadRequestException('Invalid publication verification receipt.');
+
+  /** Gateway-only claim: once Shopify writes may be underway, local changes
+   * are blocked. A subsequent request may only reconcile exact live readback. */
+  async claimPublication(shopDomain: string, id: string, body: unknown, timestamp?: string, signature?: string) {
+    const claim = body as { key?: unknown; digest?: unknown; value?: unknown; revision?: unknown; expectedTargetDigest?: unknown; alreadyCurrent?: unknown } | null;
+    if (!claim || typeof claim.key !== 'string' || typeof claim.digest !== 'string' ||
+        typeof claim.value !== 'string' || claim.value.length > 25_000 || typeof claim.alreadyCurrent !== 'boolean') {
+      throw new BadRequestException('Invalid publication claim.');
     }
+    this.verifyPublicationSignature(shopDomain, id, 'claim', claim, timestamp, signature);
+    const draft = await this.ownedDraft(shopDomain, id);
+    const fields = this.asFields(draft.selectedFields).map(f => ({ ...f }));
+    const item = fields.find(f => f.key === claim.key);
+    if (!item || item.itemStatus !== 'APPROVED' || item.validationPassed !== true ||
+        item.digest !== claim.digest || item.translatedValue !== claim.value ||
+        (item.reviewRevision ?? null) !== (claim.revision ?? null) ||
+        (item.expectedTargetDigest ?? null) !== (claim.expectedTargetDigest ?? null)) {
+      throw new ConflictException('Approved field changed. Reload before publishing.');
+    }
+    if (draft.status === 'PUBLISHING') {
+      if (item.publicationClaim && claim.alreadyCurrent) return { token: item.publicationClaim.token, reconciliationOnly: true };
+      throw new ConflictException('Publication is unresolved. Verify the live translation on Shopify; no retry write is allowed.');
+    }
+    if (!idleDrafts.includes(draft.status) || fields.some(f => f.publicationClaim)) {
+      throw new ConflictException('Theme draft is busy.');
+    }
+    const { validation } = await this.checkCandidate(shopDomain, draft, item, claim.value);
+    if (!validation.passed) throw new BadRequestException({ message: 'Current glossary or validation changed. Reopen the field before publishing.', validation });
+    const token = randomUUID();
+    item.publicationClaim = { token, previousStatus: draft.status };
+    const changed = await this.prisma.themeTranslationDraft.updateMany({
+      where: { id: draft.id, shopId: draft.shopId, updatedAt: draft.updatedAt, status: draft.status },
+      data: { status: 'PUBLISHING', selectedFields: fields as unknown as Prisma.InputJsonValue },
+    });
+    if (changed.count !== 1) throw new ConflictException('Draft changed during publication. Reload and retry.');
+    return { token, reconciliationOnly: false };
+  }
+
+  private verifyPublicationSignature(shopDomain: string, id: string, kind: 'claim' | 'receipt', value: unknown,
+      timestamp?: string, signature?: string) {
     const secret = this.config.get<string>('SHOPIFY_API_SECRET');
     const at = Number(timestamp);
     if (!secret || !Number.isSafeInteger(at) || Math.abs(Date.now() - at) > 60_000 ||
@@ -188,12 +312,27 @@ export class ThemeDraftTranslationService {
       throw new ForbiddenException('Missing or expired gateway publication attestation.');
     }
     const expected = createHmac('sha256', secret).update(
-      `${timestamp}\n${shopDomain}\n${JSON.stringify({ draftId: id, receipt })}`,
+      `${timestamp}\n${shopDomain}\n${JSON.stringify({ draftId: id, [kind]: value })}`,
     ).digest();
     const actual = Buffer.from(signature, 'hex');
     if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
       throw new ForbiddenException('Invalid gateway publication attestation.');
     }
+  }
+
+  /** R4.8A.6: Shopify gateway sends an attested *verified* read-back receipt.
+   * Browser-provided success signals cannot change publication state. */
+  async recordPublication(shopDomain: string, id: string, body: unknown,
+      timestamp?: string, signature?: string) {
+    const receipt = body as { key?: unknown; digest?: unknown; value?: unknown;
+      resourceGid?: unknown; locale?: unknown; token?: unknown } | null;
+    if (!receipt || typeof receipt.key !== 'string' || typeof receipt.digest !== 'string' ||
+      typeof receipt.value !== 'string' || typeof receipt.resourceGid !== 'string' ||
+      typeof receipt.locale !== 'string' || receipt.key.length > 300 ||
+      receipt.value.length > 25_000) {
+      throw new BadRequestException('Invalid publication verification receipt.');
+    }
+    this.verifyPublicationSignature(shopDomain, id, 'receipt', receipt, timestamp, signature);
     const draft = await this.ownedDraft(shopDomain, id);
     if (draft.resourceGid !== receipt.resourceGid || draft.targetLocale !== receipt.locale) {
       throw new ConflictException('Publication identity does not match draft.');
@@ -207,11 +346,18 @@ export class ThemeDraftTranslationService {
     if (item.itemStatus === 'PUBLISHED') {
       return { id, key: receipt.key, status: 'PUBLISHED', alreadyRecorded: true };
     }
+    if (draft.status !== 'PUBLISHING' || !item.publicationClaim || receipt.token !== item.publicationClaim.token) {
+      throw new ConflictException('Missing or stale publication claim.');
+    }
+    const status = item.publicationClaim.previousStatus;
     item.itemStatus = 'PUBLISHED';
-    (item as DraftField & { publishedAt?: string }).publishedAt = new Date().toISOString();
+    item.publishedAt = new Date().toISOString();
+    item.reviewRevision = randomUUID();
+    delete item.expectedTargetDigest;
+    delete item.publicationClaim;
     const updated = await this.prisma.themeTranslationDraft.updateMany({
       where: { id: draft.id, shopId: draft.shopId, updatedAt: draft.updatedAt },
-      data: { selectedFields: fields as unknown as Prisma.InputJsonValue },
+      data: { status, selectedFields: fields as unknown as Prisma.InputJsonValue },
     });
     if (updated.count !== 1) {
       throw new ConflictException('Draft changed during publication receipt. Reload and verify.');

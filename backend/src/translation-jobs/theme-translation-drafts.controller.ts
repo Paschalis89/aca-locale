@@ -33,8 +33,15 @@ export class ThemeTranslationDraftsController {
 
   @Post(':id/review')
   review(@CurrentShop() shop: ShopifyAuthContext, @Param('id') id: string,
-    @Body() input: { key?: string; decision?: unknown }) {
-    return this.translations.review(shop.shopDomain, id, input?.key ?? '', input?.decision);
+    @Body() input: { key?: string; decision?: unknown; value?: unknown; revision?: unknown }) {
+    return this.translations.review(shop.shopDomain, id, input?.key ?? '', input?.decision, input?.value, input?.revision);
+  }
+
+  @Post(':id/claim-publication')
+  claimPublication(@CurrentShop() shop: ShopifyAuthContext, @Param('id') id: string,
+    @Body() input: unknown, @Headers('x-aca-theme-timestamp') timestamp?: string,
+    @Headers('x-aca-theme-signature') signature?: string) {
+    return this.translations.claimPublication(shop.shopDomain, id, input, timestamp, signature);
   }
 
   @Post(':id/record-publication')

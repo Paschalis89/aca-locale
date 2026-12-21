@@ -29,7 +29,8 @@ test('Theme proposals use the guarded approval and discard endpoints without imp
   assert.match(review,/reviewThemeDraftField\(selectedThemeReview\.draft\.id, selectedThemeReview\.field\.key, "APPROVE"\)/);
   assert.match(review,/discardProposal\("THEME",selectedThemeReview\.draft\.id,selectedThemeReview\.field\.key\)/);
   assert.match(review,/selectedThemeReview\.field\.validationPassed === true/);
-  assert.match(review,/Le proposte tema non sono modificabili/);
+  assert.match(review,/Testo tema da approvare/);
+  assert.match(review,/Riapri campo tema/);
   assert.doesNotMatch(review,/onClick=\{\(\) => void publishThemeDraft/);
 });
 test('Bulk checkboxes and pagination remain standard-only',()=>{

@@ -1,3 +1,9 @@
+## R4.8A.12O — Theme Revision & Glossary Check (2026-12-21)
+- Check saved theme source and candidate against the current glossary without paid calls or writes.
+- Reopen approved/published theme fields with bounded version history, edit, revalidate, approve or cancel the open revision. Other fields and live content are unchanged.
+- Single-field explicit publication checks source, revision and expected prior global value; a durable claim prevents concurrent edits/repeated uncertain writes and requires verified Shopify readback.
+- No migration, automatic approval, automatic publication, or retroactive glossary updates.
+
 ## R4.8A.12N — Operations Studio & revision lifecycle
 
 - Dashboard operativo con anomalie registrate, contatori, cronologia provider e collegamenti a Lavori, Eventi, Consumi.
