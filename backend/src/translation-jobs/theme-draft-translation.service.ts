@@ -90,7 +90,7 @@ export class ThemeDraftTranslationService {
     }
     this.verifyGatewayAttestation(shopDomain, id, field, timestamp, signature);
     const fields = this.asFields(draft.selectedFields);
-    const next = fields.find(f => !['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED'].includes(f.itemStatus ?? ''));
+    const next = fields.filter(f => f.itemStatus !== 'DISCARDED').find(f => !['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED'].includes(f.itemStatus ?? ''));
     if (!next) throw new ConflictException('All fields have already been translated.');
     if (next.key !== field.key || next.digest !== field.digest) {
       throw new ConflictException('Wrong field or stale Shopify digest.');
@@ -103,7 +103,7 @@ export class ThemeDraftTranslationService {
       throw new BadRequestException('Technical, Liquid or structured content must not be sent to DeepL.');
     }
     const claimed = await this.prisma.themeTranslationDraft.updateMany({
-      where: { id: draft.id, shopId: draft.shopId, status: { in: ['DRAFT', 'PARTIAL_REVIEW'] } },
+      where: { id: draft.id, shopId: draft.shopId, updatedAt: draft.updatedAt, status: { in: ['DRAFT', 'PARTIAL_REVIEW'] } },
       data: { status: 'TRANSLATING' },
     });
     if (claimed.count !== 1) throw new ConflictException('Draft is being translated elsewhere.');
@@ -135,7 +135,7 @@ export class ThemeDraftTranslationService {
       item.itemStatus = 'FAILED';
       item.errorMessage = error instanceof Error ? error.message.slice(0, 400) : 'Translation provider failed';
     }
-    const allTranslated = selected.every(f => ['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED'].includes(f.itemStatus ?? ''));
+    const allTranslated = selected.every(f => ['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED', 'DISCARDED'].includes(f.itemStatus ?? ''));
     return this.prisma.themeTranslationDraft.update({
       where: { id: draft.id },
       data: { selectedFields: selected as unknown as Prisma.InputJsonValue,

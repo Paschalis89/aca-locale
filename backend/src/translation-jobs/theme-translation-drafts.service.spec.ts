@@ -10,6 +10,7 @@ const input = {
 function setup(createImpl = async () => ({ id: 'draft-1', status: 'DRAFT' })) {
   const prisma = {
     shop: { findUnique: vi.fn().mockResolvedValue({ id: 'shop-1', sourceLocale: 'it', languages: [{ language: { locale: 'en' } }] }) },
+    translationWorkspaceEvent: { findMany: vi.fn().mockResolvedValue([]) },
     themeTranslationDraft: { create: vi.fn().mockImplementation(createImpl), findMany: vi.fn() },
   };
   return { prisma, service: new ThemeTranslationDraftsService(prisma as any) };
@@ -38,5 +39,18 @@ describe('ThemeTranslationDraftsService (inert isolation)', () => {
     const error = new Prisma.PrismaClientKnownRequestError('unique conflict', { code: 'P2002', clientVersion: '7.9.1' });
     const { service } = setup(async () => { throw error; });
     await expect(service.create('shop.myshopify.com', input)).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('Theme draft workspace history',()=>{
+  it('keeps older archived and restored drafts accessible without duplicates',async()=>{
+    const {prisma,service}=setup();
+    prisma.translationWorkspaceEvent.findMany.mockResolvedValue([{workId:'recent'},{workId:'older'}]);
+    const old={id:'older',createdAt:new Date('2026-10-01')};
+    const recent={id:'recent',createdAt:new Date('2026-12-01')};
+    prisma.themeTranslationDraft.findMany.mockResolvedValueOnce([recent]).mockResolvedValueOnce([old]);
+    expect(await service.list('shop.myshopify.com')).toEqual([recent,old]);
+    expect(prisma.translationWorkspaceEvent.findMany).toHaveBeenCalledWith(expect.objectContaining({where:{shopId:'shop-1',kind:'THEME',action:{in:['ARCHIVE','RESTORE']}},distinct:['workId']}));
+    expect(prisma.themeTranslationDraft.findMany).toHaveBeenNthCalledWith(2,expect.objectContaining({where:{shopId:'shop-1',id:{in:['older']}}}));
   });
 });

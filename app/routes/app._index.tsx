@@ -1,3 +1,4 @@
+import { canArchive, canDiscard, groupRows, matchesArchive, reviewLinks, workKey, workspaceErrorMessage, type WorkFilter, type WorkKind, type WorkspaceData } from "../lib/workspace-lifecycle";
 import { Availability, ResourceLinks, useAvailability } from "../lib/scan-availability";
 import { useLoaderData } from "react-router";
 import { parseReviewPreview, reviewExcerpt, reviewFieldTitle, isBulkReviewEligible, nextReviewKey, changedSpan, type PreviewNode } from "../lib/review-studio";
@@ -115,6 +116,7 @@ type TranslationJob = {
   targetLocale: string;
   status: JobStatus;
   origin?: "MANUAL" | "SHOPIFY_CHANGE";
+  automationKey?: string | null;
   changeEventId?: string | null;
   provider?: string | null;
   model?: string | null;
@@ -599,6 +601,14 @@ export default function Index() {
   const [reviewPendingCount, setReviewPendingCount] = useState<number | null>(null);
   useEffect(() => { if (activeTab !== "review") setReviewConfirmation(null); }, [activeTab]);
 
+  const [workspace, setWorkspace] = useState<WorkspaceData | null>(null);
+  const [workspaceError, setWorkspaceError] = useState(false);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const workspaceRequest = useRef(0);
+  const [archiveFilter, setArchiveFilter] = useState<WorkFilter>("CURRENT");
+  const [jobConfirmation, setJobConfirmation] = useState<ReviewConfirmation|null>(null);
+  const [groupReview, setGroupReview] = useState(true);
+  useEffect(() => { if (activeTab !== "jobs") setJobConfirmation(null); }, [activeTab]);
   const [jobSearch, setJobSearch] = useState("");
   const [jobStatusFilter, setJobStatusFilter] = useState("ALL");
   const [jobOriginFilter, setJobOriginFilter] = useState("ALL");
@@ -646,7 +656,7 @@ export default function Index() {
   const [themeDraftResult, setThemeDraftResult] = useState<null | { id: string; status: string; themeId: string; targetLocale: string }>(null);
   const [themeDraftError, setThemeDraftError] = useState<string | null>(null);
   type ThemeDraftProposal = { key: string; digest: string; sourceValue?: string; translatedValue?: string;
-    itemStatus?: string; validationPassed?: boolean; validationIssues?: unknown; errorMessage?: string; publishedAt?: string };
+    itemStatus?: string; validationPassed?: boolean; validationIssues?: unknown; errorMessage?: string; publishedAt?: string; reviewedAt?: string; discardNote?: string };
   type ThemeDraftRecord = { id: string; themeId: string; resourceGid: string; targetLocale: string;
     status: string; selectedFields: ThemeDraftProposal[]; createdAt: string };
   const [themeDrafts, setThemeDrafts] = useState<ThemeDraftRecord[]>([]);
@@ -786,6 +796,7 @@ export default function Index() {
   const canCreateNow = !!jobAvailability.report?.counts.available && Number.isInteger(maxItems) && maxItems>=1 && maxItems<=500;
   useEffect(()=>{setJobCreationNotice(null);},[jobKey,showCreateJob]);
   const prepareScannedJob = () => {
+    setSelectedJobId(""); setSelectedThemeDraftId(null);
     setResourceType(scannerResourceType);
     setTargetLocale(scannerLocale);
     setShowCreateJob(true);
@@ -807,7 +818,7 @@ export default function Index() {
       console.error(error);
       const message =
         error instanceof Error ? error.message : "Operation failed";
-      shopify.toast.show(actionKey.includes("glossary") ? uiTranslate(message,language) : message, { isError: true });
+      shopify.toast.show(actionKey.includes("glossary") ? uiTranslate(message,language) : actionKey==="workspace-archive"||actionKey==="reject-item" ? workspaceErrorMessage(message,language==="it") : message, { isError: true });
     } finally {
       setBusyAction(null);
     }
@@ -996,7 +1007,18 @@ export default function Index() {
     }
   };
 
+  const loadWorkspace = async () => {
+    const request = ++workspaceRequest.current;
+    setWorkspaceLoading(true); setWorkspaceError(false);
+    try {
+      const data = await apiCall("/api/backend/translation-workspace", {}, false) as WorkspaceData;
+      if (!Array.isArray(data.archived) || !Array.isArray(data.events) || !data.counts) throw new Error("Invalid workspace response.");
+      if (request === workspaceRequest.current) setWorkspace(data);
+    } catch { if (request === workspaceRequest.current) setWorkspaceError(true); }
+    finally { if (request === workspaceRequest.current) setWorkspaceLoading(false); }
+  };
   const loadJobs = async (preserveSelection = true) => {
+    void loadWorkspace();
     setLoadingJobs(true);
     setJobsError(null);
 
@@ -1055,7 +1077,7 @@ export default function Index() {
       return current.map((job) => (job.id === jobId ? data : job));
     });
 
-    setSelectedJobId(data.id);
+    setSelectedThemeDraftId(null); setSelectedJobId(data.id);
     const nextItemId = data.items?.[0]?.id ?? "";
     setSelectedItemId((current) =>
       current && data.items?.some((item) => item.id === current)
@@ -1359,7 +1381,7 @@ export default function Index() {
     if (activeTab === "overview") { void loadThemeDrafts(); }
     if (activeTab === "jobs") { void loadThemeDrafts(); }
     if (activeTab === "automations") { void loadAutomationMonitor(); void loadAutomationPolicy(); }
-    if (activeTab === "review") { void loadThemeDrafts(); setReviewRefreshKey(n=>n+1); }
+    if (activeTab === "review") { void loadThemeDrafts(); void loadWorkspace(); setReviewRefreshKey(n=>n+1); }
     if (activeTab === "operations") void loadOperations();
     if (activeTab === "markets") void loadMarketSnapshot();
     if (activeTab === "settings") {
@@ -1438,10 +1460,6 @@ export default function Index() {
     });
   }, [jobs, selectedJobId]);
 
-  const selectedJob = useMemo(
-    () => jobs.find((job) => job.id === selectedJobId) ?? null,
-    [jobs, selectedJobId],
-  );
 
   const dashboardStats = useMemo(() => {
     const totalJobs = jobs.length;
@@ -1515,10 +1533,12 @@ export default function Index() {
     return !query || [draft.id, draft.resourceGid, draft.themeId, field.key, field.sourceValue, field.translatedValue]
       .some(value => (value ?? "").toLowerCase().includes(query));
   }), [themeDrafts, reviewOrigin, reviewLocale, reviewType, reviewSearch]);
-  const themeReviewEntries = useMemo(() => scopedThemeReviews.filter(({ field }) =>
-    reviewStatus === "ALL" ? ["NEEDS_REVIEW", "VALIDATION_FAILED", "FAILED"].includes(field.itemStatus ?? "") : field.itemStatus === reviewStatus,
-  ), [scopedThemeReviews, reviewStatus]);
-  const standardReviewEntries = reviewOrigin === "THEME" ? [] : filteredReviewQueue;
+  const themeGroup = (row: {draft: ThemeDraftRecord}) => JSON.stringify([row.draft.themeId,row.draft.resourceGid,row.draft.targetLocale]);
+  const standardGroup = (row: {job: TranslationJob; item: JobItem}) => JSON.stringify([row.item.field?.resource?.shopifyResourceId ?? row.item.id,row.job.targetLocale]);
+  const themeReviewEntries = useMemo(() => groupRows(scopedThemeReviews.filter(({ field }) =>
+    reviewStatus === "ALL" ? ["NEEDS_REVIEW", "VALIDATION_FAILED", "FAILED"].includes(field.itemStatus ?? "") : field.itemStatus === reviewStatus || (reviewStatus === "REJECTED" && field.itemStatus === "DISCARDED"),
+  ), themeGroup, groupReview),[scopedThemeReviews,reviewStatus,groupReview]);
+  const standardReviewEntries = groupRows(reviewOrigin === "THEME" ? [] : filteredReviewQueue, standardGroup, groupReview);
   const themeKey = (draftId: string, fieldKey: string) => JSON.stringify(["theme", draftId, fieldKey]);
   const standardKey = (itemId: string) => JSON.stringify(["standard", itemId]);
   const reviewKeys = [...themeReviewEntries.map(({draft,field}) => themeKey(draft.id,field.key)), ...standardReviewEntries.map(({item}) => standardKey(item.id))];
@@ -1554,11 +1574,11 @@ export default function Index() {
     setReviewSearch(itemId ?? jobId);
     selectReview(itemId ? standardKey(itemId) : ""); setActiveTab("review");
   };
-  const openThemeReview = (draftId: string) => {
-    resetReviewFilters(); setReviewOrigin("THEME"); setReviewStatus("ALL");
+  const openThemeReview = (draftId: string, status = "ALL") => {
+    resetReviewFilters(); setReviewOrigin("THEME"); setReviewStatus(status);
     setReviewSearch(draftId); setActiveTab("review");
   };
-  const refreshReview = () => { setSelectedReviewIds([]); setReviewRefreshKey(n => n + 1); void loadThemeDrafts(); };
+  const refreshReview = () => { setSelectedReviewIds([]); setReviewRefreshKey(n => n + 1); void loadThemeDrafts(); void loadWorkspace(); };
   const bulkEligible = (item: JobItem) => !item.aiReviewSuggestedTranslation && isBulkReviewEligible(item, qualitySnapshot(item).state, readContextReview(item.aiReviewIssues));
   const bulkTargets = standardReviewEntries.filter(({item}) => selectedReviewIds.includes(item.id) && bulkEligible(item));
   const runReviewAction = async (key: string, handler: () => Promise<void>, message?: string) => {
@@ -1573,7 +1593,7 @@ export default function Index() {
           const response = (error as {responseData?: {validation?: {issues?: Array<{message?:string;code?:string}>}}})?.responseData;
           const issues = Array.isArray(response?.validation?.issues) ? response.validation.issues.slice(0,8).map(issue => issue.message ?? issue.code ?? "").filter(Boolean) : [];
           const translated = language === "it" && message === "The approved translation failed deterministic validation." ? "Il testo modificato non ha superato la validazione tecnica." : message;
-          setReviewActionError([translated,...issues].join(" · "));
+          setReviewActionError([key==="reject-item"?workspaceErrorMessage(translated,language==="it"):translated,...issues].join(" · "));
           throw error;
         }
       }, message);
@@ -1602,10 +1622,38 @@ export default function Index() {
     });
   };
 
+  const archivedKeys = useMemo(() => new Set((workspace?.archived??[]).map(row=>workKey(row.kind,row.workId))),[workspace]);
+  const isArchived = (kind:WorkKind,id:string) => archivedKeys.has(workKey(kind,id));
+  const workspaceReady = !!workspace && !workspaceError && !workspaceLoading;
+  const jobReviewActions = (kind:WorkKind,id:string,counts:Record<string,number>|undefined) => {
+    if (!counts || !workspaceReady) return null;
+    return reviewLinks(counts,kind==="THEME").map(({status,count})=><button key={status} type="button" className="aca-btn" onClick={()=>kind==="STANDARD"?openStandardReview(id,undefined,status):openThemeReview(id,status)}>{
+      (status==="ALL"?(language==="it"?"Revisiona":"Review"):status==="APPROVED"?(language==="it"?"Da pubblicare":"To publish"):status==="PUBLISHED"?(language==="it"?"Pubblicate":"Published"):(language==="it"?"Scartate / rifiutate":"Discarded / rejected"))+" ("+count+")"
+    }</button>);
+  };
+  const themeCounts = (draft:ThemeDraftRecord) => draft.selectedFields.reduce<Record<string,number>>((counts,field)=>{const status=field.itemStatus??"PENDING"; counts[status]=(counts[status]??0)+1;return counts;},{});
+  const archiveButton = (kind:WorkKind,id:string,status:string) => {
+    const archived = isArchived(kind,id);
+    if (!workspaceReady || (!archived && !canArchive(kind,status))) return null;
+    const label = archived ? (language==="it"?"Ripristina":"Restore") : (language==="it"?"Archivia":"Archive");
+    return <button type="button" className="aca-btn aca-workspace-secondary" disabled={!!busyAction} onClick={()=>setJobConfirmation({
+      title:label,
+      text:archived?(language==="it"?"Il lavoro tornerà nell’elenco corrente. Nessuna modifica alle traduzioni.":"Return this work to the current list. Translations are unchanged."):(language==="it"?"Nascondi il lavoro dall’elenco corrente. Le proposte restano in Revisione e le regole di automazione non cambiano. Potrai ripristinarlo dall’archivio.":"Hide this work from the current list. Proposals stay in Review and automation rules do not change. You can restore it later."),
+      action:label,confirm:()=>runAction("workspace-archive",async()=>{
+        await apiCall("/api/backend/translation-workspace",{method:"POST",body:JSON.stringify({kind,workId:id,action:archived?"RESTORE":"ARCHIVE"})},false);
+        if (!archived && archiveFilter==="CURRENT" || archived && archiveFilter==="ARCHIVED") {
+          if(kind==="STANDARD") setSelectedJobId(current=>current===id?"":current);
+          else setSelectedThemeDraftId(current=>current===id?null:current);
+        }
+        await loadWorkspace();
+      },label),
+    })}>{label}</button>;
+  };
   const filteredJobs = useMemo(() => {
     const search = jobSearch.trim().toLowerCase();
 
     return jobs.filter((job) => {
+      if (jobOriginFilter === "THEME" || !matchesArchive(archiveFilter, archivedKeys.has(workKey("STANDARD",job.id)))) return false;
       if (jobStatusFilter !== "ALL" && job.status !== jobStatusFilter) {
         return false;
       }
@@ -1624,18 +1672,18 @@ export default function Index() {
         .toLowerCase()
         .includes(search);
     });
-  }, [jobs, jobSearch, jobStatusFilter]);
+  }, [jobs, jobSearch, jobStatusFilter, jobOriginFilter, archiveFilter, archivedKeys]);
 
   const filteredThemeDrafts = useMemo(() => {
     const search = jobSearch.trim().toLowerCase();
     return themeDrafts.filter(draft => {
-      if (jobOriginFilter === "STANDARD") return false;
+      if (jobOriginFilter === "STANDARD" || !matchesArchive(archiveFilter, archivedKeys.has(workKey("THEME",draft.id)))) return false;
       if (jobStatusFilter !== "ALL" && draft.status !== jobStatusFilter) return false;
       if (!search) return true;
       return [draft.id, draft.resourceGid, draft.themeId, draft.targetLocale, draft.status, "theme", "bozza", "deepl"]
         .join(" ").toLowerCase().includes(search);
     });
-  }, [themeDrafts, jobOriginFilter, jobStatusFilter, jobSearch]);
+  }, [themeDrafts, jobOriginFilter, jobStatusFilter, jobSearch, archiveFilter, archivedKeys]);
 
   const unifiedJobs = useMemo(() => {
     const standard = jobOriginFilter === "THEME" ? [] : filteredJobs.map(job => ({ kind: "STANDARD" as const, id: job.id, createdAt: job.createdAt, job }));
@@ -1643,13 +1691,14 @@ export default function Index() {
     return [...standard, ...themes].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [jobOriginFilter, filteredJobs, filteredThemeDrafts]);
 
-  const selectedThemeJob = useMemo(() => themeDrafts.find(draft => draft.id === selectedThemeDraftId) ?? null, [themeDrafts, selectedThemeDraftId]);
+  const selectedThemeJob = useMemo(()=>filteredThemeDrafts.find(draft => draft.id === selectedThemeDraftId) ?? null,[filteredThemeDrafts,selectedThemeDraftId]);
+  const selectedJob = selectedThemeDraftId ? null : filteredJobs.find(job=>job.id===selectedJobId) ?? null;
   const jobsPageSize = 10;
   const jobsTotalPages = Math.max(1, Math.ceil(unifiedJobs.length / jobsPageSize));
   const jobsCurrentPage = Math.min(jobsPage, jobsTotalPages);
   const visibleUnifiedJobs = unifiedJobs.slice((jobsCurrentPage - 1) * jobsPageSize, jobsCurrentPage * jobsPageSize);
-  const jobsAwaitingReview = themeDrafts.reduce((sum, draft) => sum + draft.selectedFields.filter(field => field.itemStatus === "NEEDS_REVIEW").length, 0)
-    + jobs.flatMap(job => job.items ?? []).filter(item => item.status === "NEEDS_REVIEW" || item.status === "VALIDATED").length;
+  const jobsAwaitingReview = themeDrafts.reduce((sum, draft) => sum + draft.selectedFields.filter(field => ["NEEDS_REVIEW","FAILED","VALIDATION_FAILED"].includes(field.itemStatus??"")).length, 0)
+    + (workspaceReady ? Object.values(workspace.counts).reduce((sum,c)=>sum+(c.VALIDATED??0)+(c.NEEDS_REVIEW??0),0) : jobs.flatMap(job => job.items ?? []).filter(item => item.status === "NEEDS_REVIEW" || item.status === "VALIDATED").length);
   const jobsCompletedCount = jobs.filter(job => job.status === "COMPLETED").length;
   const activeJobCount = jobs.filter(job => job.status === "QUEUED" || job.status === "RUNNING").length;
 
@@ -1744,7 +1793,7 @@ export default function Index() {
           letterSpacing: 0.3,
         }}
       >
-        {uiTranslate(status ?? "UNKNOWN", language)}
+        {status==="DISCARDED"?(language==="it"?"SCARTATO":"DISCARDED"):uiTranslate(status ?? "UNKNOWN", language)}
       </span>
     );
   };
@@ -1816,6 +1865,7 @@ export default function Index() {
         jobAvailability.refresh();
         await loadJobs(false);
         await loadJobDetail(data.id);
+        setArchiveFilter("CURRENT"); setJobStatusFilter("ALL"); setJobOriginFilter("ALL"); setJobSearch(""); setJobsPage(1);
         setActiveTab("jobs");
         shopify.toast.show(uiTranslate("Translation job created.", language));
       },
@@ -1927,20 +1977,22 @@ export default function Index() {
     }, language === "it" ? "Traduzione approvata." : "Translation approved.");
   };
   const approveItem = () => void approveReview(false);
-  const rejectItem = () => {
-    if (!reviewReady || !reviewItem || !focusedReviewJob || !["VALIDATED","NEEDS_REVIEW"].includes(reviewItem.status)) return;
-    const item = reviewItem, job = focusedReviewJob;
-    setReviewConfirmation({ title: language === "it" ? "Rifiuta traduzione" : "Reject translation",
-      text: language === "it" ? "La traduzione rimarrà nello storico come rifiutata. Nessuna scrittura su Shopify." : "The translation will remain in history as rejected. No Shopify writes.",
-      action: language === "it" ? "Rifiuta" : "Reject", destructive:true,
-      confirm: () => runReviewAction("reject-item", async () => {
-        await apiCall(`/api/backend/translation-jobs/${job.id}/items/${item.id}/reject`, {
-          method:"POST", body:JSON.stringify({ note:editor.note.trim() || (language === "it" ? "Traduzione da rigenerare." : "Translation requires regeneration.") }),
-        });
-        setReviewEditor(null); refreshReview(); void loadJobs();
-        setReviewFeedback(language === "it" ? "Traduzione rifiutata." : "Translation rejected.");
+  const discardProposal = (kind:WorkKind,workId:string,field:string,note?:string) => {
+    if (!reviewReady || !workspaceReady || busyAction) return;
+    const next = nextReviewKey(reviewKeys,reviewSelection);
+    setReviewConfirmation({ title:language==="it"?"Scarta proposta":"Discard proposal",
+      text:language==="it"?"Rimuove la proposta dalla coda, conservando testo e storico. Nessuna pubblicazione o cancellazione su Shopify. Le proposte standard scartate possono essere rigenerate da un nuovo lavoro.":"Remove the proposal from the queue, preserving text and history. No Shopify publication or deletion. Discarded standard proposals can be regenerated in a new job.",
+      action:language==="it"?"Scarta":"Discard", destructive:true,
+      confirm:()=>runReviewAction("reject-item",async()=>{
+        await apiCall("/api/backend/translation-workspace",{method:"POST",body:JSON.stringify({kind,workId,action:"DISCARD",field,note})},false);
+        setReviewEditor(null); setReviewSelection(next??""); refreshReview(); void loadJobs();
+        setReviewFeedback(language==="it"?"Proposta scartata. Storico conservato.":"Proposal discarded. History retained.");
       }),
     });
+  };
+  const rejectItem = () => {
+    if (!reviewItem || !focusedReviewJob || !canDiscard("STANDARD",focusedReviewJob.status,reviewItem)) return;
+    discardProposal("STANDARD",focusedReviewJob.id,reviewItem.id,editor.note.trim()||undefined);
   };
   const regenerateItem = () => {
     if (!reviewReady || !reviewItem || !focusedReviewJob || !["VALIDATED","NEEDS_REVIEW","REJECTED"].includes(reviewItem.status)) return;
@@ -1950,7 +2002,7 @@ export default function Index() {
       action:language === "it" ? "Rigenera" : "Regenerate",
       confirm: () => runReviewAction("regenerate-item", async () => {
         const data = await apiCall(`/api/backend/translation-jobs/${job.id}/items/${item.id}/regenerate`, { method:"POST" });
-        refreshReview(); await loadJobs(false); await loadJobDetail(data.id); setActiveTab("jobs");
+        refreshReview(); await loadJobs(false); await loadJobDetail(data.id); setArchiveFilter("CURRENT"); setJobStatusFilter("ALL"); setJobOriginFilter("ALL"); setJobSearch(""); setJobsPage(1); setActiveTab("jobs");
       }, language === "it" ? "Nuovo lavoro creato." : "Regeneration job created."),
     });
   };
@@ -2088,6 +2140,7 @@ export default function Index() {
           }),
         }) as { id: string; status: string; themeId: string; targetLocale: string };
         if (draft.status !== "DRAFT") throw new Error("Unexpected theme draft status.");
+        setArchiveFilter("CURRENT"); setJobStatusFilter("ALL"); setJobOriginFilter("ALL"); setJobSearch(""); setJobsPage(1); setSelectedJobId("");
         setThemeDraftResult(draft);
         setSelectedThemeDraftId(draft.id);
         await loadThemeDrafts();
@@ -2619,6 +2672,7 @@ export default function Index() {
             onSelectTheme={(draftId) => openThemeReview(draftId)}
             onGoToScanner={() => setActiveTab("scanner")}
             onSelectJob={(jobId) => {
+              setArchiveFilter("ALL"); setJobSearch(jobId); setJobStatusFilter("ALL"); setJobOriginFilter("ALL"); setJobsPage(1); setSelectedThemeDraftId(null);
               setSelectedJobId(jobId);
               void loadJobDetail(jobId);
               setActiveTab("jobs");
@@ -3550,17 +3604,17 @@ export default function Index() {
                   <div className="aca-automation-run-meta"><span>{new Date(r.startedAt).toLocaleString(language==='it'?'it-IT':'en-US')}</span><span>{r.scannedResources} {language==='it'?'risorse esaminate':'scanned resources'}</span>{r.deeplResult?<span>DeepL: {r.deeplResult} · {r.deeplItems ?? 0} {language==='it'?'campi':'fields'}</span>:null}</div>
                   <div className="aca-automation-run-id">Run ID: <code>{r.id}</code></div>
                   {r.errorMessage?<p className="aca-automation-run-error">{r.errorMessage}</p>:null}
-                  <div className="aca-automation-run-actions">{r.deeplJobId?<button type="button" className="aca-btn aca-btn-primary" onClick={()=>{setJobSearch('');setJobStatusFilter('ALL');setJobOriginFilter('ALL');setJobsPage(1);setSelectedJobId(r.deeplJobId!);setActiveTab('jobs');void loadJobDetail(r.deeplJobId!);}}>{language==='it'?'Apri lavoro DeepL →':'Open DeepL job →'}</button>:<span>{language==='it'?'Nessun lavoro DeepL associato a questa scansione.':'No DeepL job linked to this scan.'}</span>}<button type="button" className="aca-btn" onClick={()=>setActiveTab('jobs')}>{language==='it'?'Tutti i lavori':'All jobs'}</button></div>
+                  <div className="aca-automation-run-actions">{r.deeplJobId?<button type="button" className="aca-btn aca-btn-primary" onClick={()=>{setArchiveFilter('ALL');setJobSearch(r.deeplJobId!);setJobStatusFilter('ALL');setJobOriginFilter('ALL');setJobsPage(1);setSelectedThemeDraftId(null);setSelectedJobId(r.deeplJobId!);setActiveTab('jobs');void loadJobDetail(r.deeplJobId!);}}>{language==='it'?'Apri lavoro DeepL →':'Open DeepL job →'}</button>:<span>{language==='it'?'Nessun lavoro DeepL associato a questa scansione.':'No DeepL job linked to this scan.'}</span>}<button type="button" className="aca-btn" onClick={()=>setActiveTab('jobs')}>{language==='it'?'Tutti i lavori':'All jobs'}</button></div>
                 </article>)}</div> : <div className="aca-automation-empty">{automationRuns.length ? (language==='it'?'Nessuna esecuzione per questo filtro.':'No runs match this filter.'):(language==='it'?'Nessuna scansione Shopify registrata.':'No Shopify scans recorded.')}</div>}
                 <div className="aca-automation-next-steps">
                   <strong>{language==='it'?'Registro approvazioni automatiche (11F)':'Automatic approval decisions (11F)'}</strong>
                   <p>{language==='it'?'Decisioni reali, registrate dopo l’esecuzione dei lavori DeepL. Nessuna approvazione automatica equivale a pubblicazione Shopify.':'Recorded decisions after DeepL execution. Automatic approval never means Shopify publication.'}</p>
-                  {automationApprovalDecisions.length ? <div className="aca-automation-run-list">{automationApprovalDecisions.map(d=><div key={d.id} className="aca-automation-summary-row"><span>{new Date(d.createdAt).toLocaleString(language==='it'?'it-IT':'en-US')} · {d.decision==='APPROVED'?(language==='it'?'Approvata':'Approved'):(language==='it'?'Revisione manuale':'Manual review')} · {d.reason==='STRICT_VALIDATION_PASSED' ? (language==='it'?'Validazione rigorosa superata':'Strict validation passed') : d.reason}</span><button type="button" className="aca-btn" onClick={()=>{setJobSearch('');setJobStatusFilter('ALL');setJobOriginFilter('ALL');setJobsPage(1);setSelectedJobId(d.jobId);setActiveTab('jobs');void loadJobDetail(d.jobId);}}>{language==='it'?'Apri lavoro':'Open job'}</button></div>)}</div> : <p>{language==='it'?'Nessuna approvazione automatica registrata.':'No automatic approval decisions recorded.'}</p>}
+                  {automationApprovalDecisions.length ? <div className="aca-automation-run-list">{automationApprovalDecisions.map(d=><div key={d.id} className="aca-automation-summary-row"><span>{new Date(d.createdAt).toLocaleString(language==='it'?'it-IT':'en-US')} · {d.decision==='APPROVED'?(language==='it'?'Approvata':'Approved'):(language==='it'?'Revisione manuale':'Manual review')} · {d.reason==='STRICT_VALIDATION_PASSED' ? (language==='it'?'Validazione rigorosa superata':'Strict validation passed') : d.reason}</span><button type="button" className="aca-btn" onClick={()=>{setArchiveFilter('ALL');setJobSearch(d.jobId);setJobStatusFilter('ALL');setJobOriginFilter('ALL');setJobsPage(1);setSelectedThemeDraftId(null);setSelectedJobId(d.jobId);setActiveTab('jobs');void loadJobDetail(d.jobId);}}>{language==='it'?'Apri lavoro':'Open job'}</button></div>)}</div> : <p>{language==='it'?'Nessuna approvazione automatica registrata.':'No automatic approval decisions recorded.'}</p>}
                 </div>
                 <div className="aca-automation-next-steps">
                   <div className="aca-automation-log-head"><strong>{language==='it'?'Registro pubblicazioni automatiche (11G)':'Automatic publication audit (11G)'}</strong><button type="button" className="aca-btn" disabled={automationBusy} onClick={()=>void loadAutomationPolicy()}>{language==='it'?'Aggiorna':'Refresh'}</button></div>
                   <p>{language==='it'?'Esiti per campo, incluse esclusioni, errori e conferme Shopify. Le operazioni interrotte non vengono ripetute automaticamente.':'Per-field outcomes, including exclusions, errors and Shopify confirmations. Interrupted writes are not blindly repeated.'}</p>
-                  {automationPublicationError ? <p role="alert">{language==='it'?'Registro non disponibile. Riprova.':'Audit unavailable. Try again.'}</p> : automationPublicationDecisions.length ? <div className="aca-automation-run-list">{automationPublicationDecisions.map(d=><div key={d.id} className="aca-automation-summary-row"><span>{new Date(d.updatedAt).toLocaleString(language==='it'?'it-IT':'en-US')} · {d.item?.field.resource.resourceType ?? '—'} / {d.item?.field.key ?? '—'} · {language==='it' ? ({PUBLISHED:'Pubblicata',RECONCILED:'Confermata su Shopify',SKIPPED:'Esclusa',FAILED:'Da verificare',IN_PROGRESS:'In lavorazione / interrotta'} as Record<string,string>)[d.decision] ?? d.decision : d.decision} · <span title={d.reason}>{publicationReasonLabel(d.reason,language)}</span> · {language==='it'?'Tentativi':'Attempts'}: {d.attempts}</span><button type="button" className="aca-btn" onClick={()=>{setJobSearch('');setJobStatusFilter('ALL');setJobOriginFilter('ALL');setJobsPage(1);setSelectedJobId(d.jobId);setActiveTab('jobs');void loadJobDetail(d.jobId);}}>{language==='it'?'Apri lavoro':'Open job'}</button></div>)}</div> : <p>{language==='it'?'Nessuna pubblicazione automatica registrata.':'No automatic publication decisions recorded.'}</p>}
+                  {automationPublicationError ? <p role="alert">{language==='it'?'Registro non disponibile. Riprova.':'Audit unavailable. Try again.'}</p> : automationPublicationDecisions.length ? <div className="aca-automation-run-list">{automationPublicationDecisions.map(d=><div key={d.id} className="aca-automation-summary-row"><span>{new Date(d.updatedAt).toLocaleString(language==='it'?'it-IT':'en-US')} · {d.item?.field.resource.resourceType ?? '—'} / {d.item?.field.key ?? '—'} · {language==='it' ? ({PUBLISHED:'Pubblicata',RECONCILED:'Confermata su Shopify',SKIPPED:'Esclusa',FAILED:'Da verificare',IN_PROGRESS:'In lavorazione / interrotta'} as Record<string,string>)[d.decision] ?? d.decision : d.decision} · <span title={d.reason}>{publicationReasonLabel(d.reason,language)}</span> · {language==='it'?'Tentativi':'Attempts'}: {d.attempts}</span><button type="button" className="aca-btn" onClick={()=>{setArchiveFilter('ALL');setJobSearch(d.jobId);setJobStatusFilter('ALL');setJobOriginFilter('ALL');setJobsPage(1);setSelectedThemeDraftId(null);setSelectedJobId(d.jobId);setActiveTab('jobs');void loadJobDetail(d.jobId);}}>{language==='it'?'Apri lavoro':'Open job'}</button></div>)}</div> : <p>{language==='it'?'Nessuna pubblicazione automatica registrata.':'No automatic publication decisions recorded.'}</p>}
                 </div>
                 <div className="aca-automation-next-steps"><strong>{language==='it'?'Dove trovo le traduzioni?':'Where are translations?'}</strong><p>{language==='it'?'Le scansioni compaiono qui. Solo se DeepL genera un job, quel lavoro compare in Lavori e le proposte da approvare in Revisione.':'Scans appear here. If DeepL creates a job, find it under Jobs and approve proposals under Review.'}</p><div className="aca-automation-feedback-actions"><button className="aca-btn" type="button" onClick={()=>setActiveTab('jobs')}>{language==='it'?'Apri Lavori →':'Open Jobs →'}</button><button className="aca-btn" type="button" onClick={()=>setActiveTab('review')}>{language==='it'?'Apri Revisione →':'Open Review →'}</button></div></div>
               </section>
@@ -3585,7 +3639,7 @@ export default function Index() {
             <div className="aca-guided-jobs-kpis">
               <div><span>{language === "it" ? "Lavori attivi" : "Active jobs"}</span><strong>{activeJobCount}</strong><small>{language === "it" ? "In coda o in esecuzione" : "Queued or running"}</small></div>
               <div><span>{language === "it" ? "Bozze tema" : "Theme drafts"}</span><strong>{themeDrafts.length}</strong><small>{language === "it" ? "Bozze Shopify caricate" : "Loaded Shopify drafts"}</small></div>
-              <div><span>{language === "it" ? "Da revisionare" : "To review"}</span><strong>{jobsAwaitingReview}</strong><small>{language === "it" ? "Elementi caricati, non totale negozio" : "Loaded items, not whole shop"}</small></div>
+              <div><span>{language === "it" ? "Da revisionare" : "To review"}</span><strong>{jobsAwaitingReview}</strong><small>{language === "it" ? "Standard del negozio (se aggiornati) + temi caricati" : "Shop standard items (when refreshed) + loaded themes"}</small></div>
               <div><span>{language === "it" ? "Lavori completati" : "Completed jobs"}</span><strong>{jobsCompletedCount}</strong><small>{language === "it" ? "Job standard completati" : "Completed standard jobs"}</small></div>
             </div>
             <div className="aca-guided-jobs-actions">
@@ -3597,6 +3651,14 @@ export default function Index() {
                 {[["ALL", language === "it" ? "Tutti" : "All"], ["STANDARD", language === "it" ? "Job standard" : "Standard jobs"], ["THEME", language === "it" ? "Bozze tema" : "Theme drafts"]].map(([value,label]) => <button key={value} type="button" aria-pressed={jobOriginFilter === value} className={jobOriginFilter === value ? "active" : ""} onClick={() => { setJobOriginFilter(value); setJobsPage(1); }}>{label}</button>)}
               </div>
             </div>
+            <div className="aca-workspace-toolbar">
+              <div className="aca-guided-jobs-tabs" role="group" aria-label={language==="it"?"Archivio lavori":"Work archive"}>
+                {(["CURRENT","ARCHIVED","ALL"] as const).map(value=><button key={value} type="button" aria-pressed={archiveFilter===value} disabled={!workspaceReady} className={archiveFilter===value?"active":""} onClick={()=>{setArchiveFilter(value);setJobsPage(1);}}>{value==="CURRENT"?(language==="it"?"Correnti":"Current"):value==="ARCHIVED"?(language==="it"?"Archiviati":"Archived"):(language==="it"?"Tutti i lavori":"All work")}{workspaceReady&&value==="ARCHIVED"?` (${archivedKeys.size})`:""}</button>)}
+              </div>
+              <span className="aca-muted-small">{language==="it"?"L’archivio nasconde i lavori senza modificare traduzioni o coda di revisione. Bozze tema: ultime 100 e archiviate/ripristinate.":"Archiving hides work without modifying translations or the review queue. Theme drafts: latest 100 plus archived/restored."}</span>
+            </div>
+            {workspaceError?<InfoCallout tone="orange">{language==="it"?"Archivio non disponibile. Aggiorna l’elenco per verificare lo stato.":"Archive unavailable. Refresh to verify status."}</InfoCallout>:null}
+            {jobConfirmation?<ReviewConfirmDialog confirmation={jobConfirmation} language={language} onCancel={()=>setJobConfirmation(null)} onConfirm={()=>{if(busyAction)return;const confirm=jobConfirmation.confirm;setJobConfirmation(null);void confirm();}}/>:null}
             <div className="aca-layout-jobs aca-guided-jobs-main">
             <div className="aca-column-stack">
               {showCreateJob ? <div className="aca-guided-create-note">{language === "it" ? "Crea un job standard qui sotto, oppure torna alla scansione per le bozze tema." : "Create a standard job below, or use Scan for theme drafts."}</div> : null}
@@ -3693,7 +3755,7 @@ export default function Index() {
                 <div className="aca-unified-job-summary">
                   <span>{language === "it" ? "Job standard" : "Standard jobs"}: <strong>{jobs.length}</strong></span>
                   <span>{language === "it" ? "Bozze tema" : "Theme drafts"}: <strong>{themeDrafts.length}</strong></span>
-                  <span>{language === "it" ? "Totale caricato" : "Total loaded"}: <strong>{jobs.length + themeDrafts.length}</strong></span>
+                  <span>{language === "it" ? "Risultati filtrati" : "Filtered results"}: <strong>{unifiedJobs.length}</strong></span>
                 </div>
                 <div className="aca-filter-row">
                   <input
@@ -3730,13 +3792,13 @@ export default function Index() {
                 {(loadingJobs || themeDraftsLoading) && unifiedJobs.length === 0 ? (
                   <p style={mutedTextStyle}><UiText value="Loading jobs…" /></p>
                 ) : unifiedJobs.length === 0 ? (
-                  <EmptyState title={uiTranslate("No jobs found", language)} text={uiTranslate("Create a job or change your filters.", language)} />
+                  <EmptyState title={archiveFilter==="ARCHIVED"?(language==="it"?"Nessun lavoro archiviato nei filtri":"No archived work matches") : uiTranslate("No jobs found", language)} text={archiveFilter==="ARCHIVED"?(language==="it"?"I lavori che archivi compariranno qui.":"Archived work appears here.") : uiTranslate("Create a job or change your filters.", language)} />
                 ) : (
                   <div className="aca-job-list">
                     {visibleUnifiedJobs.map(entry => entry.kind === "STANDARD" ? (
-                      <div key={`job-${entry.id}`} className={`aca-guided-job-row ${entry.job.id === selectedJobId ? "aca-guided-job-row-active" : ""}`}>
+                      <div key={`job-${entry.id}`} className={`aca-guided-job-row ${entry.job.id === selectedJob?.id ? "aca-guided-job-row-active" : ""}`}>
                         <div className="aca-guided-job-leading"><span aria-hidden="true">▤</span></div>
-                        <div className="aca-guided-job-body"><span className="aca-unified-job-origin">{entry.job.origin === "SHOPIFY_CHANGE" ? (language === "it" ? "Job standard · Automatico Shopify" : "Standard job · Shopify automation") : (language === "it" ? "Job standard · Manuale" : "Standard job · Manual")}</span>
+                        <div className="aca-guided-job-body"><span className="aca-unified-job-origin">{entry.job.automationKey?.startsWith("DEEPL_SCAN:") ? (language==="it"?"Job standard · Scansione DeepL":"Standard job · DeepL scan") : entry.job.origin === "SHOPIFY_CHANGE" ? (language === "it" ? "Job standard · Automatico Shopify" : "Standard job · Shopify automation") : (language === "it" ? "Job standard · Manuale" : "Standard job · Manual")}</span>
                           <strong title={entry.job.id}>{entry.job.id}</strong>
                           <div className="aca-guided-job-meta">{entry.job.sourceLocale.toUpperCase()} → {entry.job.targetLocale.toUpperCase()} · {entry.job.provider ?? "—"} · {formatDateTime(entry.job.createdAt)}</div>
                           <div className="aca-guided-job-progress-label">{entry.job.completedItems}/{entry.job.totalItems} {language === "it" ? "completati" : "completed"} · {entry.job.failedItems} {language === "it" ? "falliti" : "failed"}</div>
@@ -3744,7 +3806,9 @@ export default function Index() {
                         </div>
                         <div className="aca-guided-job-row-actions">{statusBadge(entry.job.status)}
                           <button type="button" className="aca-btn" onClick={() => { setSelectedThemeDraftId(null); setSelectedJobId(entry.job.id); setSelectedItemId(entry.job.items?.[0]?.id ?? ""); void loadJobDetail(entry.job.id); }}>{language === "it" ? "Apri" : "Open"}</button>
-                          {entry.job.status === "COMPLETED" ? <button type="button" className="aca-btn" onClick={() => { openStandardReview(entry.job.id); }}>{language === "it" ? "Vai in revisione" : "Go to review"}</button> : null}
+                          {isArchived("STANDARD",entry.id)?<span className="aca-workspace-tag">{language==="it"?"Archiviato":"Archived"}</span>:null}
+                          {jobReviewActions("STANDARD",entry.id,workspace?.counts[entry.id]??{})}
+                          {archiveButton("STANDARD",entry.id,entry.job.status)}
                         </div>
                       </div>
                     ) : (() => {
@@ -3752,8 +3816,7 @@ export default function Index() {
                       const items = Array.isArray(draft.selectedFields) ? draft.selectedFields : [];
                       const translated = items.filter(f => ["NEEDS_REVIEW", "APPROVED", "PUBLISHED"].includes(f.itemStatus ?? "")).length;
                       const approved = items.filter(f => f.itemStatus === "APPROVED").length;
-                      const review = items.filter(f => f.itemStatus === "NEEDS_REVIEW").length;
-                      const canTranslate = ["DRAFT", "PARTIAL_REVIEW"].includes(draft.status) && items.some(f => !f.itemStatus || f.itemStatus === "PENDING");
+                      const canTranslate = ["DRAFT", "PARTIAL_REVIEW"].includes(draft.status) && items.some(f => !["NEEDS_REVIEW","APPROVED","PUBLISHED","DISCARDED"].includes(f.itemStatus??""));
                       const isSelected = selectedThemeDraftId === draft.id;
                       const displayName = draft.resourceGid.split("/").pop()?.split("?")[0] ?? draft.resourceGid;
                       return <div key={`theme-${draft.id}`} className={`aca-unified-theme-job aca-guided-job-row ${isSelected ? "aca-unified-theme-job-active" : ""}`}>
@@ -3770,9 +3833,9 @@ export default function Index() {
                           <ActionButton label={language === "it" ? "Traduci prossimo campo con DeepL" : "Translate next field with DeepL"}
                             actionKey="translate-theme-draft" busyAction={busyAction} disabled={!canTranslate || Boolean(busyAction)}
                             onClick={() => void translateThemeDraftNext(draft.id)} />
-                          <button type="button" className="aca-btn" onClick={() => { openThemeReview(draft.id); }}>
-                            {language === "it" ? `Apri revisione (${review})` : `Open review (${review})`}
-                          </button>
+                          {isArchived("THEME",draft.id)?<span className="aca-workspace-tag">{language==="it"?"Archiviata":"Archived"}</span>:null}
+                          {jobReviewActions("THEME",draft.id,themeCounts(draft))}
+                          {archiveButton("THEME",draft.id,draft.status)}
                           <button type="button" className="aca-btn" onClick={() => { setSelectedThemeDraftId(isSelected ? null : draft.id); if (!isSelected) setSelectedJobId(""); }}>
                             {isSelected ? (language === "it" ? "Nascondi dettagli" : "Hide details") : (language === "it" ? "Dettagli" : "Details")}
                           </button>
@@ -3794,6 +3857,9 @@ export default function Index() {
                   <span>{jobsCurrentPage} / {jobsTotalPages}</span>
                   <button type="button" className="aca-btn" disabled={jobsCurrentPage >= jobsTotalPages} onClick={() => setJobsPage(page => Math.min(jobsTotalPages, page + 1))}>{language === "it" ? "Successiva" : "Next"}</button>
                 </div>
+                {workspaceReady?<details className="aca-guided-technical"><summary>{language==="it"?"Registro attività locali (ultime 50)":"Local activity log (latest 50)"}</summary>
+                  {workspace.events.length?workspace.events.map(event=><div key={event.id} className="aca-workspace-event"><strong>{event.action==="ARCHIVE"?(language==="it"?"Archiviazione":"Archived"):event.action==="RESTORE"?(language==="it"?"Ripristino":"Restored"):(language==="it"?"Scarto proposta":"Discarded")}</strong> · {formatDateTime(event.createdAt)}<div className="aca-muted-small">{event.kind==="THEME"?"Tema":"Job"} · {event.workId}{event.field?` · ${event.field}`:""}{event.note?` · ${event.note}`:""}</div></div>):<p className="aca-muted-small">{language==="it"?"Nessuna attività registrata.":"No activity recorded."}</p>}
+                </details>:null}
               </Card>
 
             </div>
@@ -3932,8 +3998,8 @@ export default function Index() {
                   <div className="aca-guided-detail-identity"><span className="aca-unified-job-origin">{language === "it" ? "Bozza tema Shopify" : "Shopify theme draft"}</span><h3>{selectedThemeJob.resourceGid.split("/").pop()?.split("?")[0] ?? selectedThemeJob.resourceGid}</h3><span>{selectedThemeJob.targetLocale.toUpperCase()} · {formatDateTime(selectedThemeJob.createdAt)}</span></div>
                   <div className="aca-stat-grid-3"><MiniStat label={language === "it" ? "Stato" : "Status"} value={uiTranslate(selectedThemeJob.status, language)} /><MiniStat label={language === "it" ? "Traduzione" : "Translation"} value="DeepL" /><MiniStat label={language === "it" ? "Campi tradotti" : "Translated fields"} value={`${selectedThemeJob.selectedFields.filter(f => ["NEEDS_REVIEW","APPROVED","PUBLISHED"].includes(f.itemStatus ?? "")).length}/${selectedThemeJob.selectedFields.length}`} /></div>
                   <div className="aca-guided-detail-progress"><div className="aca-guided-job-progress-label">{language === "it" ? "Avanzamento traduzione" : "Translation progress"}</div><div className="aca-unified-theme-progress"><div style={{ width: `${selectedThemeJob.selectedFields.length ? 100 * selectedThemeJob.selectedFields.filter(f => ["NEEDS_REVIEW","APPROVED","PUBLISHED"].includes(f.itemStatus ?? "")).length / selectedThemeJob.selectedFields.length : 0}%` }} /></div></div>
-                  <div className="aca-guided-next-action"><strong>{language === "it" ? "Prossima azione" : "Next action"}</strong><p>{selectedThemeJob.selectedFields.some(f => f.itemStatus === "NEEDS_REVIEW") ? (language === "it" ? "Rivedi e approva i campi tradotti prima della pubblicazione." : "Review and approve translated fields before publishing.") : selectedThemeJob.selectedFields.some(f => !f.itemStatus || f.itemStatus === "PENDING") ? (language === "it" ? "Traduci i campi ancora in attesa con DeepL." : "Translate remaining pending fields with DeepL.") : (language === "it" ? "Verifica i campi approvati nella Revisione prima della pubblicazione manuale." : "Inspect approved fields in Review before manual publishing.")}</p>
-                    <button type="button" className="aca-btn aca-btn-primary" onClick={() => { openThemeReview(selectedThemeJob.id); }}>{language === "it" ? "Apri revisione →" : "Open review →"}</button>
+                  <div className="aca-guided-next-action"><strong>{language === "it" ? "Prossima azione" : "Next action"}</strong><p>{selectedThemeJob.selectedFields.some(f => ["NEEDS_REVIEW","FAILED","VALIDATION_FAILED"].includes(f.itemStatus??"")) ? (language === "it" ? "Rivedi e approva i campi tradotti prima della pubblicazione." : "Review and approve translated fields before publishing.") : selectedThemeJob.selectedFields.some(f => !f.itemStatus || f.itemStatus === "PENDING") ? (language === "it" ? "Traduci i campi ancora in attesa con DeepL." : "Translate remaining pending fields with DeepL.") : selectedThemeJob.selectedFields.some(f=>f.itemStatus==="APPROVED") ? (language==="it"?"Apri le approvate per la pubblicazione manuale.":"Open approved fields for manual publishing.") : (language==="it"?"Nessuna proposta in attesa. Consulta lo storico.":"No pending proposals. Inspect history.")}</p>
+                    <div className="aca-actions">{jobReviewActions("THEME",selectedThemeJob.id,themeCounts(selectedThemeJob))}</div>
                   </div>
                   <div className="aca-item-table-wrap"><table style={tableStyle}><thead><tr><th style={tableHeadCellStyle}>{language === "it" ? "Campo" : "Field"}</th><th style={tableHeadCellStyle}>{language === "it" ? "Stato" : "Status"}</th><th style={tableHeadCellStyle}>{language === "it" ? "Validazione" : "Validation"}</th></tr></thead><tbody>{selectedThemeJob.selectedFields.map(field => <tr key={field.key}><td style={{...tableBodyCellStyle, overflowWrap: "anywhere"}}>{field.key}</td><td style={tableBodyCellStyle}>{statusBadge(field.itemStatus ?? "PENDING")}</td><td style={tableBodyCellStyle}>{field.validationPassed === true ? "PASS" : field.validationPassed === false ? "FAIL" : "—"}</td></tr>)}</tbody></table></div>
                 <ResourceLinks it={language==="it"} read={apiCall} themeId={selectedThemeJob.themeId} locale={selectedThemeJob.targetLocale}/>
@@ -3970,7 +4036,7 @@ export default function Index() {
                   </button>;
                 })}
               </div>
-              <p className="aca-muted-small">{language==="it"?"Conteggi standard nell'ambito dei filtri; per i temi, ultime 100 bozze disponibili.":"Standard counts within filter scope; theme counts cover the latest 100 available drafts."}</p>
+              <p className="aca-muted-small">{language==="it"?"Conteggi standard nell'ambito dei filtri; per i temi, ultime 100 bozze e quelle archiviate/ripristinate.":"Standard counts within filter scope; theme counts cover the latest 100 drafts plus archived/restored drafts."}</p>
             </section>
             <Card title={language === "it" ? "Coda di revisione unificata" : "Unified review queue"}>
               <fieldset className="aca-review-filter-set" disabled={Boolean(busyAction) || editorDirty}>
@@ -3991,7 +4057,7 @@ export default function Index() {
                   <select aria-label={uiTranslate("Review status",language)} value={reviewStatus} onChange={event=>{setReviewStatus(event.target.value);setReviewPageNumber(1);setSelectedReviewIds([]);selectReview("");}} style={inputStyle}>
                     {[
                       ["ALL",language==="it"?"Coda da revisionare":"Review queue"],["VALIDATED",uiTranslate("Validated",language)],["NEEDS_REVIEW",uiTranslate("Needs review",language)],
-                      ["APPROVED",uiTranslate("Approved (history)",language)],["PUBLISHED",uiTranslate("Published (history)",language)],["REJECTED",uiTranslate("Rejected (history)",language)],
+                      ["APPROVED",uiTranslate("Approved (history)",language)],["PUBLISHED",uiTranslate("Published (history)",language)],["REJECTED",language==="it"?"Scartate / rifiutate (storico)":"Discarded / rejected (history)"],
                       ["VALIDATION_FAILED",language==="it"?"Tema: validazione fallita":"Theme: validation failed"],["FAILED",language==="it"?"Tema: errore":"Theme: failed"],
                     ].map(([value,label])=><option key={value} value={value}>{label}</option>)}
                   </select>
@@ -4016,8 +4082,12 @@ export default function Index() {
               {themeDraftsError && reviewOrigin!=="STANDARD"?<InfoCallout tone="orange">{themeDraftsError}</InfoCallout>:null}
               {reviewPageError && reviewOrigin!=="THEME"?<InfoCallout tone="orange">{reviewPageError}</InfoCallout>:null}
               {!reviewReady ? <p role="status" className="aca-muted-small">{language==="it"?"Coda in aggiornamento o non disponibile.":"Queue loading or unavailable."}</p> : reviewKeys.length===0 ? <EmptyState title={language==="it"?"Nessuna traduzione nei filtri":"No matching translations"} text={language==="it"?"Cambia i filtri o apri lo storico delle approvate e pubblicate.":"Change filters or open approved and published history."}/> : null}
+              <label className="aca-workspace-group-toggle"><input type="checkbox" checked={groupReview} disabled={!!busyAction||editorDirty} onChange={event=>setGroupReview(event.target.checked)}/>{language==="it"?"Raggruppa per contenuto (pagina corrente)":"Group by content (current page)"}</label>
+              {workspaceError?<InfoCallout tone="orange">{language==="it"?"Scarto non disponibile: aggiorna la coda.":"Discard unavailable: refresh the queue."}</InfoCallout>:null}
               {reviewReady ? <div className="aca-review-list">
-                {themeReviewEntries.map(({draft,field})=><div className="aca-review-choice" key={themeKey(draft.id,field.key)}>
+                {themeReviewEntries.map(({draft,field},index)=><div key={themeKey(draft.id,field.key)}>
+                  {groupReview&&(index===0||themeGroup(themeReviewEntries[index-1])!==themeGroup({draft}))?<div className="aca-workspace-group-title">{draft.resourceGid.split("/").pop()?.split("?")[0]} · {draft.targetLocale.toUpperCase()}</div>:null}
+                  <div className="aca-review-choice">
                   <span className="aca-review-selection-spacer" aria-hidden="true"/>
                   <button type="button" className={`aca-review-row ${reviewSelection===themeKey(draft.id,field.key)?"aca-review-row-active":""}`} aria-pressed={reviewSelection===themeKey(draft.id,field.key)} disabled={Boolean(busyAction)||editorDirty}
                     aria-label={`${language==="it"?"Revisiona proposta tema":"Review theme proposal"}: ${field.key}`} onClick={()=>selectReview(themeKey(draft.id,field.key))}>
@@ -4025,8 +4095,10 @@ export default function Index() {
                       <div className="aca-review-row-preview">{reviewExcerpt(field.sourceValue??"")||"—"}</div><div className="aca-muted-small">{language==="it"?"Bozza tema Shopify":"Shopify theme draft"} · IT → {draft.targetLocale.toUpperCase()}</div></div>
                     <div className="aca-review-row-status">{statusBadge(field.itemStatus??"PENDING")}<div className="aca-muted-small">QA {field.validationPassed===true?"PASS":field.validationPassed===false?"FAIL":"—"} · DeepL</div></div>
                   </button>
-                </div>)}
-                {reviewOrigin !== "THEME" ? filteredReviewQueue.map(({job,item})=><div className="aca-review-choice" key={standardKey(item.id)}>
+                </div></div>)}
+                {reviewOrigin !== "THEME" ? standardReviewEntries.map(({job,item},index)=><div key={standardKey(item.id)}>
+                  {groupReview&&(index===0||standardGroup(standardReviewEntries[index-1])!==standardGroup({job,item}))?<div className="aca-workspace-group-title">{reviewResourceTitle(item,language)} · {job.targetLocale.toUpperCase()}</div>:null}
+                  <div className="aca-review-choice">
                   <input type="checkbox" aria-label={`${language==="it"?"Seleziona":"Select"} ${reviewFieldTitle(item.field?.key,language)} ${item.id}`} checked={selectedReviewIds.includes(item.id)} disabled={!bulkEligible(item)||Boolean(busyAction)||editorDirty}
                     onChange={event=>setSelectedReviewIds(current=>event.target.checked?[...new Set([...current,item.id])]:current.filter(id=>id!==item.id))}/>
                   <button type="button" className={`aca-review-row ${reviewSelection===standardKey(item.id)?"aca-review-row-active":""}`} aria-pressed={reviewSelection===standardKey(item.id)} disabled={Boolean(busyAction)||editorDirty}
@@ -4037,7 +4109,7 @@ export default function Index() {
                     <div className="aca-review-row-status">{statusBadge(item.status)}<div className="aca-muted-small">QA {qualitySnapshot(item).score??"—"} · IA {item.aiReviewScore??"—"}</div>
                     <ContextReviewBadge item={item} language={language}/></div>
                   </button>
-                </div>):null}
+                </div></div>):null}
               </div>:null}
               {reviewOrigin !== "THEME" ? <div className="aca-actions aca-review-pagination">
                 <button type="button" className="aca-btn" disabled={!reviewReady||reviewPageNumber<=1||Boolean(busyAction)||editorDirty} onClick={()=>{setSelectedReviewIds([]);setReviewPageNumber(n=>Math.max(1,n-1));selectReview("");}}><UiText value="Previous"/></button>
@@ -4069,8 +4141,10 @@ export default function Index() {
                 {selectedThemeReview.field.errorMessage?<InfoCallout tone="orange">{selectedThemeReview.field.errorMessage}</InfoCallout>:null}
                 {selectedThemeReview.field.itemStatus==="VALIDATION_FAILED"?<InfoCallout tone="orange">{language==="it"?"Validazione fallita: il campo non può essere approvato.":"Validation failed: this field cannot be approved."}</InfoCallout>:null}
                 <p className="aca-muted-small">{language==="it"?"Le proposte tema non sono modificabili. Approvazione e pubblicazione rimangono separate.":"Theme proposals are read-only. Approval and publication remain separate."}</p>
+                {workspaceReady&&canDiscard("THEME",selectedThemeReview.draft.status,selectedThemeReview.field)?<div className="aca-actions"><ActionButton label={language==="it"?"Scarta proposta":"Discard proposal"} actionKey="reject-item" busyAction={busyAction} destructive onClick={()=>discardProposal("THEME",selectedThemeReview.draft.id,selectedThemeReview.field.key)}/></div>:null}
+                {selectedThemeReview.field.itemStatus==="DISCARDED"?<InfoCallout tone="green">{language==="it"?"Proposta scartata, conservata nello storico.":"Discarded proposal retained in history."}{selectedThemeReview.field.reviewedAt?` · ${formatDateTime(selectedThemeReview.field.reviewedAt)}`:""}{selectedThemeReview.field.discardNote?` · ${selectedThemeReview.field.discardNote}`:""}</InfoCallout>:null}
                 {selectedThemeReview.field.itemStatus === "NEEDS_REVIEW" && selectedThemeReview.field.validationPassed === true ? <div className="aca-review-actionbar aca-actions">
-                  <ActionButton label={language==="it"?"Rifiuta":"Reject"} actionKey="review-theme-draft" busyAction={busyAction} destructive onClick={()=>setReviewConfirmation({title:language==="it"?"Rifiuta proposta tema":"Reject theme proposal",text:language==="it"?"La proposta rimarrà nello storico. Nessuna pubblicazione.":"The proposal remains in history. Nothing is published.",action:language==="it"?"Rifiuta":"Reject",destructive:true,confirm:()=>reviewThemeDraftField(selectedThemeReview.draft.id, selectedThemeReview.field.key, "REJECT")})}/>
+
                   <ActionButton label={language==="it"?"Approva":"Approve"} actionKey="review-theme-draft" busyAction={busyAction} onClick={()=>void reviewThemeDraftField(selectedThemeReview.draft.id, selectedThemeReview.field.key, "APPROVE")}/>
                   <ActionButton label={language==="it"?"Approva e continua →":"Approve and continue →"} actionKey="review-theme-draft" busyAction={busyAction} primary onClick={()=>void reviewThemeDraftField(selectedThemeReview.draft.id,selectedThemeReview.field.key,"APPROVE",true)}/>
                 </div>:null}
@@ -4116,7 +4190,7 @@ export default function Index() {
                 </div>:null}
                 <div className="aca-review-actionbar">
                   <div className="aca-actions">
-                    {canApproveItem?<ActionButton label={language==="it"?"Rifiuta":"Reject"} actionKey="reject-item" busyAction={busyAction} onClick={rejectItem} destructive/>:null}
+                    {workspaceReady&&canDiscard("STANDARD",focusedReviewJob.status,reviewItem)?<ActionButton label={language==="it"?"Scarta proposta":"Discard proposal"} actionKey="reject-item" busyAction={busyAction} onClick={rejectItem} destructive/>:null}
                     {canRegenerateItem?<ActionButton label={language==="it"?"Rigenera":"Regenerate"} actionKey="regenerate-item" busyAction={busyAction} onClick={regenerateItem} disabled={editorDirty}/>:null}
                     {canApproveItem?<><ActionButton label={language==="it"?"Approva":"Approve"} actionKey="approve-item" busyAction={busyAction} onClick={approveItem} disabled={!editor.value.trim()}/><ActionButton label={language==="it"?"Approva e continua →":"Approve and continue →"} actionKey="approve-item" busyAction={busyAction} primary onClick={()=>void approveReview(true)} disabled={!editor.value.trim()}/></>:null}
                     {canPublishItem?<ActionButton label={language==="it"?"Pubblica su Shopify":"Publish to Shopify"} actionKey="publish-item" busyAction={busyAction} success onClick={publishItem}/>:null}
@@ -6343,6 +6417,12 @@ const responsiveCss = `
 
   .aca-main { width: 100%; }
   .aca-review-filters { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 8px; }
+  .aca-workspace-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin:4px 0 16px; }
+  .aca-workspace-tag { font-size:11px; font-weight:700; color:#526478; background:#edf0f5; border-radius:6px; padding:4px 8px; }
+  .aca-workspace-secondary { color:#526478; }
+  .aca-workspace-group-toggle { display:flex; align-items:center; gap:8px; font-size:12px; margin:8px 0; }
+  .aca-workspace-group-title { color:#233b6e; font-weight:700; font-size:12px; overflow-wrap:anywhere; padding:9px 5px 5px; }
+  .aca-workspace-event { padding:8px 0; border-bottom:1px solid #e3e5e9; overflow-wrap:anywhere; font-size:12px; }
   .aca-review-choice { display: flex; align-items: center; gap: 9px; min-width: 0; }
   .aca-review-choice > input { width: 17px; height: 17px; flex: none; accent-color: ${ACA.blue}; }
   .aca-review-selection-spacer { width: 17px; flex: 0 0 17px; }

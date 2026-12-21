@@ -123,6 +123,10 @@ export class TranslationHumanReviewService {
     return this.prisma.translationJobItem.update({
       where: {
         id: item.id,
+        status: item.status,
+        updatedAt: item.updatedAt,
+        approvedAt: null,
+        publishedAt: null,
       },
 
       data: {
@@ -163,6 +167,10 @@ export class TranslationHumanReviewService {
     return this.prisma.translationJobItem.update({
       where: {
         id: item.id,
+        status: item.status,
+        updatedAt: item.updatedAt,
+        approvedAt: null,
+        publishedAt: null,
       },
 
       data: {

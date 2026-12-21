@@ -52,6 +52,15 @@ describe('ThemeDraftTranslationService isolated one-field DeepL workflow', () =>
     expect(update.data.status).toBe('NEEDS_REVIEW');
     expect((prisma as any).translationJob).toBeUndefined();
   });
+  it('never sends a discarded or published field back to DeepL', async () => {
+    const {service,prisma,translate,timestamp,signature}=setup();
+    prisma.themeTranslationDraft.findFirst.mockResolvedValueOnce({...draft,selectedFields:[{...draft.selectedFields[0],itemStatus:'DISCARDED'}]});
+    await expect(service.translateNext(shop,draftId,{field},timestamp,signature)).rejects.toBeInstanceOf(ConflictException);
+    prisma.themeTranslationDraft.findFirst.mockResolvedValueOnce({...draft,selectedFields:[{...draft.selectedFields[0],itemStatus:'PUBLISHED'}]});
+    await expect(service.translateNext(shop,draftId,{field},timestamp,signature)).rejects.toBeInstanceOf(ConflictException);
+    expect(translate).not.toHaveBeenCalled();
+    expect(prisma.themeTranslationDraft.updateMany).not.toHaveBeenCalled();
+  });
   it('refuses review of any unvalidated field', async () => {
     const { service, prisma } = setup();
     prisma.themeTranslationDraft.findFirst.mockResolvedValueOnce({ ...draft, status: 'NEEDS_REVIEW', selectedFields: [{ key: field.key, digest: field.digest, itemStatus: 'VALIDATION_FAILED', validationPassed: false }] });

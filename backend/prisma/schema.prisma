@@ -127,6 +127,7 @@ model Shop {
   automationRuns AutomationRun[]
   approvalDecisions AutomationApprovalDecision[]
   publicationDecisions AutomationPublicationDecision[]
+  workspaceEvents TranslationWorkspaceEvent[]
 
   @@index([status])
 }
@@ -754,4 +755,23 @@ model AutomationPublicationDecision {
   item TranslationJobItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
   @@index([shopId, createdAt])
   @@index([jobId, createdAt])
+}
+
+
+// Append-only local workspace history. An archive changes the list presentation only.
+model TranslationWorkspaceEvent {
+  id        Int      @id @default(autoincrement())
+  shopId    String
+  kind      String
+  workId    String
+  action    String
+  field     String?  @db.Text
+  actorId   String?
+  note      String?  @db.Text
+  createdAt DateTime @default(now())
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, kind, workId, id])
+  @@index([shopId, id])
 }

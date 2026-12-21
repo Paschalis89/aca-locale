@@ -1,0 +1,45 @@
+export type WorkKind = "STANDARD" | "THEME";
+export type WorkFilter = "CURRENT" | "ARCHIVED" | "ALL";
+export type WorkspaceEvent = { id: number; kind: WorkKind; workId: string; action: "ARCHIVE" | "RESTORE" | "DISCARD"; field?: string | null; note?: string | null; createdAt: string };
+export type WorkspaceData = { archived: Array<Pick<WorkspaceEvent,"kind"|"workId"|"action"|"createdAt">>; events: WorkspaceEvent[]; counts: Record<string,Record<string,number>> };
+export const workKey = (kind: WorkKind, id: string) => JSON.stringify([kind,id]);
+export const matchesArchive = (filter: WorkFilter, archived: boolean) => filter === "ALL" || archived === (filter === "ARCHIVED");
+export const canArchive = (kind: WorkKind, status: string) => (kind === "STANDARD" ? ["COMPLETED","PARTIAL","FAILED","CANCELLED"] : ["DRAFT","PARTIAL_REVIEW","NEEDS_REVIEW","APPROVED","PUBLISHED"]).includes(status);
+export const canDiscard = (kind: WorkKind, workStatus: string, proposal: {status?:string; itemStatus?:string; approvedAt?:string|null; publishedAt?:string|null; aiReviewErrorMessage?:string|null}) =>
+  canArchive(kind,workStatus) && !proposal.approvedAt && !proposal.publishedAt && proposal.aiReviewErrorMessage !== "AI_REVIEW_IN_PROGRESS" &&
+  (kind === "STANDARD" ? ["VALIDATED","NEEDS_REVIEW"].includes(proposal.status??"") : ["NEEDS_REVIEW","FAILED","VALIDATION_FAILED"].includes(proposal.itemStatus??""));
+export function groupRows<T>(rows: T[], key: (row:T)=>string, enabled: boolean): T[] {
+  if (!enabled) return rows;
+  const groups = new Map<string,T[]>();
+  for (const row of rows) {
+    const k=key(row); const group=groups.get(k);
+    if (group) group.push(row); else groups.set(k,[row]);
+  }
+  return [...groups.values()].flat();
+}
+export function reviewLinks(counts: Record<string,number>, theme=false) {
+  return [
+    {status:"ALL",count:(counts.NEEDS_REVIEW??0)+(theme?(counts.FAILED??0)+(counts.VALIDATION_FAILED??0):(counts.VALIDATED??0))},
+    {status:"APPROVED",count:counts.APPROVED??0},
+    {status:"PUBLISHED",count:counts.PUBLISHED??0},
+    {status:"REJECTED",count:(counts.REJECTED??0)+(counts.DISCARDED??0)},
+  ].filter(row=>row.count>0);
+}
+
+export function workspaceErrorMessage(message:string, italian:boolean) {
+  if (!italian) return message;
+  const translations:Record<string,string> = {
+    "Invalid workspace action.":"Azione non valida.",
+    "Work not found.":"Lavoro non trovato.",
+    "Proposal not found.":"Proposta non trovata.",
+    "Work is still running.":"Il lavoro è ancora in elaborazione.",
+    "Only unapproved, unpublished proposals outside active processing can be discarded.":"Puoi scartare solo le proposte non approvate, non pubblicate e non in elaborazione.",
+    "Only unapproved, unpublished theme proposals can be discarded.":"Puoi scartare solo le proposte tema non approvate e non pubblicate.",
+    "Proposal changed. Refresh and retry.":"La proposta è cambiata. Aggiorna la coda e riprova.",
+    "Draft changed. Refresh and retry.":"La bozza è cambiata. Aggiorna la coda e riprova.",
+    "Draft is being translated.":"La bozza è in traduzione.",
+    "Draft unavailable.":"Bozza non disponibile.",
+    "Workspace unavailable.":"Archivio non disponibile. Riprova dopo aver aggiornato.",
+  };
+  return translations[message]??message;
+}

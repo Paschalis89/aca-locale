@@ -11,7 +11,7 @@ test('Theme proposals and jobs use identical actionable row component', () => {
 test('Theme proposal rows reserve checkbox width without exposing bulk selection', () => {
   assert.match(src, /className="aca-review-selection-spacer"/);
   assert.match(src, /\.aca-review-selection-spacer \{ width: 17px;/);
-  assert.match(src, /reviewOrigin !== "THEME" \? filteredReviewQueue.map/);
+  assert.match(src, /reviewOrigin !== "THEME" \? standardReviewEntries.map/);
 });
 test('Long keys and GIDs wrap without forcing horizontal scrolling', () => {
   assert.match(src, /\.aca-review-list \{[^}]+overflow-x: hidden/);

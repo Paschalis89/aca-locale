@@ -1,3 +1,10 @@
+## R4.8A.12L — Jobs & Review Lifecycle Management
+
+- Archivio reversibile per lavori standard conclusi e bozze tema non in elaborazione. Le traduzioni e le code restano inalterate.
+- Scarto auditato delle proposte non approvate e non pubblicate; storico e possibilità di rigenerare una proposta standard conservati.
+- Contatori reali e azioni mirate per revisione, pubblicazione e storico; dettagli coerenti con i filtri. Raggruppamento della revisione per contenuto e lingua nella pagina corrente.
+- Migrazione additiva del registro locale `TranslationWorkspaceEvent`; nessuna nuova dipendenza o modifica alla pubblicazione Shopify.
+
 ## R4.8A.12K — Disponibilità dei campi e collegamenti Shopify
 
 - Scansione e Lavori distinguono testi disponibili, assegnati, URL esclusi, sorgenti vuote e traduzioni esistenti. I conteggi seguono il negozio, la lingua e il prodotto selezionati.

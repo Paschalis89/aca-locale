@@ -62,11 +62,25 @@ export class ThemeTranslationDraftsService {
   async list(shopDomain: string) {
     const shop = await this.prisma.shop.findUnique({ where: { shopifyDomain: shopDomain }, select: { id: true } });
     if (!shop) throw new NotFoundException('Shop not registered.');
-    return this.prisma.themeTranslationDraft.findMany({
-      where: { shopId: shop.id },
-      select: { id: true, themeId: true, resourceGid: true, resourceType: true,
-        sourceLocale: true, targetLocale: true, selectedFields: true, status: true, createdAt: true },
+    // Include previously archived/restored drafts even if they fall outside
+    // the recent 100. Otherwise users could lose access to their own archive.
+    const managed = await this.prisma.translationWorkspaceEvent.findMany({
+      where: { shopId: shop.id, kind: 'THEME', action: { in: ['ARCHIVE','RESTORE'] } },
+      distinct: ['workId'], select: { workId: true },
+    });
+    const select = { id: true, themeId: true, resourceGid: true, resourceType: true,
+      sourceLocale: true, targetLocale: true, selectedFields: true, status: true, createdAt: true } as const;
+    const recent = await this.prisma.themeTranslationDraft.findMany({
+      where: { shopId: shop.id }, select,
       orderBy: { createdAt: 'desc' }, take: 100,
     });
+    const recentIds = new Set(recent.map(row=>row.id));
+    const olderIds = managed.map(row=>row.workId).filter(id=>!recentIds.has(id));
+    if (!olderIds.length) return recent;
+    const older = await this.prisma.themeTranslationDraft.findMany({
+      where: { shopId: shop.id, id: { in: olderIds } }, select,
+      orderBy: { createdAt: 'desc' },
+    });
+    return [...recent,...older].sort((a,b)=>b.createdAt.getTime()-a.createdAt.getTime());
   }
 }

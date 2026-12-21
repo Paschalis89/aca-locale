@@ -38,7 +38,7 @@ export async function action({ request }: ActionFunctionArgs) {
         return Response.json({ message: "Draft not eligible for translation." }, { status: 409 });
       }
       const next = draft.selectedFields.find((f: any) =>
-        !["NEEDS_REVIEW", "APPROVED"].includes(f.itemStatus ?? ""));
+        !["NEEDS_REVIEW", "APPROVED", "PUBLISHED", "DISCARDED"].includes(f.itemStatus ?? ""));
       if (!next) return Response.json({ message: "No pending draft fields." }, { status: 409 });
       const identity = parseThemeResourceId(draft.resourceGid);
       if (!identity || identity.resourceType !== "OnlineStoreThemeJsonTemplate" ||

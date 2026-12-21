@@ -24,6 +24,9 @@ import { TranslationAutomationMonitorService } from './translation-automation-mo
 import { AutomationPolicyService } from './automation-policy.service.js';
 import { AutomaticApprovalService } from './automatic-approval.service.js';
 
+import { WorkspaceLifecycleController } from './workspace-lifecycle.controller.js';
+import { WorkspaceLifecycleService } from './workspace-lifecycle.service.js';
+
 @Module({
   imports: [
     DatabaseModule,
@@ -35,9 +38,9 @@ import { AutomaticApprovalService } from './automatic-approval.service.js';
     TranslationPublicationModule,
   ],
 
-  controllers: [TranslationJobsController, ThemeTranslationDraftsController],
+  controllers: [TranslationJobsController, ThemeTranslationDraftsController, WorkspaceLifecycleController],
 
-  providers: [TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, AutomationPolicyService, AutomaticApprovalService, ThemeTranslationDraftsService, ThemeDraftTranslationService],
+  providers: [TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, AutomationPolicyService, AutomaticApprovalService, ThemeTranslationDraftsService, ThemeDraftTranslationService, WorkspaceLifecycleService],
 
   exports: [TranslationJobsService, TranslationQueueService],
 })
