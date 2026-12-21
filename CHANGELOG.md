@@ -1,3 +1,9 @@
+## R4.8A.12V.4 — Translation Comparison Polish
+
+- Distinct bordered original and recorded-translation panels with localized language labels and flags.
+- Show a preview/code selector only when supported HTML can be compared; retain safe escaped fallback for unsupported or truncated HTML.
+- Presentation only; no API, data, job, translation or publication changes.
+
 ## R4.8A.12V.2 – Scanner Workspace Refinement
 
 ## R4.8A.12V.3 — Scanner Usability & Translation Inspector

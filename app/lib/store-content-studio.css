@@ -82,7 +82,17 @@
 .aca-sc-inspector{grid-column:1/-1;display:grid;gap:12px;background:#fff;border:1px solid #dbe4f3;border-radius:10px;padding:14px;min-width:0}
 .aca-sc-inspector-head{justify-content:space-between}
 .aca-sc-compare-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.aca-sc-compare-grid>div{display:grid;align-content:start;gap:8px;background:#f5f7fb;padding:12px;border-radius:8px;min-width:0}
+.aca-sc-compare-grid>div{display:grid;align-content:start;gap:8px;padding:12px 14px;border:1px solid #DDD8CC;border-radius:10px;min-width:0;background:#fff}
+.aca-sc-compare-grid>.aca-sc-compare-translated{background:#f0f8f4;border-color:#cfe0d8}
+.aca-sc-compare-title{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;line-height:1.4;color:#20324a}
+.aca-sc-compare-title>span:first-child{font-size:15px}
+.aca-sc-compare-locale{color:#5d6877;font-weight:600;font-size:11px}
+.aca-sc-compare-tools{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;min-width:0}
+.aca-sc-compare-mode{display:flex;gap:3px;padding:3px;border:1px solid #DDD8CC;border-radius:9px;background:#f5f3e9}
+.aca-sc-compare-mode>.aca-btn{min-height:32px;padding:6px 12px;border:1px solid transparent;box-shadow:none;background:transparent}
+.aca-sc-compare-mode>.aca-btn[aria-pressed="true"]{background:#133c99;color:#fff;border-color:#133c99}
+.aca-sc-compare-fallback,.aca-sc-compare-empty{color:#5d6877}
+.aca-sc-compare-preview{font-size:14px}
 .aca-sc-compare-grid pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;max-height:300px;overflow:auto;margin:0;font:inherit;line-height:1.55}
 .aca-sc-inspector-job{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #ddd8cc;padding-top:10px}
 .aca-sc-inspector-job small{display:block}
@@ -91,3 +101,5 @@
 .aca-sc-field-detail>div.aca-sc-field-heading:first-child{display:flex;gap:8px}
 
 .aca-sc-compare-preview{max-height:300px;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.55}.aca-sc-compare-preview p{margin:0 0 .7em}.aca-sc-compare-preview table{max-width:100%;display:block;overflow:auto}.aca-sc-compare-preview h1,.aca-sc-compare-preview h2,.aca-sc-compare-preview h3{font-size:1.1em;margin:.5em 0}
+
+@media(max-width:750px){.aca-sc-compare-tools{justify-content:flex-start}.aca-sc-compare-card{padding:12px}}
