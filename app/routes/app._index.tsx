@@ -507,6 +507,7 @@ export default function Index() {
   const [glossaryView,setGlossaryView]=useState<"rules"|"test">("rules");
   const [marketView,setMarketView]=useState<"markets"|"languages">("markets");
   const [scannerMode,setScannerMode]=useState<"STORE"|"THEME">("STORE");
+  const [themeScannerView,setThemeScannerView]=useState<"translations"|"files"|"advanced">("translations");
   const [budgetPricingFocus, setBudgetPricingFocus] = useState(false);
   const [shopReviewSettings, setShopReviewSettings] = useState<{ requireHumanReview: boolean; autoTranslate: boolean; autoPublish: boolean; enableAiReview: boolean } | null>(null);
   const [shopReviewRequired, setShopReviewRequired] = useState(true);
@@ -2912,14 +2913,18 @@ export default function Index() {
           />
         ) : null}
 
-        {activeTab==="scanner" && scannerMode==="THEME" && <ThemeTranslationStudio language={language} themes={shopifyThemes?.themes??[]} locales={scannerLocales??[]} read={apiCall}
+        {activeTab==="scanner" && scannerMode==="THEME" && <div className="aca-ts-tool-nav" role="group" aria-label={language==="it"?"Strumenti del tema":"Theme tools"}>
+          {([["translations","Traduzioni del tema","Theme translations"],["files","Inventario file","File inventory"],["advanced","Esplorazione avanzata","Advanced explorer"]] as const).map(([view,itLabel,enLabel])=>
+            <button type="button" className="aca-btn" key={view} aria-pressed={themeScannerView===view} aria-controls={"aca-theme-tool-"+view} disabled={!!busyAction} onClick={()=>setThemeScannerView(view)}>{language==="it"?itLabel:enLabel}</button>)}
+        </div>}
+        {activeTab==="scanner" && scannerMode==="THEME" && <div id="aca-theme-tool-translations" className="aca-ts-tool-pane" hidden={themeScannerView!=="translations"}><ThemeTranslationStudio language={language} themes={shopifyThemes?.themes??[]} locales={scannerLocales??[]} read={apiCall}
           inventoryBusy={shopifyThemesLoading||scannerLocalesLoading} inventoryError={shopifyThemesError??scannerLocalesError??(shopifyThemes?.access==="SCOPE_REQUIRED"?(language==="it"?"Autorizza read_themes su Shopify.":"Authorize read_themes in Shopify."):null)}
           onReload={()=>{void loadShopifyThemeInventory();void loadScannerLocales();}}
-          onOpenDraft={id=>{setArchiveFilter("ALL");setJobSearch(id);setJobStatusFilter("ALL");setJobOriginFilter("THEME");setJobsPage(1);setSelectedJobId("");setSelectedThemeDraftId(id);setActiveTab("jobs");void loadThemeDrafts();}}/>}
+          onOpenDraft={id=>{setArchiveFilter("ALL");setJobSearch(id);setJobStatusFilter("ALL");setJobOriginFilter("THEME");setJobsPage(1);setSelectedJobId("");setSelectedThemeDraftId(id);setActiveTab("jobs");void loadThemeDrafts();}}/></div>}
         {activeTab === "scanner" && scannerMode==="STORE" ? (
           <section className="aca-store-content-studio">
             <div className="aca-sc-config">
-              <h2>{language==="it"?"Scansiona i contenuti Shopify":"Scan Shopify content"}</h2>
+              <header className="aca-sc-config-heading"><h2>{language==="it"?"Scansiona i contenuti Shopify":"Scan Shopify content"}</h2><small>{language==="it"?"Seleziona cosa vuoi controllare e in quale lingua.":"Choose what to check and in which language."}</small></header>
               <div className="aca-sc-config-grid">
                 <Field label={uiTranslate("Target locale", language)}>
                   <select aria-label={uiTranslate("Target locale",language)} value={scannerLocale}
@@ -2940,12 +2945,12 @@ export default function Index() {
                 <span>{scannerLocalesError??(language==="it"?"Nessuna lingua di destinazione disponibile.":"No target language available.")}</span>
                 <button type="button" className="aca-btn" disabled={scannerLocalesLoading||!!busyAction} onClick={()=>void loadScannerLocales()}>{language==="it"?"Ricarica lingue":"Reload languages"}</button>
               </div>:null}
-              <div className="aca-sc-scope" role="group" aria-label={language==="it"?"Ambito della scansione":"Scan scope"}>
-                <strong>{language==="it"?"Ambito":"Scope"}</strong>
-                <label><input type="radio" name="store-scan-scope" checked={!targetedProductScan} disabled={!!busyAction} onChange={()=>{setScannerResult(null);setStoreScanError(null);setTargetedProductScan(false)}}/>{language==="it"?"Tutti i contenuti del tipo selezionato":"All contents of selected type"}</label>
-                {scannerResourceType==="PRODUCT"&&<label><input type="radio" name="store-scan-scope" checked={targetedProductScan} disabled={!!busyAction} onChange={()=>{setScannerResult(null);setStoreScanError(null);setTargetedProductScan(true)}}/>{language==="it"?"Un solo prodotto (QA sicura)":"One product (safe QA)"}</label>}
-              </div>
-              {targetedProductScan&&<div>
+              {scannerResourceType==="PRODUCT"&&<div className="aca-sc-scope" role="group" aria-label={language==="it"?"Ambito della scansione":"Scan scope"}>
+                <strong>{language==="it"?"Quali prodotti vuoi analizzare?":"Which products do you want to scan?"}</strong>
+                <label><input type="radio" name="store-scan-scope" checked={!targetedProductScan} disabled={!!busyAction} onChange={()=>{setScannerResult(null);setStoreScanError(null);setTargetedProductScan(false)}}/><span className="aca-sc-scope-copy"><b>{language==="it"?"Tutti i prodotti":"All products"}</b><small>{language==="it"?"Controlla tutti i prodotti del negozio.":"Check all store products."}</small></span></label>
+                <label><input type="radio" name="store-scan-scope" checked={targetedProductScan} disabled={!!busyAction} onChange={()=>{setScannerResult(null);setStoreScanError(null);setTargetedProductScan(true)}}/><span className="aca-sc-scope-copy"><b>{language==="it"?"Un solo prodotto (QA sicura)":"One product (safe QA)"}</b><small>{language==="it"?"Limita la scansione e i nuovi lavori a un prodotto.":"Restrict scanning and new jobs to one product."}</small></span></label>
+              </div>}
+              {scannerResourceType==="PRODUCT"&&targetedProductScan&&<div className="aca-sc-product-id">
                 <Field label={uiTranslate("Shopify Product ID, GID or Admin product URL",language)}><input value={scannerProductId} disabled={!!busyAction}
                   onChange={event=>{setScannerResult(null);setStoreScanError(null);setScannerProductId(event.target.value)}} placeholder="https://admin.shopify.com/store/your-store/products/123456789" style={inputStyle}/></Field>
                 <small>{language==="it"?"Solo questo prodotto; varianti e metafield non inclusi automaticamente. Anche i nuovi lavori sono limitati a questo ID.":"Only this product; variants and metafields are not included automatically. New jobs are restricted to this ID."}</small>
@@ -2973,8 +2978,8 @@ export default function Index() {
           </section>
         ):null}
 
-        {activeTab==="scanner"&&scannerMode==="THEME"&&<details className="aca-ts-card">
-          <summary>{language==="it"?"Inventario tecnico file del tema (sola lettura)":"Technical theme file inventory (read-only)"}</summary>
+        {activeTab==="scanner"&&scannerMode==="THEME"&&<section id="aca-theme-tool-files" className="aca-ts-card aca-ts-tool-pane aca-ts-file-tool" hidden={themeScannerView!=="files"}>
+          <header className="aca-ts-head"><div><h2>{language==="it"?"Inventario tecnico file del tema":"Technical theme file inventory"}</h2><p>{language==="it"?"Ispeziona il tema in sola lettura, senza creare traduzioni.":"Inspect theme files read-only, without creating translations."}</p></div></header>
           <div className="aca-form-grid-2" style={{marginTop:12}}>
             <Field label={language==="it"?"Tema Shopify":"Shopify theme"}>
               <select value={scannerSelectedThemeId} disabled={themeLiveScanLoading||themeTranslationAuditLoading||!!busyAction} style={inputStyle}
@@ -3066,11 +3071,11 @@ export default function Index() {
                   ) : null}
                 </div>
               ) : null}
-        </details>}
+        </section>}
 
         {activeTab === "scanner" && scannerMode==="THEME" ? (
-          <details className="aca-ts-card"><summary>{language==="it"?"Strumenti avanzati: esplorazione globale (tutti i temi)":"Advanced tools: global explorer (all themes)"}</summary><Card
-            title={language === "it" ? "Esplora i temi Shopify · analisi separata" : "Explore Shopify themes · separate audit"}
+          <div id="aca-theme-tool-advanced" className="aca-ts-tool-pane" hidden={themeScannerView!=="advanced"}><Card
+            title={language === "it" ? "Esplorazione globale dei temi" : "Global theme explorer"}
             subtitle={language === "it"
               ? "Interroga Shopify senza aggiornare il database, generare lavori o pubblicare traduzioni."
               : "Query Shopify without syncing the database, creating jobs, or publishing translations."}
@@ -3082,8 +3087,8 @@ export default function Index() {
             </div>
             <InfoCallout tone="blue">
               {language === "it"
-                ? "La lingua di destinazione è quella della scansione sopra. I risultati possono includere temi non pubblicati: non equivalgono alla copertura del solo tema attivo."
-                : "Target language is shared with the scanner above. Results can include unpublished themes; this is not a live-theme-only audit."}
+                ? "Scegli una lingua da verificare. I risultati possono includere temi non pubblicati: non equivalgono alla copertura del solo tema attivo."
+                : "Choose a locale to audit. Results can include unpublished themes; this is not a live-theme-only audit."}
             </InfoCallout>
             <div className="aca-form-grid-3" style={{ marginTop: 14 }}>
               <Field label={language === "it" ? "Categoria di risorse del tema" : "Theme resource category"}>
@@ -3375,7 +3380,7 @@ export default function Index() {
                 ) : null}
               </div>
             ) : null}
-          </Card></details>
+          </Card></div>
         ) : null}
 
         {activeTab === "seo" ? (

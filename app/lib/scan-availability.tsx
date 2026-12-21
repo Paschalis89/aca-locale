@@ -59,6 +59,7 @@ export function ResourceLinks({
   const current = results?.key === key ? results : null;
   const sequence = useRef(0);
   const panelId = useId();
+  const previewButton = useRef<HTMLButtonElement>(null);
   const [previewKey,setPreviewKey] = useState<string|null>(null);
   const previewOpen=previewKey===key;
   if (!id || !admin)
@@ -94,22 +95,23 @@ export function ResourceLinks({
     return <div className="aca-resource-links aca-sc-resource-links" onClick={event=>event.stopPropagation()}>
       <div className="aca-sc-resource-actions">
         <a className="aca-btn" href={admin} target="_blank" rel="noopener noreferrer">{it?"Apri in Shopify":"Open in Shopify"} ↗</a>
-        <button type="button" className="aca-btn" aria-expanded={previewOpen} aria-controls={panelId} onClick={toggle}>
+        <button type="button" className="aca-btn" ref={previewButton} aria-expanded={previewOpen} aria-controls={panelId} onClick={toggle}>
           {it?"Anteprima negozio":"Store preview"} <span aria-hidden="true">{previewOpen?"⌃":"⌄"}</span>
         </button>
       </div>
       {previewOpen&&<div id={panelId} className="aca-sc-preview-panel">
         <div className="aca-sc-preview-head"><strong>{it?"Anteprime pubbliche":"Public previews"}</strong>
-          <button type="button" className="aca-sc-preview-refresh" disabled={loading} onClick={()=>void load()}>{it?"Aggiorna":"Refresh"}</button></div>
+          <div className="aca-sc-preview-controls"><button type="button" className="aca-btn" disabled={loading} onClick={()=>void load()}>{it?"Aggiorna":"Refresh"}</button>
+          <button type="button" className="aca-btn" onClick={()=>{setPreviewKey(null);previewButton.current?.focus()}}>{it?"Chiudi":"Close"} ⌃</button></div></div>
         {current?.error?<p role="alert">{it?"Impossibile caricare le anteprime. Premi Aggiorna per riprovare.":"Could not load previews. Press Refresh to retry."}</p>:
           loading||!current?<p role="status">{it?"Caricamento anteprime…":"Loading previews…"}</p>:
           <>
             {!groups.length&&<p>{it?"Nessuna anteprima pubblica disponibile.":"No public preview available."}</p>}
-            {groups.map(group=><div className="aca-sc-preview-language" key={group.locale}>
+            <div className="aca-sc-preview-groups">{groups.map(group=><div className="aca-sc-preview-language" key={group.locale}>
               <div><b>{previewLanguageName(group.locale,it)}</b><small>{group.locale===locale?(it?"Lingua selezionata":"Selected language"):(it?"Lingua originale":"Original language")}</small></div>
               {group.links.map(link=><a className="aca-sc-preview-link" key={link.url} href={link.url} title={link.url} target="_blank" rel="noopener noreferrer">
                 <span>{link.label}</span><span aria-hidden="true">↗</span></a>)}
-            </div>)}
+            </div>)}</div>
             {!groups.some(group=>group.locale===locale)&&<p>{it?"Anteprima pubblica non disponibile per la lingua selezionata.":"No public preview for the selected language."}</p>}
             <small>{it?"I diversi indirizzi possono appartenere a mercati differenti. I link mostrano il negozio pubblico, non le bozze ACA.":"Different addresses may belong to different markets. Links open the public store, not ACA drafts."}</small>
           </>}

@@ -1,3 +1,10 @@
+## R4.8A.12V.2 – Scanner Workspace Refinement
+
+- Store preview disclosure spans the entire resource row; language groups use responsive columns and keep existing links and actions intact.
+- Compact single-page store scan configuration with explicit product-only scope cards, conditional ID field, and existing matching-scan results and safeguards.
+- Theme scanner has three separate tools (theme translations, file inventory, global explorer). Mounted tool state persists when switching between them; scoped scan controls, six categories and results follow a full-width vertical flow. Distinguish not-yet-scanned from empty or partial results.
+- Frontend-only layout changes. No new endpoints, dependencies, migrations, translation or publication behavior.
+
 ## R4.8A.12V.1 – Store Content Preview Polish
 
 - Consistent store content row and field action buttons, with a shared size for Shopify Admin, storefront preview and field expansion.

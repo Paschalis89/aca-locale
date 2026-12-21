@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 const src=readFileSync('app/routes/app._index.tsx','utf8');
 const between=(a,b)=>{const x=src.indexOf(a),y=src.indexOf(b,x+1);assert.ok(x>=0&&y>x,`${a} section missing`);return src.slice(x,y)};
-const scanner=between('{activeTab === "scanner" && scannerMode==="THEME" ? (\n          <details', '{activeTab === "seo" ? (');
+const scanner=between('{activeTab === "scanner" && scannerMode==="THEME" ? (\n          <div id="aca-theme-tool-advanced"', '{activeTab === "seo" ? (');
 const jobs=between('{activeTab === "jobs" ? (', '{activeTab === "review" ? (\n          <div className="aca-layout-review aca-review-studio">');
 const review=between('{activeTab === "review" ? (\n          <div className="aca-layout-review aca-review-studio">', '{activeTab === "markets" ? (');
 const settings=between('{activeTab === "settings" ? (', '{activeTab === "budget" ? (');

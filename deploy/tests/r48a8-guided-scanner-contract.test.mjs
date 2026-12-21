@@ -29,7 +29,7 @@ test("scan action is preserved and does not publish",()=>{
   assert.match(scanner,/Non crea lavori né pubblica traduzioni/);
 });
 test("theme inventory remains independent and read only", () => {
-  assert.match(src,/Esplora i temi Shopify · analisi separata/);
+  assert.match(src,/Esplorazione globale dei temi/);
   assert.match(src,/onClick=\{auditThemeCoverage\}/);
   assert.match(src,/onClick=\{scanSelectedTheme\}/);
 });
