@@ -1,3 +1,7 @@
+## R4.8A.12S.1 — Standard revision audit constraint hotfix (2026-12-21)
+- Additive migration permitting STANDARD REVISE events with a field identifier, preserving all existing workspace constraints and history. Fixes potential HTTP 500 when reopening an approved or published standard translation. No application logic, glossary, automatic approval or Shopify publication changes.
+- Real database regression covers approved and published articles, audit, duplicate protection and malformed events.
+
 ## R4.8A.12S — Smart Glossary Review (2026-12-21)
 - Revisione per gruppo con riepilogo mancanze, eccezioni e stato di approvazione; analisi delle occorrenze facoltativa, decisioni singole, per gruppo e per tutti i gruppi ammissibili. Il nuovo pacchetto di decisioni viene verificato subito dal backend, anche in caso di annullamento; il gruppo successivo si apre dopo il controllo riuscito.
 - Suggerimenti di passaggio solo da struttura HTML compatibile, con ricerca, evidenziazione e scelta esplicita nella traduzione; nessuna corrispondenza semantica inventata. Prima verifica gratuita all'apertura di un elemento in revisione.
