@@ -1,3 +1,9 @@
+## R4.8A.12P — Smart Scan & Job Planner (2026-12-21)
+- Conteggi distinti per contenuto e campo: nuovi testi, assegnati, revisioni, approvati, pubblicazioni ACA registrate e URL esclusi; dettaglio per contenuto e collegamenti alle proposte esatte.
+- Creazione guidata: solo campi disponibili, lotto automatico fino a 500 o quantità personalizzata; disponibilità ricaricata dopo la creazione.
+- Medesima ammissione per flussi manuali, programmati e webhook sotto lock transazionale shop/lingua con rilettura ReadCommitted. Segnalazione di eventuali duplicati attivi preesistenti, senza cancellazioni.
+- Nessuna migrazione o nuova dipendenza; nessuna modifica automatica alle traduzioni, al glossario o alle impostazioni.
+
 ## R4.8A.12O — Theme Revision & Glossary Check (2026-12-21)
 - Check saved theme source and candidate against the current glossary without paid calls or writes.
 - Reopen approved/published theme fields with bounded version history, edit, revalidate, approve or cancel the open revision. Other fields and live content are unchanged.

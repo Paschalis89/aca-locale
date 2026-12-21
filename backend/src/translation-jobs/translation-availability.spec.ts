@@ -1,129 +1,98 @@
 import { describe, it, expect, vi } from 'vitest';
 import { TranslationJobsService } from './translation-jobs.service.js';
+import type { PlannerClaim, PlannerState } from './scan-job-planner.js';
 
 const scope = { type: 'COLLECTION', locale: 'en' };
-function setup(uris: number, texts = 0) {
-  const pending = Array.from({ length: uris + texts }, (_, i) => ({
-    status: i % 2 ? 'OUTDATED' : 'MISSING',
-    field: {
-      id: 'field' + i,
-      sourceDigest: 'current',
-      type: i < uris ? 'URI' : 'SINGLE_LINE_TEXT_FIELD',
-      key: i < uris ? 'handle' : 'title',
-      resource: {
-        shopifyResourceId: 'gid://shopify/Collection/' + (i + 1),
-        fields: [{ sourceValue: 'Vietri' }],
-      },
-    },
-  }));
-  const items = vi.fn().mockResolvedValue([
-    { fieldId: 'field0', sourceDigest: 'current' },
-    { fieldId: 'field1', sourceDigest: 'old' },
-  ]);
-  const states = vi
-    .fn()
-    .mockResolvedValueOnce(pending)
-    .mockImplementation(({ where }) =>
-      pending.filter((p) => where.fieldId?.in.includes(p.field.id)),
-    );
-  const tx = {
-    translationState: {
-      findMany: states,
-      count: vi.fn(({ where }) => (where.status === 'EMPTY_SOURCE' ? 2 : 48)),
-    },
-    translationJobItem: { findMany: items },
-  };
-  const db = {
-    shop: {
-      findUnique: vi
-        .fn()
-        .mockResolvedValue({
-          id: 's',
-          sourceLocale: 'it',
-          languages: [{ language: { locale: 'en' } }],
-        }),
-    },
-    $transaction: vi.fn(async (fn) => fn(tx)),
-  };
-  return {
-    service: new TranslationJobsService(db as never),
-    db,
-    items,
-    states,
-  };
+function state(id: string, type: string, status: string, resource: number): PlannerState {
+  return {status,field:{id,sourceDigest:'current',type,key:type==='URI'?'handle':id,
+    resource:{shopifyResourceId:'gid://shopify/Collection/'+resource}}};
 }
-describe('12K · availability before creating a job', () => {
+function claim(fieldId: string, status: string, sourceDigest='current', id='item-'+fieldId): PlannerClaim {
+  return {id,jobId:'job-'+id,fieldId,status,sourceDigest};
+}
+function setup(rows: PlannerState[], claims: PlannerClaim[] = []) {
+  const states = vi.fn().mockResolvedValue(rows);
+  const items = vi.fn().mockResolvedValue(claims);
+  const resources = vi.fn(({where}: {where:{shopifyResourceId:{in:string[]};shopId:string};[key:string]:any}) => where.shopifyResourceId.in.map(gid=>({shopifyResourceId:gid,fields:[{sourceValue:'Title '+gid}]})));
+  const tx = {translationState:{findMany:states},translationJobItem:{findMany:items},translationResource:{findMany:resources}};
+  const db = {shop:{findUnique:vi.fn().mockResolvedValue({id:'s',sourceLocale:'it',languages:[{language:{locale:'en'}}]})},
+    $transaction:vi.fn(async (fn:(client:typeof tx)=>Promise<unknown>)=>fn(tx))};
+  return {service:new TranslationJobsService(db as never),db,items,states,resources};
+}
+
+describe('12P · smart availability', () => {
   it('explains 59 fields, 48 translated, 9 URI, 2 empty, no job', async () => {
-    const { service, items, db, states } = setup(9);
-    const report = await service.availability('shop.myshopify.com', scope);
-    expect(report.counts).toEqual({
-      uri: 9,
-      assigned: 0,
-      translated: 48,
-      available: 0,
-      empty: 2,
-    });
+    const rows = [
+      ...Array.from({length:9},(_,i)=>state('uri'+i,'URI','MISSING',i+1)),
+      ...Array.from({length:48},(_,i)=>state('text'+i,'TEXT','TRANSLATED',i%15+1)),
+      ...Array.from({length:2},(_,i)=>state('empty'+i,'TEXT','EMPTY_SOURCE',i+1)),
+    ];
+    const {service,db,states,items} = setup(rows);
+    const report=await service.availability('shop.myshopify.com',scope);
+    expect(report.counts).toEqual({uri:9,assigned:0,translated:48,available:0,empty:2});
     expect(report.textTotal).toBe(48);
     expect(report.translatedText).toBe(48);
     expect(report.fields).toHaveLength(9);
-    expect(report.fields.every((row) => row.category === 'uri')).toBe(true);
-    expect(items).not.toHaveBeenCalled();
-    expect(db.shop.findUnique.mock.calls[0][0].where.shopifyDomain).toBe(
-      'shop.myshopify.com',
-    );
-    expect(states.mock.calls[0][0].where.field).toEqual({
-      sourceLocale: 'it',
-      deletedAt: null,
-      resource: {
-        shopId: 's',
-        resourceType: { in: ['COLLECTION'] },
-        deletedAt: null,
-      },
-    });
+    expect(report.fields.every(row=>row.category==='uri')).toBe(true);
+    expect(report.planner.resources).toEqual({total:15,needsWork:0,assignedOnly:0,complete:15,noText:0});
+    expect(db.shop.findUnique.mock.calls[0][0].where.shopifyDomain).toBe('shop.myshopify.com');
+    expect(states.mock.calls[0][0].where.field).toEqual({sourceLocale:'it',deletedAt:null,
+      resource:{shopId:'s',resourceType:{in:['COLLECTION']},deletedAt:null}});
+    expect(items.mock.calls[0][0].where.job).toEqual({shopId:'s',targetLocale:'en'});
   });
-  it('uses the same digest, target and blocking states as job admission', async () => {
-    const { service, items } = setup(0, 3);
-    const report = await service.availability('shop', scope);
-    expect(report.counts).toMatchObject({ available: 2, assigned: 1 });
-    expect(report.textTotal).toBe(51);
-    expect(report.fields.map((f) => f.category)).toEqual([
-      'assigned',
-      'available',
-      'available',
-    ]);
-    const where = items.mock.calls[0][0].where;
-    expect(where.job).toEqual({ shopId: 's', targetLocale: 'en' });
-    expect(where.status.in).toContain('APPROVED');
-    expect(where.status.in).not.toContain('REJECTED');
+  it('reproduces 7 resources / 42 fields / 25 translated / 10 assigned / 7 URLs / 0 new', async () => {
+    const rows = Array.from({length:7},(_,i)=>[
+      state('url'+i,'URI','MISSING',i+1),
+      ...Array.from({length:5},(_,k)=>state('field'+(i*5+k),'TEXT',i*5+k<25?'TRANSLATED':'MISSING',i+1)),
+    ]).flat();
+    const claims=Array.from({length:10},(_,i)=>claim('field'+(25+i),i<4?'VALIDATED':i<7?'APPROVED':'GENERATING'));
+    const {service} = setup(rows,claims);
+    const report = await service.availability('shop',{...scope,group:'resources'});
+    expect(report.counts).toEqual({uri:7,assigned:10,translated:25,available:0,empty:0});
+    expect(report.textTotal).toBe(35);
+    expect(report.planner.resources).toEqual({total:7,needsWork:0,assignedOnly:2,complete:5,noText:0});
+    expect(report.planner.metrics).toMatchObject({review:4,approved:3,processing:3,duplicates:0});
+    expect(report.resources[0]).toMatchObject({bucket:'assignedOnly',textTotal:5});
+    const assigned=await service.availability('shop',{...scope,group:'assigned'});
+    expect(assigned.fields).toHaveLength(10);
+    expect(assigned.fields[0].claims[0]).toMatchObject({status:'VALIDATED',id:'item-field25',jobId:'job-item-field25'});
+  });
+  it('counts exact current snapshots once; exposes duplicates and links, tracks revisions of translated texts separately', async () => {
+    const rows=[state('old','TEXT','OUTDATED',1),state('dup','TEXT','MISSING',1),state('live','TEXT','TRANSLATED',2),
+      state('missing','TEXT','MISSING',3),state('url','URI','TRANSLATED',3),state('empty','TEXT','EMPTY_SOURCE',4)];
+    const {service,items}=setup(rows,[claim('old','APPROVED','old'),claim('dup','APPROVED'),
+      claim('dup','VALIDATED','current','duplicate-review'),claim('live','PUBLISHED'),claim('live','NEEDS_REVIEW','current','revision'),
+      claim('missing','PUBLISHED')]);
+    const report=await service.availability('shop',{...scope,group:'resources'});
+    expect(report.counts).toEqual({available:2,assigned:1,uri:0,translated:2,empty:1});
+    expect(report.textTotal).toBe(4);
+    expect(report.translatedText).toBe(1);
+    expect(report.planner.metrics).toMatchObject({approved:1,review:1,revisionOfTranslated:1,duplicates:1,publishedByAca:1});
+    expect(report.planner.resources).toEqual({total:4,needsWork:2,assignedOnly:1,complete:0,noText:1});
+    const dup=await service.availability('shop',{...scope,group:'duplicates'});
+    expect(dup.fields).toHaveLength(1);
+    expect(dup.fields[0].claims).toHaveLength(2);
+    expect(dup.fields[0].stage).toBe('approved');
+    const review=await service.availability('shop',{...scope,group:'review'});
+    expect(review.fields.map(f=>f.id)).toEqual(['live']);
+    expect(items.mock.calls[0][0].where.status.in).toContain('APPROVED');
+    expect(items.mock.calls[0][0].where.status.in).not.toContain('REJECTED');
+    expect(items.mock.calls[0][0].where.fieldId.in).not.toContain('url');
   });
   it('keeps targeted predicates and limits details to a page', async () => {
-    const { service, states } = setup(12);
-    const product = 'gid://shopify/Product/14';
-    const report = await service.availability('shop', {
-      ...scope,
-      type: 'PRODUCT',
-      product,
-      page: '2',
-      group: 'uri',
-    });
-    expect(report.fields.length).toBe(2);
+    const {service,states,items,resources}=setup(Array.from({length:12},(_,i)=>state('uri'+i,'URI','MISSING',14)));
+    const product='gid://shopify/Product/14';
+    const report=await service.availability('shop',{...scope,type:'PRODUCT',product,page:'2',group:'uri'});
+    expect(report.fields).toHaveLength(2);
     expect(report.pages).toBe(2);
-    for (const [query] of states.mock.calls)
-      expect(query.where.field.resource.shopifyResourceId).toBe(product);
+    expect(states.mock.calls[0][0].where.field.resource.shopifyResourceId).toBe(product);
+    expect(resources.mock.calls[0][0].where.shopId).toBe('s');
+    expect(items).not.toHaveBeenCalled();
   });
-  it.each([
-    { product: '' },
-    { product: 'gid://shopify/Product/14' },
-    { type: 'PRODUCT', product: '14' },
-    { group: 'unexpected' },
-    { locale: 'it' },
-    { locale: 'de' },
-    { page: '-1' },
-  ])('rejects invalid scope %o before reading states', async (extra) => {
-    const { service, db } = setup(0);
-    await expect(
-      service.availability('shop', { ...scope, ...extra }),
-    ).rejects.toThrow();
+  it.each([{product:''},{product:'gid://shopify/Product/14'},{type:'PRODUCT',product:'14'},
+    {group:'unexpected'},{locale:'it'},{locale:'de'},{page:'-1'}])('rejects invalid scope %o before reading states', async extra=>{
+    const {service,db}=setup([]);
+    await expect(service.availability('shop',{...scope,...extra})).rejects.toThrow();
     expect(db.$transaction).not.toHaveBeenCalled();
   });
 });

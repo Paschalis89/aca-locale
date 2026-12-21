@@ -1,6 +1,7 @@
 import { OperationsStudio, type OperationsSnapshot } from "../lib/operations-studio";
 import { canArchive, canDiscard, groupRows, matchesArchive, reviewLinks, workKey, workspaceErrorMessage, type WorkFilter, type WorkKind, type WorkspaceData } from "../lib/workspace-lifecycle";
-import { Availability, ResourceLinks, useAvailability } from "../lib/scan-availability";
+import { plannedJobSize, MAX_JOB_FIELDS, type BatchMode } from "../lib/job-planner";
+import { Availability, ResourceLinks, useAvailability, type ExistingClaim } from "../lib/scan-availability";
 import { useLoaderData } from "react-router";
 import { parseReviewPreview, reviewExcerpt, reviewFieldTitle, isBulkReviewEligible, nextReviewKey, changedSpan, type PreviewNode } from "../lib/review-studio";
 import { readContextReview, contextualReviewSummary, legacyReviewIssues } from "../lib/contextual-review";
@@ -578,6 +579,7 @@ export default function Index() {
   const [targetLocale, setTargetLocale] = useState("en");
   const [resourceType, setResourceType] = useState("PRODUCT");
   const [maxItems, setMaxItems] = useState(10);
+  const [batchMode, setBatchMode] = useState<BatchMode>("all");
   const [jobCreationNotice, setJobCreationNotice] = useState<{ code: string; blocked: number | null; excludedUri: number | null } | null>(null);
   const [reviewEditor, setReviewEditor] = useState<{ key: string; value: string; note: string } | null>(null);
   const [reviewSelection, setReviewSelection] = useState("");
@@ -782,12 +784,16 @@ export default function Index() {
     ? null : availabilityKey(resourceType,targetLocale);
   const scanAvailability = useAvailability(activeTab==="scanner" && showingScan ? scanKey : null,apiCall);
   const jobAvailability = useAvailability(activeTab==="jobs" && showCreateJob ? jobKey : null,apiCall);
-  const canCreateNow = !!jobAvailability.report?.counts.available && Number.isInteger(maxItems) && maxItems>=1 && maxItems<=500;
+  const availableForJob = jobAvailability.report?.counts.available;
+  const nextJobSize = plannedJobSize(availableForJob, batchMode, maxItems);
+  const canCreateNow = nextJobSize > 0;
+  useEffect(()=>{setBatchMode("all");setMaxItems(10);},[jobKey]);
   useEffect(()=>{setJobCreationNotice(null);},[jobKey,showCreateJob]);
   const prepareScannedJob = () => {
     setSelectedJobId(""); setSelectedThemeDraftId(null);
     setResourceType(scannerResourceType);
     setTargetLocale(scannerLocale);
+    setBatchMode("all");
     setShowCreateJob(true);
     setActiveTab("jobs");
   };
@@ -1364,6 +1370,9 @@ export default function Index() {
     if (activeTab === "scanner" && !scannerLocales && !scannerLocalesLoading && !scannerLocalesError) {
       void loadScannerLocales();
     }
+    if (activeTab === "jobs" && !scannerLocales && !scannerLocalesLoading && !scannerLocalesError) {
+      void loadScannerLocales();
+    }
     if (activeTab === "glossary" && !scannerLocales && !scannerLocalesLoading && !scannerLocalesError) {
       void loadScannerLocales();
     }
@@ -1551,6 +1560,16 @@ export default function Index() {
     setReviewStatus(["APPROVED","PUBLISHED","REJECTED"].includes(status) ? status : "ALL");
     setReviewSearch(itemId ?? jobId);
     selectReview(itemId ? standardKey(itemId) : ""); setActiveTab("review");
+  };
+  const openPlannerClaim = (claim: ExistingClaim) => {
+    if (["APPROVED","VALIDATED","NEEDS_REVIEW"].includes(claim.status)) {
+      openStandardReview(claim.jobId,claim.id,claim.status);
+      return;
+    }
+    setShowCreateJob(false); setArchiveFilter("ALL"); setJobSearch(claim.jobId);
+    setJobStatusFilter("ALL"); setJobOriginFilter("ALL"); setJobsPage(1); setSelectedThemeDraftId(null);
+    setSelectedJobId(claim.jobId); setActiveTab("jobs");
+    void runAction("open-planner-job",async()=>{await loadJobDetail(claim.jobId);});
   };
   const openThemeReview = (draftId: string, status = "ALL") => {
     resetReviewFilters(); setReviewOrigin("THEME"); setReviewStatus(status);
@@ -1806,7 +1825,7 @@ export default function Index() {
             body: JSON.stringify({
               targetLocale,
               resourceTypes: [resourceType],
-              maxItems,
+              maxItems: nextJobSize,
               ...(productId ? { shopifyProductId: productId } : {}),
             }),
           });
@@ -1841,11 +1860,12 @@ export default function Index() {
           throw error;
         }
         jobAvailability.refresh();
+        scanAvailability.refresh();
         await loadJobs(false);
         await loadJobDetail(data.id);
         setArchiveFilter("CURRENT"); setJobStatusFilter("ALL"); setJobOriginFilter("ALL"); setJobSearch(""); setJobsPage(1);
         setActiveTab("jobs");
-        shopify.toast.show(uiTranslate("Translation job created.", language));
+        shopify.toast.show(language==="it"?`Lavoro creato: ${data.totalItems} campi accodati.`:`Job created: ${data.totalItems} fields queued.`);
       },
     );
   };
@@ -3022,8 +3042,9 @@ export default function Index() {
                 )
               ) : showingScan && scannerResult?.summary ? (
                 <>
-                  <Availability read={apiCall} state={scanAvailability} it={language==="it"} prepare={prepareScannedJob}/>
-                  <h3 style={sectionHeadingStyle}>{language==="it"?"Ultima scansione · tutti i campi, URL inclusi":"Last scan · all fields including URLs"}</h3>
+                  <Availability read={apiCall} state={scanAvailability} it={language==="it"} prepare={prepareScannedJob} openClaim={openPlannerClaim}/>
+                  <details className="aca-planner-technical"><summary>{language==="it"?"Dettagli scansione originale · inclusi URL":"Original scan details · includes URLs"}</summary>
+                  <small>{language==="it"?"Questi totali non sono il numero di campi da accodare. Usa i nuovi campi indicati sopra.":"These totals are not the number of fields to queue. Use the new field count above."}</small>
                   <div className="aca-stat-grid-4">
                     <MiniStat label={uiTranslate("Resources", language)} value={String(scannerResult.summary.resources ?? 0)} />
                     <MiniStat label={uiTranslate("Fields", language)} value={String(scannerResult.summary.fields ?? 0)} />
@@ -3035,6 +3056,7 @@ export default function Index() {
                     <MiniStat label={uiTranslate("Empty source", language)} value={String(scannerResult.summary.emptySource ?? 0)} />
                     <MiniStat label={language==="it"?"Copertura complessiva":"Overall coverage"} value={`${scannerResult.summary.coverage ?? 0}%`} />
                   </div>
+                  </details>
                 </>
               ) : (
                 <EmptyState
@@ -3050,7 +3072,7 @@ export default function Index() {
           <div className="aca-scan-next">
             <strong>{language === "it" ? "Cosa succede dopo?" : "What happens next?"}</strong>
             <span>{language === "it" ? "Apri Lavori per ritrovare i conteggi aggiornati. Solo i campi disponibili entrano in un nuovo lavoro." : "Open Jobs to see updated counts. Only available fields enter a new job."}</span>
-            <button type="button" className="aca-btn" onClick={() => showingScan ? prepareScannedJob() : setActiveTab("jobs")}>{language === "it" ? "Vai ai lavori →" : "Go to jobs →"}</button>
+            <button type="button" className="aca-btn" onClick={() => showingScan && scanAvailability.report?.counts.available === 0 ? scanAvailability.choose(scanAvailability.report.counts.assigned ? "assigned" : scanAvailability.report.planner.metrics.review ? "review" : scanAvailability.report.planner.metrics.approved ? "approved" : scanAvailability.report.planner.metrics.processing ? "processing" : "resources") : showingScan ? prepareScannedJob() : setActiveTab("jobs")}>{showingScan && scanAvailability.report?.counts.available===0 ? (language==="it"?"Vedi stato dei contenuti":"See content status") : (language === "it" ? "Vai ai lavori →" : "Go to jobs →")}</button>
           </div>
         ) : null}
 
@@ -3584,13 +3606,12 @@ export default function Index() {
                   <button type="button" className="aca-btn" onClick={() => setShowCreateJob(false)}>{language === "it" ? "Chiudi creazione" : "Close creation"}</button>
                   <button type="button" className="aca-btn" onClick={() => setActiveTab("scanner")}>{language === "it" ? "Crea bozza tema dalla scansione" : "Create theme draft from scanner"}</button>
                 </div>
-                <div className="aca-form-grid-3">
+                <div className="aca-form-grid-2">
                   <Field label={uiTranslate("Target locale", language)}>
-                    <input
-                      value={targetLocale}
-                      onChange={(event) => setTargetLocale(event.target.value)}
-                      style={inputStyle}
-                    />
+                    {scannerLocales?.some(item=>!item.primary) ? <select value={targetLocale} onChange={event=>setTargetLocale(event.target.value)} style={inputStyle}>
+                      {!scannerLocales.some(item=>!item.primary && item.locale===targetLocale) && <option value={targetLocale} disabled>{targetLocale}</option>}
+                      {scannerLocales.filter(item=>!item.primary).map(item=><option key={item.locale} value={item.locale}>{item.locale.toUpperCase()}</option>)}
+                    </select> : <input value={targetLocale} onChange={event=>setTargetLocale(event.target.value)} style={inputStyle}/>}
                   </Field>
                   <Field label={uiTranslate("Resource type", language)}>
                     <select
@@ -3605,32 +3626,41 @@ export default function Index() {
                       ))}
                     </select>
                   </Field>
-                  <Field label={uiTranslate("Max items", language)}>
-                    <input
-                      type="number"
-                      min={1}
-                      max={500}
-                      value={maxItems}
-                      onChange={(event) => setMaxItems(Number(event.target.value) || 1)}
-                      style={inputStyle}
-                    />
-                  </Field>
                 </div>
-                {jobKey ? <Availability read={apiCall} state={jobAvailability} it={language==="it"} limit={maxItems}/> :
+                {jobKey ? <Availability read={apiCall} state={jobAvailability} it={language==="it"} openClaim={openPlannerClaim}/> :
                   <div className="aca-availability" role="status">{targetedProductScan
                     ? (language==="it"?"È attiva la scansione di un solo prodotto. Verifica ID e lingua oppure scegli tutti i contenuti in Scansione negozio.":"Single-product mode is active. Check ID and locale or choose all content in Scan.")
                     : (language==="it"?"Scegli una lingua di destinazione.":"Choose a target language.")}
                     <button className="aca-btn" type="button" onClick={()=>setActiveTab("scanner")}>{language==="it"?"Configura scansione":"Configure scan"}</button>
                   </div>}
+                {availableForJob !== undefined && availableForJob > 0 && (
+                  <div className="aca-planner-batch">
+                    <strong>{language==="it"?"Scegli il lotto di traduzione":"Choose translation batch"}</strong>
+                    <label className="aca-planner-choice"><input type="radio" name="translation-batch" checked={batchMode==="all"} onChange={()=>setBatchMode("all")}/>
+                      {availableForJob<=MAX_JOB_FIELDS ? (language==="it"?`Traduci tutti i campi disponibili (${availableForJob})`:`Translate all available fields (${availableForJob})`) :
+                        (language==="it"?`Traduci il prossimo lotto (${MAX_JOB_FIELDS} di ${availableForJob})`:`Translate next batch (${MAX_JOB_FIELDS} of ${availableForJob})`)}
+                    </label>
+                    <label className="aca-planner-choice"><input type="radio" name="translation-batch" checked={batchMode==="custom"} onChange={()=>{setMaxItems(Math.min(10,availableForJob));setBatchMode("custom");}}/>
+                      {language==="it"?"Scegli una quantità personalizzata":"Choose a custom quantity"}
+                    </label>
+                    {batchMode==="custom" && <Field label={language==="it"?`Campi da tradurre (1–${Math.min(MAX_JOB_FIELDS,availableForJob)})`:`Fields to translate (1–${Math.min(MAX_JOB_FIELDS,availableForJob)})`}>
+                      <input type="number" min={1} max={Math.min(MAX_JOB_FIELDS,availableForJob)} value={maxItems || ""} aria-invalid={!canCreateNow} onChange={event=>setMaxItems(Number(event.target.value))} style={inputStyle}/>
+                    </Field>}
+                    <small>{language==="it"?`Nel prossimo lavoro: ${nextJobSize}. Restano disponibili: ${availableForJob-nextJobSize}. I campi già assegnati sono esclusi. La quantità effettiva sarà verificata prima dell’accodamento.`:
+                      `Next job: ${nextJobSize}. Remaining: ${availableForJob-nextJobSize}. Assigned fields are skipped. Actual quantity is checked before enqueueing.`}</small>
+                    {availableForJob>MAX_JOB_FIELDS && <small>{language==="it"?"Massimo 500 campi per lavoro. Dopo la creazione, aggiorna e prepara il lotto successivo.":"Maximum 500 fields per job. After creating, refresh and prepare the next batch."}</small>}
+                    <small>{language==="it"?"La creazione avvia traduzioni a consumo, senza pubblicare.":"Creation starts metered translations, without publishing."}</small>
+                  </div>
+                )}
                 <div className="aca-actions">
-                  <ActionButton
+                  {availableForJob !== undefined && availableForJob > 0 && <ActionButton
                     disabled={!canCreateNow}
-                    label={uiTranslate("Create Job", language)}
+                    label={language==="it"?`Crea lavoro · ${nextJobSize} campi`:`Create job · ${nextJobSize} fields`}
                     actionKey="create-job"
                     busyAction={busyAction}
                     onClick={createJob}
                     primary
-                  />
+                  />}
                   <ActionButton
                     label={uiTranslate("Refresh", language)}
                     actionKey="refresh-jobs"
@@ -6514,6 +6544,27 @@ const responsiveCss = `
   .aca-resource-links small {flex-basis:100%;color:#526179}
   .aca-resource-links .aca-btn {text-decoration:none; min-height:32px; font-size:12px; padding:6px 10px; white-space:normal}
   .aca-availability .aca-btn[aria-pressed=true],.aca-availability .aca-btn-primary {background:${ACA.blue};color:white}
+  .aca-planner-kpis {display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px}
+  .aca-planner-kpis > div {background:white;border:1px solid #dbe3ee;border-radius:10px;padding:10px;display:grid;gap:4px}
+  .aca-planner-kpis small,.aca-planner-message small,.aca-planner-batch small {color:${ACA.textSoft};font-size:12px}
+  .aca-planner-kpis b {font-size:22px;color:${ACA.blue}}
+  .aca-planner-track {display:flex;overflow:hidden;height:10px;background:#dbe3ee;border-radius:10px;margin:6px 0}
+  .aca-planner-legend,.aca-planner-row-metrics {display:flex;flex-wrap:wrap;gap:5px 14px;font-size:12px}
+  .aca-planner-message,.aca-planner-batch {display:grid;gap:8px;border:1px solid #d5e0f4;background:white;border-radius:10px;padding:12px}
+  .aca-planner-message[data-ready=true] {background:#e8f5ee;border-color:#a9d8bd}
+  .aca-planner-message small[role=alert] {color:#925016}
+  .aca-planner-resources {max-height:430px}
+  .aca-planner-row-main {display:grid;gap:6px;min-width:0;flex:1 1 270px}
+  .aca-planner-row-metrics span {background:#f6f7fa;padding:3px 7px;border-radius:5px}
+  .aca-planner-bucket {justify-self:start;background:#e8f5ee;color:#166447;border-radius:12px;padding:2px 9px;font-size:11px;font-weight:700}
+  .aca-planner-bucket[data-bucket=needsWork] {background:#e7efff;color:#193e91}
+  .aca-planner-bucket[data-bucket=assignedOnly] {background:#fff2dc;color:#945b18}
+  .aca-planner-bucket[data-bucket=noText] {background:#f0f1f3;color:#526179}
+  .aca-planner-technical summary {cursor:pointer;font-weight:700;color:${ACA.blue};margin:10px 0}
+  .aca-planner-technical small {display:block;margin-bottom:8px;color:${ACA.textSoft}}
+  .aca-planner-choice {display:flex;align-items:center;gap:9px;padding:10px;border:1px solid #dbe3ee;border-radius:8px;cursor:pointer}
+  .aca-planner-choice input {accent-color:${ACA.blue};width:18px;height:18px}
+  .aca-planner-batch {margin:12px 0}
   .aca-scan-next { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 15px 18px; border: 1px solid ${ACA.line}; border-radius: 14px; background: ${ACA.white}; margin-top: 16px; margin-bottom: 16px; }
   .aca-scan-next strong { color: ${ACA.blue}; }
   .aca-scan-next span { color: ${ACA.textSoft}; font-size: 12px; flex: 1 1 260px; }

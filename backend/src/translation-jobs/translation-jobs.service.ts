@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
+import { buildScanPlanner, plannerGroups, snapshotKey, type PlannerClaim } from './scan-job-planner.js';
 import { lockTranslationScope, BLOCKING_TRANSLATION_ITEM_STATUSES } from '../translation-coordination/translation-scope-lock.js';
 
 import type { CreateTranslationJobDto } from './dto/create-translation-job.dto.js';
@@ -48,7 +49,7 @@ export class TranslationJobsService {
         (product !== undefined && (type !== 'PRODUCT' || typeof product !== 'string' ||
           !/^gid:\/\/shopify\/Product\/[1-9]\d{0,19}$/.test(product))) ||
         typeof page !== 'string' || !/^[1-9]\d{0,6}$/.test(page) ||
-        !['all','available','assigned','uri','translated','empty'].includes(group)) {
+        !plannerGroups.some(value => value === group)) {
       throw new BadRequestException('Invalid availability scope.');
     }
     const shop = await this.prisma.shop.findUnique({
@@ -63,49 +64,41 @@ export class TranslationJobsService {
     return this.prisma.$transaction(async tx => {
       const field = this.fieldScope(shop.id, source, [type], product);
       const where = { targetLocale: locale, field };
-      // Only fetch candidate signatures. Large translated bodies stay in PostgreSQL.
-      const pending = await tx.translationState.findMany({
-        where: { ...where, status: { in: ['MISSING','OUTDATED'] } },
-        select: { status: true, field: { select: { id: true, sourceDigest: true, type: true } } },
+      // One consistent read of all scanned field signatures, without body/translation values.
+      const states = await tx.translationState.findMany({
+        where,
+        select: { status: true, field: { select: { id: true, key: true, sourceDigest: true, type: true,
+          resource: { select: { shopifyResourceId: true } } } } },
         orderBy: [{ updatedAt: 'asc' }, { fieldId: 'asc' }],
       });
-      const texts = pending.filter(s => s.field.type !== 'URI');
-      const available = new Set((await this.filterUnclaimedSnapshots(tx, shop.id, locale, texts))
+      const texts = states.filter(s => s.field.type !== 'URI' && ['MISSING','OUTDATED'].includes(s.status));
+      const claims = await this.findSnapshotClaims(tx, shop.id, locale,
+        states.filter(s => s.field.type !== 'URI').map(s => s.field.id), true);
+      const available = new Set((await this.filterUnclaimedSnapshots(tx, shop.id, locale, texts, claims))
         .map(row => row.field.id));
-      const translated = await tx.translationState.count({ where: { ...where, status: 'TRANSLATED' } });
-      const translatedText = await tx.translationState.count({
-        where: { ...where, status: 'TRANSLATED', field: { ...field, type: { not: 'URI' } } },
-      });
-      const empty = await tx.translationState.count({ where: { ...where, status: 'EMPTY_SOURCE' } });
-      const counts = { available: available.size, assigned: texts.length - available.size,
-        uri: pending.length - texts.length, translated, empty };
-      const categories = new Map(pending.map(({field: f}) => [f.id,
-        f.type === 'URI' ? 'uri' : available.has(f.id) ? 'available' : 'assigned']));
-      const total = group === 'all' ? pending.length : counts[group as keyof typeof counts];
+      const plan = buildScanPlanner(states, claims, available);
+      const m = plan.metrics;
+      const counts = { available: m.available, assigned: m.assigned, uri: m.uri, translated: m.translated, empty: m.empty };
+      const matching = plan.fields.filter(f => group === 'all' ? ['available','assigned','uri'].includes(f.category)
+        : group === 'duplicates' ? f.duplicate : f.category === group || f.stage === group);
+      const total = group === 'resources' ? plan.resources.length : matching.length;
       const size = 10;
       const current = Math.min(Number(page), Math.max(1, Math.ceil(total / size)));
       const offset = (current - 1) * size;
-      const history = group === 'translated' || group === 'empty';
-      const ids = history ? [] : pending.filter(s => group === 'all' || categories.get(s.field.id) === group)
-        .slice(offset, offset + size).map(s => s.field.id);
-      const rows = total ? await tx.translationState.findMany({
-        where: { ...where, ...(history ? { status: group === 'empty' ? 'EMPTY_SOURCE' as const : 'TRANSLATED' as const }
-          : { fieldId: { in: ids } }) },
-        orderBy: [{ updatedAt: 'asc' }, { fieldId: 'asc' }],
-        skip: history ? offset : 0, take: size,
-        select: { status: true, field: { select: {
-          id: true, key: true, resource: { select: { shopifyResourceId: true,
-            fields: { where: { key: 'title', sourceLocale: source, deletedAt: null },
-              select: { sourceValue: true }, take: 1 } } },
-        } } },
+      const fields = group === 'resources' ? [] : matching.slice(offset, offset + size);
+      const resources = group === 'resources' ? plan.resources.slice(offset, offset + size) : [];
+      const gids = [...new Set([...fields, ...resources].map(row => row.gid))];
+      const titles = gids.length ? await tx.translationResource.findMany({
+        where: { shopId: shop.id, deletedAt: null, resourceType: type, shopifyResourceId: { in: gids } },
+        select: { shopifyResourceId: true, fields: { where: { key: 'title', sourceLocale: source, deletedAt: null },
+          select: { sourceValue: true }, take: 1 } },
       }) : [];
-      const denominator = translatedText + texts.length;
-      return { type, locale, product: product ?? null, source, group, counts, translatedText,
-        textTotal: denominator, page: current, pages: Math.ceil(total / size), total,
-        fields: rows.map(({field: f, status}) => ({
-          id: f.id, key: f.key, status, category: categories.get(f.id) ?? group,
-          gid: f.resource.shopifyResourceId, title: f.resource.fields[0]?.sourceValue.slice(0,160) ?? null,
-        })),
+      const titleByGid = new Map(titles.map(row => [row.shopifyResourceId, row.fields[0]?.sourceValue.slice(0,160) ?? null]));
+      return { type, locale, product: product ?? null, source, group, counts, translatedText: m.translatedText,
+        textTotal: m.textTotal, page: current, pages: Math.ceil(total / size), total,
+        planner: { metrics: m, resources: plan.totals },
+        fields: fields.map(row => ({ ...row, title: titleByGid.get(row.gid) ?? null })),
+        resources: resources.map(row => ({ ...row, title: titleByGid.get(row.gid) ?? null })),
       };
     }, { isolationLevel: 'RepeatableRead', timeout: 15000 });
   }
@@ -243,6 +236,7 @@ export class TranslationJobsService {
           {
             updatedAt: 'asc',
           },
+          { fieldId: 'asc' },
         ],
 
       })) as TranslationCandidateState[];
@@ -360,7 +354,7 @@ export class TranslationJobsService {
 
         include: this.jobInclude(),
       });
-    }, { maxWait: 10000, timeout: 30000 });
+    }, { isolationLevel: 'ReadCommitted', maxWait: 10000, timeout: 30000 });
   }
 
 
@@ -600,49 +594,9 @@ export class TranslationJobsService {
         };
       }
 
-      /*
-       * A Shopify event can be delivered more than once and a different
-       * event can also arrive without changing a given translatable field.
-       * Do not create a second automatic job for the same field/sourceDigest
-       * and target locale if that exact snapshot already exists anywhere in
-       * job history (manual or automatic).
-       */
-      const existingSnapshots =
-        await tx.translationJobItem.findMany({
-          where: {
-            job: {
-              shopId: shop.id,
-              targetLocale,
-            },
-
-            status: {
-              in: BLOCKING_TRANSLATION_ITEM_STATUSES,
-            },
-
-            OR: states.map((state) => ({
-              fieldId: state.field.id,
-              sourceDigest: state.field.sourceDigest,
-            })),
-          },
-
-          select: {
-            fieldId: true,
-            sourceDigest: true,
-          },
-        });
-
-      const existingSnapshotKeys = new Set(
-        existingSnapshots.map(
-          (item) => `${item.fieldId}:${item.sourceDigest}`,
-        ),
-      );
-
-      const eligibleStates = states.filter(
-        (state) =>
-          !existingSnapshotKeys.has(
-            `${state.field.id}:${state.field.sourceDigest}`,
-          ),
-      );
+      // Webhook-triggered creation uses the same active snapshot admission as
+      // manual and scheduled creation, under the same shop/locale lock.
+      const eligibleStates = await this.filterUnclaimedSnapshots(tx, shop.id, targetLocale, states);
 
       if (eligibleStates.length === 0) {
         return {
@@ -728,7 +682,26 @@ export class TranslationJobsService {
         jobId: job.id,
         totalItems: job.totalItems,
       };
-    }, { maxWait: 10000, timeout: 30000 });
+    }, { isolationLevel: 'ReadCommitted', maxWait: 10000, timeout: 30000 });
+  }
+
+  // Admission and read-only planning share identical active snapshot predicates.
+  // PUBLISHED is only requested for the planner's historical display, never to block admission.
+  private async findSnapshotClaims(tx: Prisma.TransactionClient, shopId: string, targetLocale: string,
+    fieldIds: string[], includePublished = false): Promise<PlannerClaim[]> {
+    if (!fieldIds.length) return [];
+    const result: PlannerClaim[] = [];
+    // Bound parameter counts for large catalogs.
+    for (let offset = 0; offset < fieldIds.length; offset += 5000) {
+      const batch = await tx.translationJobItem.findMany({
+        where: { job: { shopId, targetLocale },
+          status: { in: includePublished ? [...BLOCKING_TRANSLATION_ITEM_STATUSES, 'PUBLISHED'] : BLOCKING_TRANSLATION_ITEM_STATUSES },
+          fieldId: { in: fieldIds.slice(offset, offset + 5000) } },
+        select: { id: true, jobId: true, fieldId: true, sourceDigest: true, status: true },
+      });
+      for (const claim of batch) result.push(claim);
+    }
+    return result;
   }
 
   private async filterUnclaimedSnapshots<
@@ -738,24 +711,13 @@ export class TranslationJobsService {
     shopId: string,
     targetLocale: string,
     states: T[],
+    preloaded?: PlannerClaim[],
   ): Promise<T[]> {
     if (states.length === 0) return states;
-
-    const existing = await tx.translationJobItem.findMany({
-      where: {
-        job: { shopId, targetLocale },
-        status: { in: BLOCKING_TRANSLATION_ITEM_STATUSES },
-        fieldId: { in: states.map((state) => state.field.id) },
-      },
-      select: { fieldId: true, sourceDigest: true },
-    });
-
-    const claimed = new Set(
-      existing.map((item) => `${item.fieldId}:${item.sourceDigest}`),
-    );
-    return states.filter(
-      (state) => !claimed.has(`${state.field.id}:${state.field.sourceDigest}`),
-    );
+    const existing = preloaded ?? await this.findSnapshotClaims(tx, shopId, targetLocale, states.map(s => s.field.id));
+    const claimed = new Set(existing.filter(item => BLOCKING_TRANSLATION_ITEM_STATUSES.includes(item.status as (typeof BLOCKING_TRANSLATION_ITEM_STATUSES)[number]))
+      .map(item => snapshotKey(item.fieldId, item.sourceDigest)));
+    return states.filter(state => !claimed.has(snapshotKey(state.field.id, state.field.sourceDigest)));
   }
 
   async findAll(shopifyDomain: string) {

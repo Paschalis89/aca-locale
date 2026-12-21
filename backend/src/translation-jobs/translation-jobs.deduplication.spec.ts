@@ -31,7 +31,7 @@ function mockDb(existing: { fieldId: string; sourceDigest: string }[], digest = 
   const tx = {
     $queryRaw: vi.fn().mockResolvedValue([{ pg_advisory_xact_lock: null }]),
     translationState: { findMany: vi.fn().mockResolvedValue([candidate(digest)]), count: vi.fn().mockResolvedValue(0) },
-    translationJobItem: { findMany: vi.fn().mockResolvedValue(existing) },
+    translationJobItem: { findMany: vi.fn().mockResolvedValue(existing.map((claim, index) => ({...claim, id: 'existing-'+index, jobId: 'old-job', status: 'APPROVED'}))) },
     translationJob: {
       findUnique: vi.fn().mockResolvedValue(null),
       create: vi.fn().mockResolvedValue({ id: 'new-job', totalItems: 1 }),
@@ -62,6 +62,34 @@ describe('TranslationJobsService snapshot deduplication', () => {
       targetLocale: 'en', resourceTypes: ['PRODUCT'], maxItems: 1,
     } as any);
     expect(tx.translationJob.create).toHaveBeenCalledOnce();
+  });
+
+  it('re-reads assigned items after admission; a later batch gets only new fields', async () => {
+    const {service,tx,prisma}=mockDb([]);
+    const rows=[candidate('digest-1'),...['field-2','field-3'].map(id=>({
+      ...candidate('digest-1'),field:{...candidate('digest-1').field,id},
+    }))];
+    tx.translationState.findMany.mockResolvedValue(rows);
+    const claims:any[]=[];
+    tx.translationJobItem.findMany.mockImplementation(async()=>claims);
+    tx.translationJob.create.mockImplementation(async ({data}:any)=>{
+      const jobId='job-'+claims.length;
+      for(const row of data.items.create) claims.push({...row,id:row.fieldId,jobId});
+      return {id:jobId,totalItems:data.totalItems};
+    });
+    let completed=Promise.resolve();
+    prisma.$transaction.mockImplementation(callback=>{
+      const next=completed.then(()=>callback(tx));
+      completed=next.then(()=>undefined,()=>undefined);
+      return next;
+    });
+    const body={targetLocale:'en',resourceTypes:['PRODUCT'],maxItems:2};
+    const results=await Promise.all([service.create('shop.myshopify.com',body),service.create('shop.myshopify.com',body)]);
+    expect(results.map(r=>r.totalItems)).toEqual([2,1]);
+    expect(claims.map(c=>c.fieldId)).toEqual(['field-1','field-2','field-3']);
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(tx.translationJob.create).toHaveBeenCalledTimes(2);
+    await expect(service.create('shop.myshopify.com',body)).rejects.toThrow('Eligible translation fields are already assigned');
   });
 
   it('automatic jobs respect an active manual candidate for the same digest', async () => {
