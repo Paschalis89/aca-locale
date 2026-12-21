@@ -35,6 +35,10 @@ export type TranslationValidationIssue = {
 
   actual?: string[];
 
+  expectedCount?: number;
+  actualCount?: number;
+  missingCount?: number;
+
   glossaryEntryId?: string;
 
   sourceTerm?: string;

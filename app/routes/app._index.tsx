@@ -572,6 +572,9 @@ export default function Index() {
   const [loadingUsage, setLoadingUsage] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<unknown>(null);
+  const debugPre = useRef<HTMLPreElement>(null);
+  const [copyFeedback, setCopyFeedback] = useState("");
+  useEffect(()=>setCopyFeedback(""),[lastResult]);
   const [publicationVerification, setPublicationVerification] = useState<{ status: string; reason?: string; verifiedAt?: string; actualValue?: string | null; expectedValue?: string } | null>(null);
   const [publicationVerificationItemId, setPublicationVerificationItemId] = useState<string | null>(null);
   const [showDebug, setShowDebug] = useState(false);
@@ -581,6 +584,7 @@ export default function Index() {
   const [maxItems, setMaxItems] = useState(10);
   const [batchMode, setBatchMode] = useState<BatchMode>("all");
   const [jobCreationNotice, setJobCreationNotice] = useState<{ code: string; blocked: number | null; excludedUri: number | null } | null>(null);
+  const [standardCheck, setStandardCheck] = useState<{key:string;value:string;source:string;quality:ReturnType<typeof qualitySnapshot>}|null>(null);
   const [reviewEditor, setReviewEditor] = useState<{ key: string; value: string; note: string } | null>(null);
   const [reviewSelection, setReviewSelection] = useState("");
   const [reviewSort, setReviewSort] = useState("priority");
@@ -772,6 +776,30 @@ export default function Index() {
     }
 
     return data;
+  };
+
+  const copyDebugJson = async () => {
+    if(lastResult===null) return;
+    const json=JSON.stringify(lastResult,null,2);
+    try {
+      await navigator.clipboard.writeText(json);
+    } catch {
+      const previous=document.activeElement as HTMLElement|null;
+      const area=document.createElement("textarea");
+      area.value=json; area.readOnly=true;
+      area.style.cssText="position:fixed;left:-9999px;top:0;opacity:0";
+      document.body.appendChild(area);
+      let copied=false;
+      try { area.select(); copied=document.execCommand("copy"); } catch { /* iframe clipboard restrictions */ }
+      finally { area.remove(); previous?.focus(); }
+      if (!copied) {
+        const pre=debugPre.current;
+        if(pre){const range=document.createRange();range.selectNodeContents(pre);const selection=window.getSelection();selection?.removeAllRanges();selection?.addRange(range);}
+        setCopyFeedback(language==="it"?"Copia automatica non disponibile. Testo selezionato: premi Ctrl+C o Cmd+C.":"Automatic copy unavailable. Text selected: press Ctrl+C or Cmd+C.");
+        return;
+      }
+    }
+    setCopyFeedback(language==="it"?"JSON copiato negli appunti.":"JSON copied to clipboard.");
   };
 
   const singleGid = targetedProductScan ? normalizeProductId(scannerProductId, shop) : null;
@@ -1532,13 +1560,17 @@ export default function Index() {
   const focusedReviewJob = selectedStandardReview?.job;
   const initialReviewValue = reviewItem?.approvedValue ?? reviewItem?.translatedValue ?? selectedThemeReview?.field.translatedValue ?? "";
   const editor = reviewEditor?.key === reviewSelection ? reviewEditor : { key: reviewSelection, value: initialReviewValue, note: "" };
+  const currentStandardCheck = reviewItem && standardCheck?.key===reviewSelection &&
+    standardCheck.source===reviewItem.sourceValue && standardCheck.value===editor.value ? standardCheck.quality : null;
+  const displayedQuality = currentStandardCheck ?? (reviewItem ? qualitySnapshot(reviewItem) : null);
+  const editingUnchecked = !!reviewItem && editor.value!==initialReviewValue && !currentStandardCheck;
   const editorDirty = !!(reviewItem || selectedThemeReview) && (editor.value !== initialReviewValue || Boolean(editor.note));
   const themeEditable = !!selectedThemeReview && ["NEEDS_REVIEW","VALIDATION_FAILED"].includes(selectedThemeReview.field.itemStatus ?? "") &&
     !!selectedThemeReview.field.sourceValue && !!selectedThemeReview.field.translatedValue && selectedThemeReview.draft.status !== "PUBLISHING";
   const activeThemeCheck = selectedThemeReview && themeGlossaryCheck?.key === reviewSelection &&
     themeGlossaryCheck.value === editor.value && themeGlossaryCheck.revision === (selectedThemeReview.field.reviewRevision ?? null) ? themeGlossaryCheck.result : null;
   const selectReview = (key: string) => {
-    setReviewSelection(key); setReviewEditor(null); setThemeGlossaryCheck(null); setReviewFeedback(null); setReviewActionError(null);
+    setReviewSelection(key); setReviewEditor(null); setStandardCheck(null); setThemeGlossaryCheck(null); setReviewFeedback(null); setReviewActionError(null);
     setPublicationVerification(null); setPublicationVerificationItemId(null);
   };
   useEffect(() => {
@@ -1575,7 +1607,7 @@ export default function Index() {
     resetReviewFilters(); setReviewOrigin("THEME"); setReviewStatus(status);
     setReviewSearch(draftId); setActiveTab("review");
   };
-  const refreshReview = () => { setSelectedReviewIds([]); setReviewRefreshKey(n => n + 1); void loadThemeDrafts(); void loadWorkspace(); };
+  const refreshReview = () => { setStandardCheck(null); setSelectedReviewIds([]); setReviewRefreshKey(n => n + 1); void loadThemeDrafts(); void loadWorkspace(); };
   const bulkEligible = (item: JobItem) => !item.aiReviewSuggestedTranslation && isBulkReviewEligible(item, qualitySnapshot(item).state, readContextReview(item.aiReviewIssues));
   const bulkTargets = standardReviewEntries.filter(({item}) => selectedReviewIds.includes(item.id) && bulkEligible(item));
   const runReviewAction = async (key: string, handler: () => Promise<void>, message?: string) => {
@@ -1588,6 +1620,7 @@ export default function Index() {
         catch (error) {
           const message = error instanceof Error ? error.message : "Operation failed";
           const response = (error as {responseData?: {validation?: {issues?: Array<{message?:string;code?:string}>}}})?.responseData;
+          if (key==="approve-item" && response?.validation) captureStandardCheck(response.validation);
           const issues = Array.isArray(response?.validation?.issues) ? response.validation.issues.slice(0,8).map(issue => issue.message ?? issue.code ?? "").filter(Boolean) : [];
           const translated = language === "it" && message === "The approved translation failed deterministic validation." ? "Il testo modificato non ha superato la validazione tecnica." : message;
           setReviewActionError([["reject-item","reopen-review"].includes(key)?workspaceErrorMessage(translated,language==="it"):translated,...issues].join(" · "));
@@ -1959,6 +1992,23 @@ export default function Index() {
     );
   };
 
+  const captureStandardCheck = (result:any) => {
+    if (!reviewItem || !result || typeof result.version!=="string") return;
+    const errors=result.errorCount??result.errors, warnings=result.warningCount??result.warnings;
+    if (!Number.isInteger(errors)||!Number.isInteger(warnings)||!Array.isArray(result.issues)) return;
+    setStandardCheck({key:reviewSelection,value:editor.value,source:reviewItem.sourceValue,
+      quality:qualitySnapshot({validationPassed:errors===0,validationErrors:errors,validationWarnings:warnings,validationIssues:result.issues,validationVersion:result.version})});
+  };
+
+  const checkReviewValue = () => {
+    if (!reviewReady || !reviewItem || !focusedReviewJob || !["VALIDATED","NEEDS_REVIEW"].includes(reviewItem.status) || !editor.value.trim()) return;
+    const url="/api/backend/translation-jobs/"+encodeURIComponent(focusedReviewJob.id)+"/items/"+encodeURIComponent(reviewItem.id)+"/check";
+    setStandardCheck(null);
+    void runReviewAction("check-review-value",async()=>{
+      const result=await apiCall(url,{method:"POST",body:JSON.stringify({approvedValue:editor.value})});
+      captureStandardCheck(result);
+    });
+  };
   const approveReview = async (advance: boolean) => {
     if (!reviewReady || !reviewItem || !focusedReviewJob || !["VALIDATED","NEEDS_REVIEW"].includes(reviewItem.status) || !editor.value.trim()) return;
     const item = reviewItem, job = focusedReviewJob;
@@ -4127,15 +4177,16 @@ export default function Index() {
                 <ResourceLinks it={language==="it"} read={apiCall} gid={reviewItem.field?.resource?.shopifyResourceId} locale={focusedReviewJob.targetLocale}/>
                 <details className="aca-review-technical"><summary>{language==="it"?"Identificativi tecnici":"Shopify resource identity"}</summary><div>{reviewItem.field?.resource?.shopifyResourceId??"—"}</div><div>Job: {focusedReviewJob.id} · Item: {reviewItem.id}</div><div>{reviewItem.field?.key??"—"} · {reviewItem.field?.type??"—"}</div></details>
                 <div className="aca-stat-grid-3 aca-review-quality">
-                  <MiniStat label={language==="it"?"Qualità tecnica (salvata)":"Technical quality (saved)"} value={qualitySnapshot(reviewItem).score===null?"—":`${qualitySnapshot(reviewItem).score}/100`}/>
+                  <MiniStat label={currentStandardCheck?(language==="it"?"Qualità tecnica (editor)":"Technical quality (editor)"):(language==="it"?"Qualità tecnica (salvata)":"Technical quality (saved)")} value={displayedQuality!.score===null?"—":`${displayedQuality!.score}/100`}/>
                   <MiniStat label={language==="it"?"Qualità IA (stima)":"AI quality (estimate)"} value={reviewItem.aiReviewScore==null?"—":`${reviewItem.aiReviewScore}/100`}/>
                   <MiniStat label={language==="it"?"Occorrenze glossario":"Glossary occurrences"} value={readContextReview(reviewItem.aiReviewIssues)?.context.totalOccurrences?.toString()??"—"}/>
                 </div>
-                {qualitySnapshot(reviewItem).state==="BLOCKED"||qualitySnapshot(reviewItem).state==="NOT_CHECKED"?<InfoCallout tone="orange">{language==="it"?"Controllo tecnico mancante o bloccato. Il backend deve validare il testo prima dell'approvazione.":"Technical validation missing or blocked. The backend must validate the text before approval."}</InfoCallout>:null}
-                <details className="aca-review-technical" open={qualitySnapshot(reviewItem).errors>0||qualitySnapshot(reviewItem).warnings>0?true:undefined}><summary>{language==="it"?"Esito validazione tecnica":"Technical validation details"} · {uiTranslate(qualitySnapshot(reviewItem).state,language)} · {qualitySnapshot(reviewItem).errors} {language==="it"?"errori":"errors"} · {qualitySnapshot(reviewItem).warnings} {language==="it"?"avvisi":"warnings"}</summary>
+                {!editingUnchecked&&(displayedQuality!.state==="BLOCKED"||displayedQuality!.state==="NOT_CHECKED")?<InfoCallout tone="orange">{language==="it"?"Controllo tecnico mancante o bloccato. Il backend deve validare il testo prima dell'approvazione.":"Technical validation missing or blocked. The backend must validate the text before approval."}</InfoCallout>:null}
+                {editingUnchecked?<InfoCallout tone="blue">{language==="it"?"Il testo nell’editor è cambiato. Il risultato qui sotto riguarda la versione salvata; controlla il testo attuale.":"The editor text changed. The result below is for the saved version; check the current text."}</InfoCallout>:null}
+                <details className="aca-review-technical" open={displayedQuality!.errors>0||displayedQuality!.warnings>0?true:undefined}><summary>{currentStandardCheck?(language==="it"?"Controllo del testo attuale":"Current text check"):(language==="it"?"Esito validazione salvata":"Saved validation details")} · {uiTranslate(displayedQuality!.state,language)} · {displayedQuality!.errors} {language==="it"?"errori":"errors"} · {displayedQuality!.warnings} {language==="it"?"avvisi":"warnings"}</summary>
                   <p className="aca-muted-small">{language==="it"?"Il punteggio tecnico non misura la qualità linguistica. Le modifiche vengono rivalidate dal server.":"Technical score is not a linguistic rating. Edited text is validated again on the server."}</p>
-                  {qualitySnapshot(reviewItem).issues.map((issue,index)=><div key={index}><strong>{issue.severity} · {issue.code}</strong><p>{issue.message}</p></div>)}
-                  {qualitySnapshot(reviewItem).moreIssues>0?<p>{language==="it"?"Ulteriori problemi salvati":"Additional stored issues"}: {qualitySnapshot(reviewItem).moreIssues}</p>:null}
+                  {displayedQuality!.issues.map((issue,index)=><div key={index}><strong>{issue.severity} · {issue.code}</strong><p>{issue.message}</p>{issue.expectedCount!==undefined?<p>{language==="it"?"Richieste":"Required"}: {issue.expectedCount} · {language==="it"?"Trovate":"Found"}: {issue.actualCount} · {language==="it"?"Mancanti":"Missing"}: {issue.missingCount}</p>:null}{issue.code==="NUMBER_TOKEN_MISMATCH"?<p>{language==="it"?"Originale":"Source"}: {issue.expected.join(", ")||"—"} · {language==="it"?"Traduzione":"Translation"}: {issue.actual.join(", ")||"—"}</p>:null}</div>)}
+                  {displayedQuality!.moreIssues>0?<p>{language==="it"?"Ulteriori problemi salvati":"Additional stored issues"}: {displayedQuality!.moreIssues}</p>:null}
                 </details>
                 <ReviewComparison language={language} source={reviewItem.sourceValue} target={reviewItem.translatedValue??""} sourceLabel={`${language==="it"?"Originale":"Source"} (${focusedReviewJob.sourceLocale.toUpperCase()})`} targetLabel={`${language==="it"?"Traduzione generata":"Generated translation"} (${focusedReviewJob.targetLocale.toUpperCase()})`}/>
                 <ContextReviewPanel item={reviewItem} language={language}/>
@@ -4149,6 +4200,7 @@ export default function Index() {
                 {manualRevision?<InfoCallout tone="blue">{language==="it"?"Revisione manuale di una traduzione precedente. La nuova versione va approvata e pubblicata separatamente; lo storico resta disponibile.":"Manual revision of a previous translation. The new version must be approved and published separately; history remains available."}</InfoCallout>:null}
                 {canApproveItem?<div className="aca-review-editor">
                   <Field label={language==="it"?"Testo da approvare":"Text to approve"}><textarea value={editor.value} disabled={Boolean(busyAction)} onChange={event=>setReviewEditor({...editor,value:event.target.value})} style={{...inputStyle,minHeight:140,resize:"vertical"}}/></Field>
+                  <div className="aca-actions"><ActionButton label={language==="it"?"Controlla testo attuale":"Check current text"} actionKey="check-review-value" busyAction={busyAction} onClick={checkReviewValue} disabled={!editor.value.trim()}/>{currentStandardCheck?<span className="aca-muted-small" role="status">{language==="it"?"Controllo effettuato sul testo nell’editor; nessuna modifica salvata.":"Checked editor text; no changes saved."}</span>:null}</div>
                   <p className="aca-muted-small">{language==="it"?"Modifica il testo mantenendo eventuali tag HTML, link e placeholder. Il salvataggio avviene solo premendo Approva.":"Edit text while preserving HTML tags, links and placeholders. Nothing is saved until you approve."}</p>
                   {editor.value!==initialReviewValue?<><ReviewPreview value={editor.value} language={language}/><ReviewDifference before={initialReviewValue} after={editor.value} language={language}/></>:null}
                   <Field label={language==="it"?"Nota di revisione (facoltativa)":"Review note (optional)"}><textarea value={editor.note} disabled={Boolean(busyAction)} onChange={event=>setReviewEditor({...editor,note:event.target.value})} style={{...inputStyle,minHeight:65,resize:"vertical"}}/></Field>
@@ -5312,8 +5364,12 @@ export default function Index() {
 
       {showDebug ? (
         <div className="aca-debug-panel">
-          <pre style={debugStyle}>
-            {lastResult
+          <div className="aca-actions" style={{marginBottom:8}}>
+            <button type="button" className="aca-btn" disabled={lastResult===null} onClick={()=>void copyDebugJson()}>{language==="it"?"Copia JSON":"Copy JSON"}</button>
+            <span className="aca-muted-small" role="status">{copyFeedback}</span>
+          </div>
+          <pre ref={debugPre} style={debugStyle}>
+            {lastResult !== null
               ? JSON.stringify(lastResult, null, 2)
               : uiTranslate("No request executed yet.", language)}
           </pre>

@@ -25,3 +25,14 @@ test('malformed JSON is bounded and ignored rather than rendered', () => {
   assert.equal(result.issues.length, 1);
   assert.equal(result.issues[0].group, 'Terminology');
 });
+
+test('12Q shows real occurrence counts and number diagnostic tokens', () => {
+  const snapshot=qualitySnapshot({validationPassed:false,validationErrors:1,validationWarnings:1,validationIssues:[
+    {code:'GLOSSARY_REQUIRED_TERM_MISSING',severity:'ERROR',message:'Missing',expectedCount:18,actualCount:17,missingCount:1,expected:['Vietri sul Mare, Italy'],actual:['Vietri sul Mare, Italy']},
+    {code:'NUMBER_TOKEN_MISMATCH',severity:'WARNING',expected:['2024'],actual:['2025']}
+  ]});
+  assert.equal(snapshot.issues[0].actualCount,17);
+  assert.equal(snapshot.issues[0].missingCount,1);
+  assert.deepEqual(snapshot.issues[1].expected,['2024']);
+  assert.deepEqual(snapshot.issues[1].actual,['2025']);
+});

@@ -415,6 +415,17 @@ export class TranslationJobsController {
     );
   }
 
+  @Post(':jobId/items/:itemId/check')
+  @ApiOperation({summary:'Validate the current review editor value without saving'})
+  checkItem(
+    @CurrentShop() shop: ShopifyAuthContext,
+    @Param('jobId') jobId: string,
+    @Param('itemId') itemId: string,
+    @Body() body: ApproveTranslationItemDto,
+  ) {
+    return this.translationHumanReviewService.check(shop.shopDomain, jobId, itemId, body);
+  }
+
   @Post(':jobId/items/:itemId/approve')
   @ApiOperation({
     summary: 'Approve a translation item',

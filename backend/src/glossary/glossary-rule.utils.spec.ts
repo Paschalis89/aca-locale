@@ -96,3 +96,11 @@ describe('glossary rule utilities', () => {
     expect(protectedInput.protections).toHaveLength(0);
   });
 });
+
+describe('12Q visible rule resolution',()=>{
+  it('resolves a longer rule spanning formatting while retaining raw substitution behavior',()=>{
+    const rules=[rule({id:'short',targetLocale:'en',ruleType:'PREFERRED_TRANSLATION',targetTerm:'Vietri sul Mare, Italy'}),rule({id:'long',sourceTerm:'Vietri sul Mare'})];
+    const resolved=selectGlossaryRulesForText(rules,'<p>Vietri <strong>sul Mare</strong>, e Vietri.</p>','en');
+    expect(resolved.map(r=>r.id).sort()).toEqual(['long','short']);
+  });
+});

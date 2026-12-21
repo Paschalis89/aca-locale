@@ -100,3 +100,29 @@ describe('manual reopened approval',()=>{
     expect(data).not.toHaveProperty('publishedAt');
   });
 });
+
+describe('12Q current editor check',()=>{
+  const item={id:'i',status:'NEEDS_REVIEW',translatedValue:'Old EN',sourceValue:'IT',updatedAt:new Date(),job:{sourceLocale:'it',targetLocale:'en'},field:{type:'TEXT',key:'title',resource:{resourceType:'PRODUCT'}}};
+  it('checks exact editor value with current glossary and performs no mutation',async()=>{
+    const prisma={translationJobItem:{findFirst:vi.fn().mockResolvedValue(item),update:vi.fn()}};
+    const validation={passed:false,version:'v',errorCount:1,warningCount:0,issues:[{code:'GLOSSARY_REQUIRED_TERM_MISSING'}]};
+    const validator={validate:vi.fn().mockReturnValue(validation)};
+    const glossary={resolveRulesForText:vi.fn().mockResolvedValue([])};
+    const service=new TranslationHumanReviewService(prisma as any,validator as any,glossary as any);
+    expect(await service.check('shop.myshopify.com','job','i',{approvedValue:'New edit'})).toEqual(validation);
+    expect(validator.validate).toHaveBeenCalledWith(expect.objectContaining({sourceValue:'IT',translatedValue:'New edit',glossaryRules:[]}));
+    expect(glossary.resolveRulesForText).toHaveBeenCalledWith('shop.myshopify.com','it','en','IT');
+    expect(prisma.translationJobItem.update).not.toHaveBeenCalled();
+    await expect(service.approve('shop.myshopify.com','job','i',{approvedValue:'New edit'})).rejects.toThrow();
+    expect(prisma.translationJobItem.update).not.toHaveBeenCalled();
+  });
+  it('persists fresh validation for a corrected ordinary proposal on approval',async()=>{
+    const prisma={translationJobItem:{findFirst:vi.fn().mockResolvedValue({...item,provider:'DEEPL'}),update:vi.fn().mockResolvedValue({status:'APPROVED'})}};
+    const validator={validate:vi.fn().mockReturnValue({passed:true,version:'v6',errorCount:0,warningCount:1,issues:[]})};
+    const service=new TranslationHumanReviewService(prisma as any,validator as any);
+    await service.approve('shop.myshopify.com','job','i',{approvedValue:'New edit'});
+    const data=prisma.translationJobItem.update.mock.calls[0][0].data;
+    expect(data).toMatchObject({status:'APPROVED',approvedValue:'New edit',validationPassed:true,validationVersion:'v6',validationWarnings:1});
+    expect(data).not.toHaveProperty('publishedAt');
+  });
+});

@@ -326,7 +326,7 @@ describe('TranslationValidatorService', () => {
     });
 
     expect(result.passed).toBe(true);
-    expect(result.version).toBe('deterministic-v5-linguistic-profile');
+    expect(result.version).toBe('deterministic-v6-visible-text');
   });
 
 });
@@ -392,5 +392,48 @@ describe('12G contextual terminology', () => {
   it('holds contextual translations in review even when the allowed term is present',()=>{
     expect(validate('Ceramica dipinta a mano','Hand-painted ceramic','CONTEXTUAL').issues).toContainEqual(expect.objectContaining({code:'GLOSSARY_CONTEXT_REVIEW_REQUIRED',severity:'WARNING'}));
     expect(validate('Ceramica dipinta a mano','Ceramic made by artisans','CONTEXTUAL').issues).toContainEqual(expect.objectContaining({code:'GLOSSARY_REQUIRED_TERM_MISSING',severity:'ERROR'}));
+  });
+});
+
+describe('12Q visible terminology and review diagnostics',()=>{
+  const validator=new TranslationValidatorService();
+  const base={glossaryId:'g',glossaryName:'Master',targetLocale:'en',ruleType:'PREFERRED_TRANSLATION' as const,caseSensitive:false,notes:null};
+  const vietri={...base,id:'vietri',sourceTerm:'Vietri',targetTerm:'Vietri sul Mare, Italy'};
+  const protectedPlace={...base,id:'full',sourceTerm:'Vietri sul Mare',targetLocale:'*',targetTerm:null,ruleType:'DO_NOT_TRANSLATE' as const};
+  const workshop={...base,id:'workshop',sourceTerm:'botteghe',targetTerm:'workshop'};
+  const check=(sourceValue:string,translatedValue:string,extra:any[]=[])=>validator.validate({sourceValue,translatedValue,sourceLocale:'it',targetLocale:'en',contentType:'HTML',glossaryRules:[vietri,protectedPlace,workshop,...extra]});
+  it('counts exact visible phrases through formatting and encoded spaces',()=>{
+    const r=check('<p>Vietri e <strong>Vietri</strong> e Vietri.</p>',
+      '<p><strong>Vietri sul Mare</strong>, Italy and Vietri&nbsp;sul Mare, Italy and Vietri&#160;sul Mare, Italy.</p>');
+    expect(r.issues.filter(i=>i.code.startsWith('GLOSSARY_'))).toEqual([]);
+  });
+  it('honors the longer protected source phrase across inline tags',()=>{
+    const r=check('<p>Vietri <strong>sul Mare</strong> e Vietri.</p>',
+      '<p>Vietri <strong>sul Mare</strong> and Vietri sul Mare, Italy.</p>');
+    expect(r.issues.filter(i=>i.code.startsWith('GLOSSARY_'))).toEqual([]);
+  });
+  it('reports the actual number found and exact matched text when only some occurrences exist',()=>{
+    const r=check('<p>Vietri e Vietri e Vietri; botteghe e botteghe.</p>',
+      '<p>Vietri sul Mare, Italy and Vietri&nbsp;sul Mare, Italy; workshop and workshops.</p>');
+    expect(r.issues).toContainEqual(expect.objectContaining({sourceTerm:'Vietri',expectedCount:3,actualCount:2,missingCount:1,actual:['Vietri sul Mare, Italy','Vietri\u00a0sul Mare, Italy']}));
+    expect(r.issues).toContainEqual(expect.objectContaining({sourceTerm:'botteghe',expectedCount:2,actualCount:1,missingCount:1,actual:['workshop']}));
+    expect(r.passed).toBe(false);
+  });
+  it('accepts explicit plural variants but never silently expands exact rules',()=>{
+    const flexible={...workshop,linguisticProfile:{category:'TERM',mode:'VARIANTS',feature:'INFLECTION',sourceVariants:[],targetVariants:['workshops']}};
+    const r=validator.validate({sourceValue:'botteghe e botteghe',translatedValue:'workshops and workshop',sourceLocale:'it',targetLocale:'en',glossaryRules:[flexible as any]});
+    expect(r.issues.some(i=>i.code==='GLOSSARY_REQUIRED_TERM_MISSING')).toBe(false);
+  });
+  it('does not count attributes, code, or phrases spanning block boundaries',()=>{
+    for(const translated of ['<p title="Vietri sul Mare, Italy">City</p>','<p>Vietri</p><p>sul Mare, Italy</p>','<p>City <code>Vietri sul Mare, Italy</code></p>']){
+      const r=check('<p>Vietri</p>',translated);
+      expect(r.issues).toContainEqual(expect.objectContaining({code:'GLOSSARY_REQUIRED_TERM_MISSING',actualCount:0}));
+    }
+  });
+  it('ignores numeric entity code points but detects real numeric changes',()=>{
+    expect(check('<p>L&#39;arte del 2024</p>',"<p>Art from 2024</p>").issues.some(i=>i.code==='NUMBER_TOKEN_MISMATCH')).toBe(false);
+    expect(check('<p>Arte del &#50;024</p>',"<p>Art from 2024</p>").issues.some(i=>i.code==='NUMBER_TOKEN_MISMATCH')).toBe(false);
+    expect(check('<p>Arte del 2024</p>',"<p>Art from 2025</p>").issues).toContainEqual(expect.objectContaining({code:'NUMBER_TOKEN_MISMATCH',expected:['2024'],actual:['2025']}));
+    expect(check('<p>Arte del 2024</p>',"<p>Art from 2024 and 2025</p>").issues).toContainEqual(expect.objectContaining({code:'NUMBER_TOKEN_MISMATCH',expected:['2024'],actual:['2024','2025']}));
   });
 });

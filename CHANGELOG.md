@@ -1,3 +1,9 @@
+## R4.8A.12Q — Review Validation & Developer Diagnostics (2026-12-21)
+- Validazione terminologica sul testo visibile, incluse frasi con markup inline e spazi HTML codificati. Le regole esatte, le varianti esplicite, i confini delle parole e i controlli strutturali restano obbligatori.
+- Diagnostica con occorrenze richieste, rilevate e mancanti effettive; riferimenti numerici HTML non confusi con numeri del contenuto.
+- Controllo del testo corrente in revisione standard senza scritture, costi, approvazione o pubblicazione; risultato dell'approvazione umana aggiornato sul valore effettivo.
+- Copia del JSON sviluppatore con feedback, anche in iframe. Nessuna riscrittura retroattiva di storico, migrazione o modifica alle automazioni.
+
 ## R4.8A.12P — Smart Scan & Job Planner (2026-12-21)
 - Conteggi distinti per contenuto e campo: nuovi testi, assegnati, revisioni, approvati, pubblicazioni ACA registrate e URL esclusi; dettaglio per contenuto e collegamenti alle proposte esatte.
 - Creazione guidata: solo campi disponibili, lotto automatico fino a 500 o quantità personalizzata; disponibilità ricaricata dopo la creazione.

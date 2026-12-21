@@ -71,10 +71,50 @@ function termRegex(term: string, caseSensitive: boolean) {
   return new RegExp(`${start ? '(?<![\\p{L}\\p{M}\\p{N}_])' : ''}${pattern}${end ? '(?![\\p{L}\\p{M}\\p{N}_])' : ''}`, caseSensitive ? 'gu' : 'giu');
 }
 
+// Raw substitution retains its original spans; the validation projection
+// is read-only and deliberately has no offsets into the original HTML.
+const glossaryStructural = () => /<!--[\s\S]*?-->|<(?:script|style|code|pre)\b[^>]*>[\s\S]*?<\/(?:script|style|code|pre)\s*>|<(?:[^<>"']|"[^"]*"|'[^']*')*>|\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}|\{[\w.-]+\}|%\{[\w.-]+\}|%[0-9$]*[sdif]|https?:\/\/[^\s<>"']+|(?<!\S)\/(?:products|collections|pages|blogs|policies|cart|account)\/[^\s<>"\x27]+|\bwww\.[^\s<>"']+|\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|&(?:#[0-9]+|#x[0-9a-f]+|[a-z][a-z0-9]+);/giu;
+
+const entityCharacters: Record<string,string> = {
+  nbsp:'\u00a0', ensp:'\u2002', emsp:'\u2003', thinsp:'\u2009',
+  apos:"'", quot:'"', amp:'&', rsquo:'’', lsquo:'‘', ldquo:'“', rdquo:'”',
+  ndash:'–', mdash:'—', hyphen:'‐', egrave:'è', eacute:'é', agrave:'à',
+  igrave:'ì', ograve:'ò', ugrave:'ù', Egrave:'È', Eacute:'É', Agrave:'À',
+};
+export function decodeGlossaryEntity(entity: string): string | undefined {
+  const name=entity.slice(1,-1);
+  if (name.startsWith('#')) {
+    const code=/^#x[0-9a-f]+$/i.test(name) ? Number.parseInt(name.slice(2),16) :
+      /^#[0-9]+$/.test(name) ? Number(name.slice(1)) : 0;
+    if (code>0 && code<=0x10ffff && !(code>=0xd800 && code<=0xdfff)) return String.fromCodePoint(code);
+    return undefined;
+  }
+  return Object.hasOwn(entityCharacters,name) ? entityCharacters[name] : undefined;
+}
+
+// Only known inline formatting disappears; block boundaries and excluded
+// technical tokens remain hard boundaries (never join unrelated phrases).
+export function glossaryVisibleText(value: string): string {
+  let out='', cursor=0;
+  for (const match of value.matchAll(glossaryStructural())) {
+    const index=match.index??0, token=match[0];
+    out+=value.slice(cursor,index);
+    if (/^<\/?(?:a|abbr|b|bdi|bdo|cite|del|em|i|ins|mark|q|s|small|span|strong|sub|sup|time|u|wbr)(?=[\s/>])/i.test(token)) {
+      // Inline formatting does not represent a visible character.
+    } else if (token.startsWith('&')) {
+      const decoded=decodeGlossaryEntity(token);
+      // Do not turn escaped markup/template syntax into active structure.
+      out+=decoded && !/[<>{}\u0000]/u.test(decoded) ? decoded : '\u0000';
+    } else {
+      out+='\u0000';
+    }
+    cursor=index+token.length;
+  }
+  return out+value.slice(cursor);
+}
+
 function structuralSegments(value: string) {
-  // Never substitute technical markup, code, Liquid, placeholders, hrefs or
-  // addresses. Quoted '>' inside HTML attributes belongs to the tag.
-  const structural = /<!--[\s\S]*?-->|<(?:script|style|code|pre)\b[^>]*>[\s\S]*?<\/(?:script|style|code|pre)\s*>|<(?:[^<>"']|"[^"]*"|'[^']*')*>|\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}|\{[\w.-]+\}|%\{[\w.-]+\}|%[0-9$]*[sdif]|https?:\/\/[^\s<>"']+|(?<!\S)\/(?:products|collections|pages|blogs|policies|cart|account)\/[^\s<>"\x27]+|\bwww\.[^\s<>"']+|\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|&(?:#[0-9]+|#x[0-9a-f]+|[a-z][a-z0-9]+);/giu;
+  const structural = glossaryStructural();
   const segments: { text: string; start: number }[] = [];
   let cursor = 0;
   for (const match of value.matchAll(structural)) {
@@ -193,9 +233,10 @@ export function analyzeGlossaryText(rules: ResolvedGlossaryRule[], source: strin
 
 export function selectGlossaryRulesForText(rules: ResolvedGlossaryRule[], sourceValue: string, targetLocale: string) {
   const result = analyzeGlossaryText(rules, sourceValue, targetLocale);
-  // Keep conflicting rules so deterministic validation fails closed rather
-  // than silently treating a tie as a valid translation.
-  return [...new Set([...result.selected, ...result.conflicts].map(m => m.rule))];
+  const visible = analyzeGlossaryText(rules, glossaryVisibleText(sourceValue), targetLocale);
+  // Keep conflicts and rules needed by the visible-text validator.
+  // Provider protection continues to operate on original spans.
+  return [...new Set([...result.selected, ...result.conflicts, ...visible.selected, ...visible.conflicts].map(m => m.rule))];
 }
 
 export function protectGlossaryTerms(sourceValue: string, rules: ResolvedGlossaryRule[], targetLocale?: string, simulationOnly = false) {

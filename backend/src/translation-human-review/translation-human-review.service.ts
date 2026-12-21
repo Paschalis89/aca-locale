@@ -75,32 +75,7 @@ export class TranslationHumanReviewService {
      * deterministic validator again, including
      * the currently active glossary rules.
      */
-    const glossaryRules = this.glossary
-      ? await this.glossary.resolveRulesForText(
-          shopifyDomain,
-          item.job.sourceLocale,
-          item.job.targetLocale,
-          item.sourceValue,
-        )
-      : [];
-
-    const validation = this.validator.validate({
-      sourceValue: item.sourceValue,
-
-      translatedValue: approvedValue,
-
-      sourceLocale: item.job.sourceLocale,
-
-      targetLocale: item.job.targetLocale,
-
-      contentType: item.field.type,
-
-      resourceType: item.field.resource.resourceType,
-
-      fieldKey: item.field.key,
-
-      glossaryRules,
-    });
+    const validation = await this.validateValue(shopifyDomain, item, approvedValue);
 
     if (!validation.passed) {
       throw new BadRequestException({
@@ -133,13 +108,11 @@ export class TranslationHumanReviewService {
         status: 'APPROVED',
 
         approvedValue,
-        // A reopened manual item has no provider validation to inherit.
-        // Persist the actual deterministic result for its approved value.
-        ...(item.regeneratedFromItemId && !item.provider ? {
-          validatedAt: now, validationPassed: validation.passed,
-          validationErrors: validation.errorCount, validationWarnings: validation.warningCount,
-          validationIssues: JSON.parse(JSON.stringify(validation.issues)), validationVersion: validation.version,
-        } : {}),
+        // The saved result now describes the actual approved value, not the
+        // earlier generator output. The original source/translation is kept.
+        validatedAt: now, validationPassed: validation.passed,
+        validationErrors: validation.errorCount, validationWarnings: validation.warningCount,
+        validationIssues: JSON.parse(JSON.stringify(validation.issues)), validationVersion: validation.version,
 
         approvedAt: now,
 
@@ -150,6 +123,46 @@ export class TranslationHumanReviewService {
 
       include: this.itemInclude(),
     });
+  }
+
+  // Read-only preflight of the exact editor value; approval revalidates.
+  async check(shopifyDomain: string, jobId: string, itemId: string, body: ApproveTranslationItemDto) {
+    const item = await this.findItem(shopifyDomain, jobId, itemId);
+    if (!['VALIDATED','NEEDS_REVIEW'].includes(item.status)) {
+      throw new BadRequestException('Translation item is not open for review.');
+    }
+    const value = body.approvedValue ?? item.translatedValue ?? '';
+    return this.validateValue(shopifyDomain, item, value);
+  }
+
+  private async validateValue(shopifyDomain: string, item: Awaited<ReturnType<TranslationHumanReviewService['findItem']>>, approvedValue: string) {
+    const glossaryRules = this.glossary
+      ? await this.glossary.resolveRulesForText(
+          shopifyDomain,
+          item.job.sourceLocale,
+          item.job.targetLocale,
+          item.sourceValue,
+        )
+      : [];
+
+    return this.validator.validate({
+      sourceValue: item.sourceValue,
+
+      translatedValue: approvedValue,
+
+      sourceLocale: item.job.sourceLocale,
+
+      targetLocale: item.job.targetLocale,
+
+      contentType: item.field.type,
+
+      resourceType: item.field.resource.resourceType,
+
+      fieldKey: item.field.key,
+
+      glossaryRules,
+    });
+
   }
 
   async reject(

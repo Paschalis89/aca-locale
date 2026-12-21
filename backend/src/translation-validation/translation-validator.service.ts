@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-import { analyzeGlossaryText, glossaryTermSpans, glossaryRuleMode, glossaryAllowedTargets, glossaryTermMatches } from '../glossary/glossary-rule.utils.js';
+import { analyzeGlossaryText, glossaryTermSpans, glossaryRuleMode, glossaryAllowedTargets, glossaryTermMatches, glossaryVisibleText, decodeGlossaryEntity } from '../glossary/glossary-rule.utils.js';
 import { inspectShopifyHtml } from './html-safety.js';
 
 import type {
@@ -11,7 +11,7 @@ import type {
 
 @Injectable()
 export class TranslationValidatorService {
-  private readonly version = 'deterministic-v5-linguistic-profile';
+  private readonly version = 'deterministic-v6-visible-text';
 
   validate(input: TranslationValidationInput): TranslationValidationResult {
     const issues: TranslationValidationIssue[] = [];
@@ -84,7 +84,8 @@ export class TranslationValidatorService {
 
     issues: TranslationValidationIssue[],
   ) {
-    const analysis = analyzeGlossaryText(input.glossaryRules ?? [], source, input.targetLocale);
+    const visibleTarget = glossaryVisibleText(translated);
+    const analysis = analyzeGlossaryText(input.glossaryRules ?? [], glossaryVisibleText(source), input.targetLocale);
     for (const hit of analysis.conflicts) {
       issues.push({
         code: 'GLOSSARY_RULE_CONFLICT', severity: 'ERROR',
@@ -97,7 +98,7 @@ export class TranslationValidatorService {
     for (const hit of analysis.selected) {
       const rule = hit.rule;
       if (rule.ruleType === 'FORBIDDEN_TRANSLATION') {
-        if (rule.targetTerm && glossaryTermMatches(translated, rule.targetTerm, rule.caseSensitive) &&
+        if (rule.targetTerm && glossaryTermMatches(visibleTarget, rule.targetTerm, rule.caseSensitive) &&
             !issues.some(i => i.code === 'GLOSSARY_FORBIDDEN_TERM_USED' && i.glossaryEntryId === rule.id)) {
           issues.push({ code: 'GLOSSARY_FORBIDDEN_TERM_USED', severity: 'ERROR',
             message: `Glossary forbids "${rule.targetTerm}" for source term "${rule.sourceTerm}".`,
@@ -127,14 +128,15 @@ export class TranslationValidatorService {
     // an exact rule cannot also satisfy a distinct flexible rule.
     const groups = [...requirements.values()].sort((a,b)=>Number(a.flexible)-Number(b.flexible)||a.terms.length-b.terms.length);
     for (const {terms,count,rule,flexible,compoundBoundary} of groups) {
-      const spans = glossaryTermSpans(translated,terms,rule.caseSensitive,compoundBoundary);
+      const spans = glossaryTermSpans(visibleTarget,terms,rule.caseSensitive,compoundBoundary);
       const available = flexible ? spans.filter(s=>!used.some(u=>u.start<s.end&&s.start<u.end)) : spans;
       used.push(...available.slice(0,count));
       if (available.length < count) {
         issues.push({
           code: rule.ruleType === 'DO_NOT_TRANSLATE' ? 'GLOSSARY_PROTECTED_TERM_CHANGED' : 'GLOSSARY_REQUIRED_TERM_MISSING',
-          severity: 'ERROR', message: `Glossary requires ${count} occurrence(s) of ${terms.map(t=>JSON.stringify(t)).join(' or ')}.`,
-          expected: terms, actual: [], glossaryEntryId: rule.id, sourceTerm: rule.sourceTerm, targetTerm: rule.targetTerm,
+          severity: 'ERROR', message: `Glossary requires ${count} occurrence(s) of ${terms.map(t=>JSON.stringify(t)).join(' or ')}; found ${available.length}, missing ${count-available.length}.`,
+          expected: terms, actual: available.map(span=>visibleTarget.slice(span.start,span.end)),
+          expectedCount:count, actualCount:available.length, missingCount:count-available.length, glossaryEntryId: rule.id, sourceTerm: rule.sourceTerm, targetTerm: rule.targetTerm,
         });
       }
     }
@@ -296,9 +298,11 @@ export class TranslationValidatorService {
      * separators does not trigger an
      * unnecessary warning.
      */
-    const expected = source.match(/\d+/g) ?? [];
-
-    const actual = translated.match(/\d+/g) ?? [];
+    // HTML character-reference code points are not numeric content.
+    // Preserve all other numeric tokens (including technical attributes).
+    const numbers = (value:string) => value.replace(/&(?:#[0-9]+|#x[0-9a-f]+);/gi, token=>decodeGlossaryEntity(token) ?? token).match(/\d+/g) ?? [];
+    const expected = numbers(source);
+    const actual = numbers(translated);
 
     if (!this.sameMultiset(expected, actual)) {
       issues.push({
