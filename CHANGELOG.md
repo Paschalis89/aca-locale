@@ -1,3 +1,10 @@
+## R4.8A.12K — Disponibilità dei campi e collegamenti Shopify
+
+- Scansione e Lavori distinguono testi disponibili, assegnati, URL esclusi, sorgenti vuote e traduzioni esistenti. I conteggi seguono il negozio, la lingua e il prodotto selezionati.
+- Dettaglio paginato con titoli, motivi e copertura dei testi separata dalla copertura della scansione.
+- Collegamenti alle risorse in Scansione, Lavori e Revisione. L'anteprima del negozio usa i dati pubblici di Shopify e le lingue dei mercati attivi. Per i temi è disponibile l'editor.
+- Nessuna migrazione o nuova dipendenza. Approvazione, pubblicazione e automazioni conservano le protezioni esistenti.
+
 ## R4.8A.12J — Translation Review Studio
 
 - Redesign the unified editorial queue with filtered database counts, priority sorting, readable synchronized resource titles and exact job/item navigation.

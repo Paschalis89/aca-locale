@@ -28,6 +28,88 @@ export class TranslationJobsService {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  // Called in the same tenant/locale scope by preview and admission.
+  private fieldScope(shopId: string, sourceLocale: string, resourceTypes: string[], product?: string) {
+    return {
+      sourceLocale, deletedAt: null,
+      resource: {
+        shopId, deletedAt: null, resourceType: { in: resourceTypes },
+        ...(product ? { shopifyResourceId: product } : {}),
+      },
+    };
+  }
+
+  async availability(shopifyDomain: string, query: {
+    locale?: string; type?: string; product?: string; group?: string; page?: string;
+  }) {
+    const { locale, type, product, group = 'all', page = '1' } = query;
+    if (typeof locale !== 'string' || !/^[a-zA-Z0-9_-]{2,35}$/.test(locale) ||
+        typeof type !== 'string' || !['PRODUCT','COLLECTION','ARTICLE','BLOG','PAGE','METAOBJECT'].includes(type) ||
+        (product !== undefined && (type !== 'PRODUCT' || typeof product !== 'string' ||
+          !/^gid:\/\/shopify\/Product\/[1-9]\d{0,19}$/.test(product))) ||
+        typeof page !== 'string' || !/^[1-9]\d{0,6}$/.test(page) ||
+        !['all','available','assigned','uri','translated','empty'].includes(group)) {
+      throw new BadRequestException('Invalid availability scope.');
+    }
+    const shop = await this.prisma.shop.findUnique({
+      where: { shopifyDomain }, select: { id: true, sourceLocale: true,
+        languages: { select: { language: { select: { locale: true } } } } },
+    });
+    if (!shop) throw new NotFoundException('Shop is not registered.');
+    const source = shop.sourceLocale;
+    if (!source || source === locale || !shop.languages.some(row => row.language.locale === locale)) {
+      throw new BadRequestException('Invalid availability locale.');
+    }
+    return this.prisma.$transaction(async tx => {
+      const field = this.fieldScope(shop.id, source, [type], product);
+      const where = { targetLocale: locale, field };
+      // Only fetch candidate signatures. Large translated bodies stay in PostgreSQL.
+      const pending = await tx.translationState.findMany({
+        where: { ...where, status: { in: ['MISSING','OUTDATED'] } },
+        select: { status: true, field: { select: { id: true, sourceDigest: true, type: true } } },
+        orderBy: [{ updatedAt: 'asc' }, { fieldId: 'asc' }],
+      });
+      const texts = pending.filter(s => s.field.type !== 'URI');
+      const available = new Set((await this.filterUnclaimedSnapshots(tx, shop.id, locale, texts))
+        .map(row => row.field.id));
+      const translated = await tx.translationState.count({ where: { ...where, status: 'TRANSLATED' } });
+      const translatedText = await tx.translationState.count({
+        where: { ...where, status: 'TRANSLATED', field: { ...field, type: { not: 'URI' } } },
+      });
+      const empty = await tx.translationState.count({ where: { ...where, status: 'EMPTY_SOURCE' } });
+      const counts = { available: available.size, assigned: texts.length - available.size,
+        uri: pending.length - texts.length, translated, empty };
+      const categories = new Map(pending.map(({field: f}) => [f.id,
+        f.type === 'URI' ? 'uri' : available.has(f.id) ? 'available' : 'assigned']));
+      const total = group === 'all' ? pending.length : counts[group as keyof typeof counts];
+      const size = 10;
+      const current = Math.min(Number(page), Math.max(1, Math.ceil(total / size)));
+      const offset = (current - 1) * size;
+      const history = group === 'translated' || group === 'empty';
+      const ids = history ? [] : pending.filter(s => group === 'all' || categories.get(s.field.id) === group)
+        .slice(offset, offset + size).map(s => s.field.id);
+      const rows = total ? await tx.translationState.findMany({
+        where: { ...where, ...(history ? { status: group === 'empty' ? 'EMPTY_SOURCE' as const : 'TRANSLATED' as const }
+          : { fieldId: { in: ids } }) },
+        orderBy: [{ updatedAt: 'asc' }, { fieldId: 'asc' }],
+        skip: history ? offset : 0, take: size,
+        select: { status: true, field: { select: {
+          id: true, key: true, resource: { select: { shopifyResourceId: true,
+            fields: { where: { key: 'title', sourceLocale: source, deletedAt: null },
+              select: { sourceValue: true }, take: 1 } } },
+        } } },
+      }) : [];
+      const denominator = translatedText + texts.length;
+      return { type, locale, product: product ?? null, source, group, counts, translatedText,
+        textTotal: denominator, page: current, pages: Math.ceil(total / size), total,
+        fields: rows.map(({field: f, status}) => ({
+          id: f.id, key: f.key, status, category: categories.get(f.id) ?? group,
+          gid: f.resource.shopifyResourceId, title: f.resource.fields[0]?.sourceValue.slice(0,160) ?? null,
+        })),
+      };
+    }, { isolationLevel: 'RepeatableRead', timeout: 15000 });
+  }
+
   async create(
     shopifyDomain: string,
 
@@ -121,27 +203,8 @@ export class TranslationJobsService {
           ],
 
           field: {
-            sourceLocale,
-
-            deletedAt: null,
-
-            type: {
-              not: 'URI',
-            },
-
-            resource: {
-              shopId: shop.id,
-
-              resourceType: {
-                in: resourceTypes,
-              },
-
-              ...(shopifyProductId ? { shopifyResourceId: shopifyProductId } : {}),
-
-              deletedAt: null,
-            },
-
-
+            ...this.fieldScope(shop.id, sourceLocale, resourceTypes, shopifyProductId),
+            type: { not: 'URI' },
           },
         },
 
@@ -1402,6 +1465,7 @@ export class TranslationJobsService {
                 select: {
                   resourceType: true,
 
+                  fields: { where: { key: 'title', deletedAt: null }, select: { sourceValue: true }, take: 1 },
                   shopifyResourceId: true,
                 },
               },

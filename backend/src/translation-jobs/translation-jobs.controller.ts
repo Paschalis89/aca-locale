@@ -125,6 +125,15 @@ export class TranslationJobsController {
    * cross-tenant operational metadata, so it is deliberately removed.
    */
 
+  @Get('fields/availability')
+  @ApiOperation({ summary: 'Read translation availability without enqueueing a job' })
+  availability(@CurrentShop() shop: ShopifyAuthContext,
+    @Query('locale') locale?: string, @Query('type') type?: string,
+    @Query('product') product?: string, @Query('group') group?: string,
+    @Query('page') page?: string) {
+    return this.translationJobsService.availability(shop.shopDomain, { locale, type, product, group, page });
+  }
+
   @Get('review/queue')
   @ApiOperation({ summary: 'Paginated translation review queue for the authenticated shop' })
   reviewQueue(
