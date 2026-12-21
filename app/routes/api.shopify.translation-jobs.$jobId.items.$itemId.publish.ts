@@ -1,6 +1,7 @@
 import type {
   ActionFunctionArgs,
 } from "react-router";
+import { revisionTargetMatches } from "../lib/manual-revision-publication.server";
 import { verifySourceIdentity } from "../lib/shopify-source-identity";
 
 import {
@@ -234,6 +235,11 @@ export async function action({
       );
     }
 
+    const prepared = await preparationResponse.json();
+    if (prepared.alreadyPublished || prepared.value !== item.approvedValue || prepared.sourceDigest !== item.sourceDigest) {
+      return Response.json({message:"Approval changed. Refresh the review before publishing."}, {status:409});
+    }
+
     /*
      * 2. Read the CURRENT source digest
      * directly from Shopify.
@@ -366,9 +372,29 @@ export async function action({
       ),
     );
 
+    if (prepared.revisionTarget && !revisionTargetMatches(
+      prepared.revisionTarget.expectedTargetDigest,
+      resourceJson.data?.translatableResource?.translations,
+      fieldKey, job.targetLocale, item.approvedValue,
+    )) {
+      return Response.json({message:"La traduzione su Shopify è cambiata dopo la riapertura. Nessuna sovrascrittura: verifica il contenuto e la scansione.",code:"REVISION_TARGET_CHANGED"}, {status:409});
+    }
+
     let publication: any = null;
 
     if (!alreadyExistsOnShopify) {
+      // Re-read local eligibility after the live Shopify read. This closes the
+      // usual stale approval window when a merchant reopens a proposal.
+      const currentApproval = await fetch(
+        `${backendUrl}/api/v1/translations/jobs/${encodeURIComponent(jobId)}/items/${encodeURIComponent(itemId)}/publication/prepare`,
+        { method: "POST", headers: { Authorization: authorization } },
+      );
+      if (!currentApproval.ok) return new Response(await currentApproval.text(), { status: currentApproval.status, headers: { "Content-Type": "application/json" } });
+      const latest = await currentApproval.json();
+      if (latest.alreadyPublished || latest.value !== item.approvedValue || latest.sourceDigest !== item.sourceDigest ||
+          JSON.stringify(latest.revisionTarget ?? null) !== JSON.stringify(prepared.revisionTarget ?? null)) {
+        return Response.json({message:"Approval changed. Refresh the review before publishing."}, {status:409});
+      }
       const registerResponse =
       await admin.graphql(
         `#graphql

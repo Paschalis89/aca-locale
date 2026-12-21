@@ -86,3 +86,17 @@ describe('TranslationHumanReviewService glossary integration', () => {
     );
   });
 });
+
+describe('manual reopened approval',()=>{
+  it('records technical validation of the new approved value, without publication',async()=>{
+    const item={id:'new',status:'NEEDS_REVIEW',translatedValue:'Old EN',sourceValue:'IT',regeneratedFromItemId:'old',provider:null,updatedAt:new Date(),job:{sourceLocale:'it',targetLocale:'en'},field:{type:'TEXT',key:'title',resource:{resourceType:'PRODUCT'}}};
+    const prisma={translationJobItem:{findFirst:vi.fn().mockResolvedValue(item),update:vi.fn().mockResolvedValue({status:'APPROVED'})}};
+    const validator={validate:vi.fn().mockReturnValue({passed:true,version:'v',errorCount:0,warningCount:0,issues:[]})};
+    const service=new TranslationHumanReviewService(prisma as any,validator as any);
+    await service.approve('test.myshopify.com','job','new',{approvedValue:'New EN'});
+    expect(validator.validate).toHaveBeenCalledWith(expect.objectContaining({translatedValue:'New EN'}));
+    const data=prisma.translationJobItem.update.mock.calls[0][0].data;
+    expect(data).toMatchObject({status:'APPROVED',approvedValue:'New EN',validationPassed:true,validationVersion:'v'});
+    expect(data).not.toHaveProperty('publishedAt');
+  });
+});

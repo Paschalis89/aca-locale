@@ -119,7 +119,26 @@ export class TranslationPublicationService {
       });
     }
 
+    // A manually reopened translation carries the previous target snapshot.
+    // The existing Shopify gateway checks it against the live global translation.
+    let revisionTarget: { expectedTargetDigest: string | null } | undefined;
+    if (item.regeneratedFromItemId) {
+      const revision = await this.prisma.translationWorkspaceEvent.findFirst({
+        where: { shopId: item.job.shopId, workId: item.jobId, field: item.id, action: 'REVISE', kind: 'STANDARD' },
+        select: { note: true },
+      });
+      if (revision) {
+        try {
+          const note = JSON.parse(revision.note ?? '');
+          if (note.previousItemId !== item.regeneratedFromItemId ||
+              !(note.expectedTargetDigest === null || (typeof note.expectedTargetDigest === 'string' && /^[a-f0-9]{64}$/.test(note.expectedTargetDigest)))) throw new Error();
+          revisionTarget = { expectedTargetDigest: note.expectedTargetDigest };
+        } catch { throw new ConflictException('Revision target snapshot unavailable.'); }
+      }
+    }
+
     return {
+      ...(revisionTarget ? { revisionTarget } : {}),
       itemId: item.id,
 
       jobId: item.jobId,
@@ -173,7 +192,7 @@ export class TranslationPublicationService {
     return this.prisma.$transaction(async (tx) => {
       await tx.translationJobItem.update({
         where: {
-          id: item.id,
+          id: item.id, status: 'APPROVED', updatedAt: item.updatedAt,
         },
 
         data: {
@@ -281,6 +300,7 @@ export class TranslationPublicationService {
         job: {
           select: {
             id: true,
+            shopId: true,
 
             sourceLocale: true,
 

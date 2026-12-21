@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -45,6 +46,13 @@ export class WorkspaceLifecycleService {
   async act(auth: ShopifyAuthContext, input: unknown) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BadRequestException('Invalid workspace action.');
     const { kind, workId, action, field, note } = input as Record<string, unknown>;
+    if (action === 'REVISE') {
+      if (kind !== 'STANDARD' || typeof workId !== 'string' || typeof field !== 'string' ||
+          !/^[a-zA-Z0-9_-]{1,100}$/.test(workId) || !/^[a-zA-Z0-9_-]{1,100}$/.test(field)) {
+        throw new BadRequestException('Invalid workspace action.');
+      }
+      return this.revise(auth, workId, field);
+    }
     if ((kind !== 'STANDARD' && kind !== 'THEME') ||
         typeof workId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(workId) ||
         (action !== 'ARCHIVE' && action !== 'RESTORE' && action !== 'DISCARD') ||
@@ -125,4 +133,68 @@ export class WorkspaceLifecycleService {
       return { changed: true, event };
     });
   }
+  // Create a separate, manual-only review item; never rewrite a published snapshot.
+  async revise(auth: ShopifyAuthContext, workId: string, itemId: string) {
+    const shop = await this.shop(auth.shopDomain);
+    return this.prisma.$transaction(async tx => {
+      const job = await tx.translationJob.findFirst({where:{id:workId,shopId:shop.id}});
+      if (!job) throw new NotFoundException('Work not found.');
+      await lockTranslationScope(tx, shop.id, job.targetLocale);
+      const item = await tx.translationJobItem.findFirst({
+        where:{id:itemId,jobId:workId,job:{shopId:shop.id}},
+        include:{field:{include:{resource:true}},publicationDecision:true},
+      });
+      if (!item) throw new NotFoundException('Proposal not found.');
+      if (!terminal.includes(job.status) || !['APPROVED','PUBLISHED'].includes(item.status) ||
+          !item.approvedAt || !item.approvedValue?.trim() || item.aiReviewErrorMessage === 'AI_REVIEW_IN_PROGRESS' ||
+          item.publicationDecision?.decision === 'IN_PROGRESS') {
+        throw new ConflictException('Revision requires an idle approved or published translation.');
+      }
+      // A reopened approval must not race with background approval or publication.
+      const [policy,settings] = await Promise.all([
+        tx.automationPolicy.findUnique({where:{shopId:shop.id}}),
+        tx.shopSettings.findUnique({where:{shopId:shop.id}}),
+      ]);
+      if (!settings?.requireHumanReview || settings.autoTranslate || settings.autoPublish || settings.enableAiReview ||
+          policy?.enabled || policy?.autoApprove || policy?.autoPublish || policy?.lockedUntil) {
+        throw new ConflictException('Disable automation and enable mandatory human review before reopening.');
+      }
+      const f=item.field;
+      if (f.deletedAt || f.resource.deletedAt || f.resource.shopId!==shop.id ||
+          f.sourceDigest!==item.sourceDigest || f.sourceLocale!==job.sourceLocale ||
+          f.type==='URI') throw new ConflictException('Source changed or excluded. Rescan before reopening.');
+      const current = await tx.translationState.findUnique({where:{fieldId_targetLocale:{fieldId:item.fieldId,targetLocale:job.targetLocale}}});
+      if (!current || (item.status==='PUBLISHED' && (current.status!=='TRANSLATED' || current.translatedValue!==item.approvedValue))) {
+        throw new ConflictException('This publication is no longer the recorded current translation. Rescan before reopening.');
+      }
+      const competing = await tx.translationJobItem.findFirst({where:{
+        id:{not:item.id},fieldId:item.fieldId,job:{shopId:shop.id,targetLocale:job.targetLocale},
+        OR:[{status:{in:['PENDING','GENERATING','GENERATED','VALIDATED','NEEDS_REVIEW','APPROVED']}},
+          {status:'PUBLISHED',publishedAt:{gt:item.publishedAt??item.approvedAt}}]
+      },select:{id:true}});
+      if (competing) throw new ConflictException('Another current proposal exists. Open its review or resolve it first.');
+      if (item.status==='APPROVED') {
+        // Retain original approval metadata and value for audit; revoke its eligibility.
+        const revoked=await tx.translationJobItem.updateMany({
+          where:{id:item.id,jobId:job.id,status:'APPROVED',updatedAt:item.updatedAt,publishedAt:null},
+          data:{status:'REJECTED'},
+        });
+        if (revoked.count!==1) throw new ConflictException('Proposal changed. Refresh and retry.');
+      }
+      const now=new Date();
+      const next=await tx.translationJob.create({data:{
+        shopId:shop.id,sourceLocale:job.sourceLocale,targetLocale:job.targetLocale,status:'COMPLETED',origin:'MANUAL',
+        totalItems:1,completedItems:1,startedAt:now,completedAt:now,
+        items:{create:{fieldId:item.fieldId,sourceDigest:item.sourceDigest,sourceValue:item.sourceValue,
+          translatedValue:item.approvedValue,status:'NEEDS_REVIEW',regeneratedFromItemId:item.id}},
+      },select:{id:true,items:{select:{id:true}}}});
+      // Store only IDs and a hash of the current target (never its content) for overwrite protection.
+      const expectedTargetDigest=current.translatedValue==null?null:createHash('sha256').update(current.translatedValue).digest('hex');
+      await tx.translationWorkspaceEvent.create({data:{shopId:shop.id,kind:'STANDARD',workId:next.id,
+        field:next.items[0].id,action:'REVISE',actorId:auth.userId??null,
+        note:JSON.stringify({previousJobId:job.id,previousItemId:item.id,previousStatus:item.status,expectedTargetDigest})}});
+      return {changed:true,jobId:next.id,itemId:next.items[0].id};
+    },{maxWait:10000,timeout:30000});
+  }
+
 }

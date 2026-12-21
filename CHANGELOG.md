@@ -1,3 +1,10 @@
+## R4.8A.12N — Operations Studio & revision lifecycle
+
+- Dashboard operativo con anomalie registrate, contatori, cronologia provider e collegamenti a Lavori, Eventi, Consumi.
+- Riapertura manuale delle traduzioni standard approvate o pubblicate: nuova proposta locale da approvare; storico conservato, approvazione precedente revocata se non pubblicata.
+- Protezione della versione sorgente e della traduzione globale registrata su Shopify prima di sostituirla. Nessuna pubblicazione al momento della riapertura.
+- Correzione del controllo baseline nello script di deploy 12M. Nessuna migrazione o nuova dipendenza.
+
 ## R4.8A.12M — International SEO Studio
 
 - Analisi editoriale dei campi SEO salvati dall'ultima scansione, per lingua, con copertura, filtri e priorità.

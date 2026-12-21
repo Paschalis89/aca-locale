@@ -133,6 +133,13 @@ export class TranslationHumanReviewService {
         status: 'APPROVED',
 
         approvedValue,
+        // A reopened manual item has no provider validation to inherit.
+        // Persist the actual deterministic result for its approved value.
+        ...(item.regeneratedFromItemId && !item.provider ? {
+          validatedAt: now, validationPassed: validation.passed,
+          validationErrors: validation.errorCount, validationWarnings: validation.warningCount,
+          validationIssues: JSON.parse(JSON.stringify(validation.issues)), validationVersion: validation.version,
+        } : {}),
 
         approvedAt: now,
 
@@ -214,6 +221,8 @@ export class TranslationHumanReviewService {
         `Translation item cannot be regenerated from status "${item.status}".`,
       );
     }
+
+    if (item.approvedAt || item.publishedAt || (item.regeneratedFromItemId && !item.provider)) throw new BadRequestException('Historical approvals and manual revisions cannot be regenerated.');
 
     /*
      * Prevent double-clicks from creating

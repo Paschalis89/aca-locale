@@ -6,6 +6,7 @@ const service = read('backend/src/operations/operations.service.ts');
 const controller = read('backend/src/operations/operations.controller.ts');
 const gateway = read('app/routes/api.backend.operations.ts');
 const ui = read('app/routes/app._index.tsx');
+const studio = read('app/lib/operations-studio.tsx');
 
 test('operations endpoint authenticates Shopify ID token and takes tenant from verified context', () => {
   assert.match(controller, /@UseGuards\(ShopifyAuthGuard\)/);
@@ -35,6 +36,7 @@ test('web gateway denies missing token, does not cache and has timeout', () => {
 test('dashboard has an operations tab, manual refresh and safe no-data messaging', () => {
   assert.match(ui, /id: "operations", label: "Operations"/);
   assert.match(ui, /activeTab === "operations"/);
-  assert.match(ui, /Refresh snapshot/);
-  assert.match(ui, /Availability is unknown/);
+  assert.match(ui, /<OperationsStudio/);
+  assert.match(studio, /Refresh data/);
+  assert.match(studio, /Availability unknown/);
 });

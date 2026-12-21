@@ -4,7 +4,7 @@ set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 BASE=11c196a
 test "$(git rev-parse HEAD^ | cut -c1-7)" = "$BASE"
-test "$(git rev-parse HEAD^{tree})" = '305b8ac4ad8597df3908736d01f3962b527dfc96'
+test "$(git rev-parse HEAD^1^{tree})" = '305b8ac4ad8597df3908736d01f3962b527dfc96'
 test "$(git log -1 --format=%s HEAD^)" = 'feat(locale): manage work archives and review proposals (R4.8A.12L)'
 SUBJECT='feat(locale): add international SEO studio (R4.8A.12M)'
 trap 'echo "[STOP] Inspect failing step, compose status and migration status. Do not enable automation or repeat a Shopify mutation; no automatic rollback." >&2' ERR

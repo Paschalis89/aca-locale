@@ -1,6 +1,6 @@
 export type WorkKind = "STANDARD" | "THEME";
 export type WorkFilter = "CURRENT" | "ARCHIVED" | "ALL";
-export type WorkspaceEvent = { id: number; kind: WorkKind; workId: string; action: "ARCHIVE" | "RESTORE" | "DISCARD"; field?: string | null; note?: string | null; createdAt: string };
+export type WorkspaceEvent = { id: number; kind: WorkKind; workId: string; action: "ARCHIVE" | "RESTORE" | "DISCARD" | "REVISE"; field?: string | null; note?: string | null; createdAt: string };
 export type WorkspaceData = { archived: Array<Pick<WorkspaceEvent,"kind"|"workId"|"action"|"createdAt">>; events: WorkspaceEvent[]; counts: Record<string,Record<string,number>> };
 export const workKey = (kind: WorkKind, id: string) => JSON.stringify([kind,id]);
 export const matchesArchive = (filter: WorkFilter, archived: boolean) => filter === "ALL" || archived === (filter === "ARCHIVED");
@@ -39,6 +39,11 @@ export function workspaceErrorMessage(message:string, italian:boolean) {
     "Draft changed. Refresh and retry.":"La bozza è cambiata. Aggiorna la coda e riprova.",
     "Draft is being translated.":"La bozza è in traduzione.",
     "Draft unavailable.":"Bozza non disponibile.",
+    "Revision requires an idle approved or published translation.":"La riapertura richiede una traduzione approvata o pubblicata, non in elaborazione.",
+    "Disable automation and enable mandatory human review before reopening.":"Disattiva le automazioni e riattiva la revisione umana obbligatoria prima di riaprire.",
+    "Source changed or excluded. Rescan before reopening.":"La sorgente è cambiata o è esclusa. Esegui una nuova scansione.",
+    "This publication is no longer the recorded current translation. Rescan before reopening.":"Questa pubblicazione non corrisponde al testo attualmente registrato. Esegui una scansione.",
+    "Another current proposal exists. Open its review or resolve it first.":"Esiste già una proposta per questo campo e lingua. Aprila in Revisione o risolvila prima.",
     "Workspace unavailable.":"Archivio non disponibile. Riprova dopo aver aggiornato.",
   };
   return translations[message]??message;

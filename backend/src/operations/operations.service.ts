@@ -17,13 +17,19 @@ export class OperationsService {
     const staleCutoff = new Date(now.getTime() - 30 * 60 * 1000);
     const shopId = shop.id;
     const [jobsFailed, jobsStaleRunning, jobsDueRetry, itemsFailed,
-      webhooksFailed, webhooksStaleProcessing, providerRows] = await Promise.all([
+      webhooksFailed, webhooksStaleProcessing, incidentJobs, incidentWebhooks, providerRows] = await Promise.all([
       this.prisma.translationJob.count({ where: { shopId, status: 'FAILED' } }),
       this.prisma.translationJob.count({ where: { shopId, status: 'RUNNING', updatedAt: { lt: staleCutoff } } }),
       this.prisma.translationJob.count({ where: { shopId, automationNextRetryAt: { lte: now }, automationCompletedAt: null } }),
       this.prisma.translationJobItem.count({ where: { job: { shopId }, status: 'FAILED' } }),
       this.prisma.translationChangeEvent.count({ where: { shopId, status: 'FAILED' } }),
       this.prisma.translationChangeEvent.count({ where: { shopId, status: 'PROCESSING', updatedAt: { lt: staleCutoff } } }),
+      this.prisma.translationJob.findMany({where:{shopId,OR:[
+        {status:'FAILED'}, {status:'RUNNING',updatedAt:{lt:staleCutoff}},
+        {automationNextRetryAt:{lte:now},automationCompletedAt:null}, {items:{some:{status:'FAILED'}}},
+      ]},orderBy:[{updatedAt:'desc'},{id:'desc'}],take:20,select:{id:true,status:true,targetLocale:true,failedItems:true,updatedAt:true,automationNextRetryAt:true}}),
+      this.prisma.translationChangeEvent.findMany({where:{shopId,OR:[{status:'FAILED'},{status:'PROCESSING',updatedAt:{lt:staleCutoff}}]},
+        orderBy:[{updatedAt:'desc'},{id:'desc'}],take:20,select:{id:true,status:true,topic:true,resourceType:true,attempts:true,updatedAt:true}}),
       this.prisma.translationUsageEvent.groupBy({
         by: ['provider', 'success'], where: { shopId, createdAt: { gte: cutoff24h } },
         _count: { _all: true },
@@ -64,6 +70,7 @@ export class OperationsService {
       snapshotAt: now.toISOString(), periodHours: 24, staleThresholdMinutes: 30,
       shop: { jobsFailed, jobsStaleRunning, jobsDueRetry, itemsFailed, webhooksFailed, webhooksStaleProcessing },
       providers: providerList, errors24h: totalErrors24h,
+      incidents: {jobs:incidentJobs,webhooks:incidentWebhooks},
       state: blocking > 0 || providerList.some((row) => row.state === 'DEGRADED') ? 'DEGRADED'
         : providerList.some((row) => row.state === 'RECOVERED') ? 'RECOVERED'
         : providerList.length === 0 ? 'UNKNOWN' : 'HEALTHY',

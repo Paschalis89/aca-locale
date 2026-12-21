@@ -1,3 +1,4 @@
+import { OperationsStudio, type OperationsSnapshot } from "../lib/operations-studio";
 import { canArchive, canDiscard, groupRows, matchesArchive, reviewLinks, workKey, workspaceErrorMessage, type WorkFilter, type WorkKind, type WorkspaceData } from "../lib/workspace-lifecycle";
 import { Availability, ResourceLinks, useAvailability } from "../lib/scan-availability";
 import { useLoaderData } from "react-router";
@@ -163,18 +164,6 @@ type AiBudgetSummary = {
   failureHistoryTruncated?: boolean;
   byProvider: Array<{ provider: string; events: number; failed: number; unpriced: number; estimatedCostUsd: number }>;
   byModel: Array<{ provider: string; model: string; events: number; failed: number; estimatedCostUsd: number }>;
-};
-
-type OperationsSnapshot = {
-  snapshotAt: string;
-  periodHours: number;
-  staleThresholdMinutes: number;
-  state: "HEALTHY" | "RECOVERED" | "DEGRADED" | "UNKNOWN";
-  errors24h: number;
-  shop: { jobsFailed: number; jobsStaleRunning: number; jobsDueRetry: number; itemsFailed: number; webhooksFailed: number; webhooksStaleProcessing: number };
-  providers: Array<{ provider: string; successes24h: number; errors24h: number; lastSuccessAt: string | null; lastErrorAt: string | null; state: "HEALTHY" | "RECOVERED" | "DEGRADED" }>;
-  advisoryOnly: boolean;
-  note: string;
 };
 
 type AutomationMonitor = {
@@ -1573,7 +1562,7 @@ export default function Index() {
           const response = (error as {responseData?: {validation?: {issues?: Array<{message?:string;code?:string}>}}})?.responseData;
           const issues = Array.isArray(response?.validation?.issues) ? response.validation.issues.slice(0,8).map(issue => issue.message ?? issue.code ?? "").filter(Boolean) : [];
           const translated = language === "it" && message === "The approved translation failed deterministic validation." ? "Il testo modificato non ha superato la validazione tecnica." : message;
-          setReviewActionError([key==="reject-item"?workspaceErrorMessage(translated,language==="it"):translated,...issues].join(" · "));
+          setReviewActionError([["reject-item","reopen-review"].includes(key)?workspaceErrorMessage(translated,language==="it"):translated,...issues].join(" · "));
           throw error;
         }
       }, message);
@@ -1967,6 +1956,21 @@ export default function Index() {
         await apiCall("/api/backend/translation-workspace",{method:"POST",body:JSON.stringify({kind,workId,action:"DISCARD",field,note})},false);
         setReviewEditor(null); setReviewSelection(next??""); refreshReview(); void loadJobs();
         setReviewFeedback(language==="it"?"Proposta scartata. Storico conservato.":"Proposal discarded. History retained.");
+      }),
+    });
+  };
+  const reopenReview = () => {
+    if (!reviewReady || !workspaceReady || busyAction || !reviewItem || !focusedReviewJob || !["APPROVED","PUBLISHED"].includes(reviewItem.status)) return;
+    const item=reviewItem, job=focusedReviewJob;
+    setReviewConfirmation({
+      title:language==="it"?"Riapri in revisione":"Reopen for review",
+      text:item.status==="PUBLISHED"?(language==="it"?"Verrà creata una nuova proposta modificabile. Il testo pubblicato resta online finché non approvi e pubblichi la nuova versione.":"A new editable proposal will be created. The published text stays live until you approve and publish its replacement."):(language==="it"?"L’approvazione precedente verrà revocata e conservata nello storico. Potrai modificare il testo e approvarlo nuovamente. Nessuna pubblicazione.":"The previous approval is revoked and retained in history. Edit and approve the new proposal. Nothing published."),
+      action:language==="it"?"Riapri":"Reopen",
+      confirm:()=>runReviewAction("reopen-review",async()=>{
+        const result=await apiCall("/api/backend/translation-workspace",{method:"POST",body:JSON.stringify({kind:"STANDARD",workId:job.id,field:item.id,action:"REVISE"})},false);
+        if (!result?.jobId || !result?.itemId) throw new Error("Revision unavailable.");
+        openStandardReview(result.jobId,result.itemId); refreshReview(); void loadJobs();
+        setReviewFeedback(language==="it"?"Nuova proposta pronta. Modifica e approva il testo.":"New proposal ready. Edit and approve the text.");
       }),
     });
   };
@@ -2539,10 +2543,11 @@ export default function Index() {
   const canApproveItem =
     reviewItem?.status === "VALIDATED" ||
     reviewItem?.status === "NEEDS_REVIEW";
-  const canRegenerateItem =
+  const manualRevision = !!reviewItem?.regeneratedFromItemId && !reviewItem.provider;
+  const canRegenerateItem = !manualRevision && (
     reviewItem?.status === "VALIDATED" ||
     reviewItem?.status === "NEEDS_REVIEW" ||
-    reviewItem?.status === "REJECTED";
+    (reviewItem?.status === "REJECTED" && !reviewItem.approvedAt && !reviewItem.publishedAt));
   const canPublishItem = reviewItem?.status === "APPROVED";
 
   const aiCoreReadiness = useMemo(() => createAiCoreReadiness({ config: aiConfiguration, providerHealth: aiProviderHealth, budget: aiBudget }), [aiConfiguration, aiProviderHealth, aiBudget]);
@@ -3315,55 +3320,11 @@ export default function Index() {
           <SeoStudio language={language} read={apiCall} onScan={()=>setActiveTab("scanner")} onReview={openStandardReview}/>
         ) : null}
 
-        {activeTab === "operations" ? (
-          <div className="aca-column-stack">
-            <Card title={uiTranslate("Operations & Health", language)} subtitle="Read-only, shop-scoped operational snapshot. Host infrastructure is monitored separately by the administrator CLI.">
-              <div className="aca-actions">
-                <button type="button" className="aca-btn" disabled={operationsLoading} onClick={() => void loadOperations()}>
-                  {operationsLoading ? 'Refreshing...' : 'Refresh snapshot'}
-                </button>
-              </div>
-              {operationsError ? <InfoCallout tone="orange"><UiText value="Unable to load operations:" /> {operationsError}</InfoCallout> : null}
-              {operations ? <>
-                <p style={mutedTextStyle}><UiText value="Overall status:" /> <strong style={{ color: operations.state === 'DEGRADED' ? ACA.danger : operations.state === 'RECOVERED' ? ACA.warning : ACA.success }}>{operations.state}</strong> <UiText value="· Snapshot:" /> {new Date(operations.snapshotAt).toLocaleString()} <UiText value="· Window:" /> {operations.periodHours}h</p>
-                <div className="aca-stat-grid-4">
-                  <MiniStat label={uiTranslate("Failed jobs", language)} value={String(operations.shop.jobsFailed)} />
-                  <MiniStat label={uiTranslate("Stale running", language)} value={String(operations.shop.jobsStaleRunning)} />
-                  <MiniStat label={uiTranslate("Due retries", language)} value={String(operations.shop.jobsDueRetry)} />
-                  <MiniStat label={uiTranslate("Failed items", language)} value={String(operations.shop.itemsFailed)} />
-                  <MiniStat label={uiTranslate("Failed webhooks", language)} value={String(operations.shop.webhooksFailed)} />
-                  <MiniStat label={uiTranslate("Stale webhooks", language)} value={String(operations.shop.webhooksStaleProcessing)} />
-                  <MiniStat label={uiTranslate("Provider errors (24h)", language)} value={String(operations.errors24h)} />
-                  <MiniStat label={uiTranslate("Providers observed", language)} value={String(operations.providers.length)} />
-                </div>
-                <div style={{ marginTop: 18 }}>
-                  <strong><UiText value="Provider activity (last 24 hours)" /></strong>
-                  {operations.providers.length ? (
-                    <div className="aca-ops-provider-grid">
-                      {operations.providers.map(provider => (
-                        <div className="aca-ops-provider-card" key={provider.provider}>
-                          <div className="aca-ops-provider-heading">
-                            <strong>{provider.provider}</strong>
-                            <span className={`aca-ops-provider-state aca-ops-provider-state--${provider.state.toLowerCase()}`}>{provider.state}</span>
-                          </div>
-                          <div className="aca-ops-provider-counts">
-                            <span><strong>{provider.successes24h}</strong> <UiText value="successful" /></span>
-                            <span><strong>{provider.errors24h}</strong> failed</span>
-                          </div>
-                          <div className="aca-ops-provider-dates">
-                            {provider.lastSuccessAt ? <span><UiText value="Last success:" /> {new Date(provider.lastSuccessAt).toLocaleString()}</span> : null}
-                            {provider.lastErrorAt ? <span><UiText value="Last error:" /> {new Date(provider.lastErrorAt).toLocaleString()}</span> : null}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : <p style={mutedTextStyle}><UiText value="No provider activity recorded within the last 24 hours. Availability is unknown." /></p>}
-                </div>
-                <p style={mutedTextStyle}>{operations.note} <UiText value="The CLI on the VPS separately reports Docker health, disk and backup freshness." /></p>
-              </> : !operationsLoading && !operationsError ? <p style={mutedTextStyle}><UiText value="Open this tab to retrieve a read-only snapshot." /></p> : null}
-            </Card>
-          </div>
-        ) : null}
+        {activeTab === "operations" ? <OperationsStudio language={language} snapshot={operations} loading={operationsLoading} error={operationsError} refresh={()=>void loadOperations()}
+          openJob={jobId=>{setArchiveFilter("ALL");setJobSearch(jobId);setJobStatusFilter("ALL");setJobOriginFilter("ALL");setJobsPage(1);setSelectedThemeDraftId(null);setSelectedJobId(jobId);setActiveTab("jobs");void loadJobDetail(jobId);}}
+          openJobs={()=>{setArchiveFilter("ALL");setJobSearch("");setJobStatusFilter("ALL");setJobOriginFilter("ALL");setJobsPage(1);setActiveTab("jobs");}}
+          openEvents={()=>{setAutomationView("events");setActiveTab("automations");}}
+          openUsage={()=>setActiveTab("usage")} openSettings={()=>setActiveTab("settings")}/> : null}
 
         {activeTab === "automations" ? (
           <div className="aca-automation-center aca-automation-v2">
@@ -3766,7 +3727,7 @@ export default function Index() {
                   <button type="button" className="aca-btn" disabled={jobsCurrentPage >= jobsTotalPages} onClick={() => setJobsPage(page => Math.min(jobsTotalPages, page + 1))}>{language === "it" ? "Successiva" : "Next"}</button>
                 </div>
                 {workspaceReady?<details className="aca-guided-technical"><summary>{language==="it"?"Registro attività locali (ultime 50)":"Local activity log (latest 50)"}</summary>
-                  {workspace.events.length?workspace.events.map(event=><div key={event.id} className="aca-workspace-event"><strong>{event.action==="ARCHIVE"?(language==="it"?"Archiviazione":"Archived"):event.action==="RESTORE"?(language==="it"?"Ripristino":"Restored"):(language==="it"?"Scarto proposta":"Discarded")}</strong> · {formatDateTime(event.createdAt)}<div className="aca-muted-small">{event.kind==="THEME"?"Tema":"Job"} · {event.workId}{event.field?` · ${event.field}`:""}{event.note?` · ${event.note}`:""}</div></div>):<p className="aca-muted-small">{language==="it"?"Nessuna attività registrata.":"No activity recorded."}</p>}
+                  {workspace.events.length?workspace.events.map(event=><div key={event.id} className="aca-workspace-event"><strong>{event.action==="ARCHIVE"?(language==="it"?"Archiviazione":"Archived"):event.action==="RESTORE"?(language==="it"?"Ripristino":"Restored"):event.action==="REVISE"?(language==="it"?"Nuova revisione":"New revision"):(language==="it"?"Scarto proposta":"Discarded")}</strong> · {formatDateTime(event.createdAt)}<div className="aca-muted-small">{event.kind==="THEME"?"Tema":"Job"} · {event.workId}{event.field?` · ${event.field}`:""}{event.note&&event.action!=="REVISE"?` · ${event.note}`:""}</div></div>):<p className="aca-muted-small">{language==="it"?"Nessuna attività registrata.":"No activity recorded."}</p>}
                 </details>:null}
               </Card>
 
@@ -4082,6 +4043,7 @@ export default function Index() {
                   <ReviewDifference before={reviewItem.translatedValue??""} after={reviewItem.aiReviewSuggestedTranslation} language={language}/>
                   {canApproveItem && readContextReview(reviewItem.aiReviewIssues)?.correction.state === "VALIDATED"?<button type="button" className="aca-btn aca-btn-primary" disabled={Boolean(busyAction)} onClick={()=>setReviewEditor({...editor,value:reviewItem.aiReviewSuggestedTranslation??""})}>{language==="it"?"Usa proposta IA nell’editor":"Use AI proposal in editor"}</button>:null}
                 </div>:null}
+                {manualRevision?<InfoCallout tone="blue">{language==="it"?"Revisione manuale di una traduzione precedente. La nuova versione va approvata e pubblicata separatamente; lo storico resta disponibile.":"Manual revision of a previous translation. The new version must be approved and published separately; history remains available."}</InfoCallout>:null}
                 {canApproveItem?<div className="aca-review-editor">
                   <Field label={language==="it"?"Testo da approvare":"Text to approve"}><textarea value={editor.value} disabled={Boolean(busyAction)} onChange={event=>setReviewEditor({...editor,value:event.target.value})} style={{...inputStyle,minHeight:140,resize:"vertical"}}/></Field>
                   <p className="aca-muted-small">{language==="it"?"Modifica il testo mantenendo eventuali tag HTML, link e placeholder. Il salvataggio avviene solo premendo Approva.":"Edit text while preserving HTML tags, links and placeholders. Nothing is saved until you approve."}</p>
@@ -4091,6 +4053,7 @@ export default function Index() {
                 </div>:null}
                 {reviewItem.approvedAt||reviewItem.publishedAt||reviewItem.humanReviewedAt?<div className="aca-review-history">
                   <h3>{language==="it"?"Storico":"History"}</h3>
+                  {reviewItem.status==="REJECTED"&&reviewItem.approvedAt?<InfoCallout tone="orange">{language==="it"?"Approvazione revocata: testo e data conservati nello storico.":"Approval revoked: value and date retained in history."}</InfoCallout>:null}
                   {reviewItem.approvedValue!=null?<><strong>{language==="it"?"Testo approvato":"Approved text"}</strong><ReviewPreview value={reviewItem.approvedValue} language={language}/></>:null}
                   {reviewItem.approvedAt?<p>{language==="it"?"Approvata":"Approved"}: {formatDateTime(reviewItem.approvedAt)} · {reviewItem.humanReviewedAt? (language==="it"?"Revisione umana":"Human review"):reviewItem.approvalDecision?.decision==="APPROVED"?(language==="it"?"Automatica (audit)":"Automatic (audit)"):(language==="it"?"Origine non determinata":"Unknown origin")}</p>:null}
                   {reviewItem.humanReviewNote?<p>{reviewItem.humanReviewNote}</p>:null}
@@ -4101,6 +4064,7 @@ export default function Index() {
                     {workspaceReady&&canDiscard("STANDARD",focusedReviewJob.status,reviewItem)?<ActionButton label={language==="it"?"Scarta proposta":"Discard proposal"} actionKey="reject-item" busyAction={busyAction} onClick={rejectItem} destructive/>:null}
                     {canRegenerateItem?<ActionButton label={language==="it"?"Rigenera":"Regenerate"} actionKey="regenerate-item" busyAction={busyAction} onClick={regenerateItem} disabled={editorDirty}/>:null}
                     {canApproveItem?<><ActionButton label={language==="it"?"Approva":"Approve"} actionKey="approve-item" busyAction={busyAction} onClick={approveItem} disabled={!editor.value.trim()}/><ActionButton label={language==="it"?"Approva e continua →":"Approve and continue →"} actionKey="approve-item" busyAction={busyAction} primary onClick={()=>void approveReview(true)} disabled={!editor.value.trim()}/></>:null}
+                    {workspaceReady&&canArchive("STANDARD",focusedReviewJob.status)&&["APPROVED","PUBLISHED"].includes(reviewItem.status)?<ActionButton label={language==="it"?"Riapri in revisione":"Reopen for review"} actionKey="reopen-review" busyAction={busyAction} onClick={reopenReview}/>:null}
                     {canPublishItem?<ActionButton label={language==="it"?"Pubblica su Shopify":"Publish to Shopify"} actionKey="publish-item" busyAction={busyAction} success onClick={publishItem}/>:null}
                     {reviewItem.status==="PUBLISHED"?<ActionButton label={uiTranslate("Verify on Shopify",language)} actionKey="verify-publication" busyAction={busyAction} onClick={()=>void verifyPublishedItem()}/>:null}
                   </div>
