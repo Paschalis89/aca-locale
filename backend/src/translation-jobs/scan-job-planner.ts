@@ -6,7 +6,8 @@ export type PlannerState = {
 };
 export type PlannerClaim = { id: string; jobId: string; fieldId: string; sourceDigest: string; status: string };
 export const plannerGroups = ['resources', 'all', 'available', 'assigned', 'uri', 'translated', 'empty',
-  'processing', 'review', 'approved', 'duplicates'] as const;
+  'processing', 'review', 'approved', 'duplicates', 'resource-fields',
+  'resources-needs-work', 'resources-assigned', 'resources-complete', 'resources-no-text'] as const;
 type Category = 'available' | 'assigned' | 'uri' | 'translated' | 'empty';
 type Stage = 'processing' | 'review' | 'approved';
 type Metrics = Record<Category | Stage | 'translatedText' | 'publishedByAca' | 'textTotal' | 'revisionOfTranslated' | 'duplicates', number>;

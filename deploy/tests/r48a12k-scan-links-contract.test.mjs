@@ -19,7 +19,10 @@ test("12K resource reads use Shopify auth, locale roots and no mutation",()=>{
  assert.match(route,/authenticate.admin\(request\)/);
  assert.match(route,/rootUrls/);
  assert.doesNotMatch(route,/mutation|translationsRegister|publishApproved/);
- assert.ok(ui.split("<ResourceLinks ").length>=6);
+ const store=read("app/lib/store-content-studio.tsx");
+ assert.match(store,/<ResourceLinks gid=\{resource.gid\}/);
+ assert.match(store,/<ResourceLinks gid=\{f.gid\}/);
+ assert.ok(ui.split("<ResourceLinks ").length>=5);
 });
 test("12K checks current scope before admission and keeps product QA narrow",()=>{
  assert.match(ui,/if \(!canCreateNow\) return/);

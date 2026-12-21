@@ -13,19 +13,21 @@ test('Theme list is fetched on entering Scanner or Settings without changing a p
   assert.match(scanner, /shopifyThemes\?\.access === "SCOPE_REQUIRED"/);
   assert.match(scanner, /read_themes/);
   assert.match(scanner, /Ricarica temi/);
-  assert.match(scanner, /setScannerSelectedThemeId\(id === "SHOP" \? "" : id\)/);
+  assert.match(scanner, /setScannerSelectedThemeId\(id\)/);
+  assert.match(scanner, /Inventario tecnico file del tema/);
 });
 test('Locale options are fetched read-only from Shopify including unpublished locales', () => {
   assert.match(source, /apiCall\("\/api\/shopify\/locales", \{\}, false\)/);
   assert.match(source, /setScannerLocales\(locales\)/);
   assert.match(source, /activeTab === "scanner" && !scannerLocales/);
-  const localeField = scanner.slice(scanner.indexOf('<Field label={uiTranslate("Target locale", language)}>'), scanner.indexOf('<Field label={uiTranslate("Target locale", language)}>') + 1800);
+  const localeStart = scanner.indexOf('<Field label={uiTranslate("Target locale", language)}>');
+  const localeField = scanner.slice(localeStart, scanner.indexOf('</Field>', localeStart));
   assert.match(localeField, /<select/);
   assert.doesNotMatch(localeField, /<input/);
-  assert.match(localeField, /scannerLocales\?\.map/);
+  assert.match(localeField, /scannerLocales\?\.filter\(item=>!item.primary\).map/);
   assert.match(localeField, /item\.published/);
   assert.match(localeField, /Non pubblicata/);
-  assert.match(localeField, /setThemeTranslationAudit\(null\)/);
+  assert.match(localeField, /setScannerResult\(null\)/);
 });
 test('All four numeric columns have matching fixed centered styles for header and body', () => {
   for (const [label, key] of [['Campi','fields'], ['Tradotti','translated'], ['Mancanti','missing'], ['Obsoleti','outdated']]) {

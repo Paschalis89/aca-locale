@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
+import { isStoreResourceId, selectedStoreResourceIds, isResourceGroup, filterResourceGroup } from './store-content-scope.js';
 import { buildScanPlanner, plannerGroups, snapshotKey, type PlannerClaim } from './scan-job-planner.js';
 import { lockTranslationScope, BLOCKING_TRANSLATION_ITEM_STATUSES } from '../translation-coordination/translation-scope-lock.js';
 
@@ -30,26 +31,27 @@ export class TranslationJobsService {
   constructor(private readonly prisma: PrismaService) {}
 
   // Called in the same tenant/locale scope by preview and admission.
-  private fieldScope(shopId: string, sourceLocale: string, resourceTypes: string[], product?: string) {
+  private fieldScope(shopId: string, sourceLocale: string, resourceTypes: string[], product?: string, selectedIds?: string[]) {
     return {
       sourceLocale, deletedAt: null,
       resource: {
         shopId, deletedAt: null, resourceType: { in: resourceTypes },
-        ...(product ? { shopifyResourceId: product } : {}),
+        ...(product ? { shopifyResourceId: product } : selectedIds ? { shopifyResourceId: { in: selectedIds } } : {}),
       },
     };
   }
 
   async availability(shopifyDomain: string, query: {
-    locale?: string; type?: string; product?: string; group?: string; page?: string;
+    locale?: string; type?: string; product?: string; group?: string; page?: string; resource?: string;
   }) {
-    const { locale, type, product, group = 'all', page = '1' } = query;
+    const { locale, type, product, resource, group = 'all', page = '1' } = query;
     if (typeof locale !== 'string' || !/^[a-zA-Z0-9_-]{2,35}$/.test(locale) ||
         typeof type !== 'string' || !['PRODUCT','COLLECTION','ARTICLE','BLOG','PAGE','METAOBJECT'].includes(type) ||
         (product !== undefined && (type !== 'PRODUCT' || typeof product !== 'string' ||
           !/^gid:\/\/shopify\/Product\/[1-9]\d{0,19}$/.test(product))) ||
         typeof page !== 'string' || !/^[1-9]\d{0,6}$/.test(page) ||
-        !plannerGroups.some(value => value === group)) {
+        !plannerGroups.some(value => value === group) ||
+        (group === 'resource-fields' ? !isStoreResourceId(type, resource) || (product !== undefined && product !== resource) : resource !== undefined)) {
       throw new BadRequestException('Invalid availability scope.');
     }
     const shop = await this.prisma.shop.findUnique({
@@ -62,7 +64,7 @@ export class TranslationJobsService {
       throw new BadRequestException('Invalid availability locale.');
     }
     return this.prisma.$transaction(async tx => {
-      const field = this.fieldScope(shop.id, source, [type], product);
+      const field = this.fieldScope(shop.id, source, [type], product, resource ? [resource] : undefined);
       const where = { targetLocale: locale, field };
       // One consistent read of all scanned field signatures, without body/translation values.
       const states = await tx.translationState.findMany({
@@ -79,14 +81,16 @@ export class TranslationJobsService {
       const plan = buildScanPlanner(states, claims, available);
       const m = plan.metrics;
       const counts = { available: m.available, assigned: m.assigned, uri: m.uri, translated: m.translated, empty: m.empty };
-      const matching = plan.fields.filter(f => group === 'all' ? ['available','assigned','uri'].includes(f.category)
+      const byContent = isResourceGroup(group);
+      const contentRows = byContent ? filterResourceGroup(plan.resources, group) : [];
+      const matching = plan.fields.filter(f => group === 'resource-fields' ? true : group === 'all' ? ['available','assigned','uri'].includes(f.category)
         : group === 'duplicates' ? f.duplicate : f.category === group || f.stage === group);
-      const total = group === 'resources' ? plan.resources.length : matching.length;
+      const total = byContent ? contentRows.length : matching.length;
       const size = 10;
       const current = Math.min(Number(page), Math.max(1, Math.ceil(total / size)));
       const offset = (current - 1) * size;
-      const fields = group === 'resources' ? [] : matching.slice(offset, offset + size);
-      const resources = group === 'resources' ? plan.resources.slice(offset, offset + size) : [];
+      const fields = byContent ? [] : matching.slice(offset, offset + size);
+      const resources = byContent ? contentRows.slice(offset, offset + size) : [];
       const gids = [...new Set([...fields, ...resources].map(row => row.gid))];
       const titles = gids.length ? await tx.translationResource.findMany({
         where: { shopId: shop.id, deletedAt: null, resourceType: type, shopifyResourceId: { in: gids } },
@@ -94,7 +98,7 @@ export class TranslationJobsService {
           select: { sourceValue: true }, take: 1 } },
       }) : [];
       const titleByGid = new Map(titles.map(row => [row.shopifyResourceId, row.fields[0]?.sourceValue.slice(0,160) ?? null]));
-      return { type, locale, product: product ?? null, source, group, counts, translatedText: m.translatedText,
+      return { type, locale, product: product ?? null, resource: resource ?? null, source, group, counts, translatedText: m.translatedText,
         textTotal: m.textTotal, page: current, pages: Math.ceil(total / size), total,
         planner: { metrics: m, resources: plan.totals },
         fields: fields.map(row => ({ ...row, title: titleByGid.get(row.gid) ?? null })),
@@ -178,6 +182,13 @@ export class TranslationJobsService {
       );
     }
 
+    let selectedIds: string[] | undefined;
+    try {
+      selectedIds = selectedStoreResourceIds(body.shopifyResourceIds, resourceTypes, shopifyProductId);
+      if (internalAutomation && selectedIds) throw new Error('Selection not allowed for automation.');
+    } catch {
+      throw new BadRequestException('Invalid selected Shopify content scope.');
+    }
     const maxItems = body.maxItems ?? 100;
 
     return this.prisma.$transaction(async (tx) => {
@@ -196,7 +207,7 @@ export class TranslationJobsService {
           ],
 
           field: {
-            ...this.fieldScope(shop.id, sourceLocale, resourceTypes, shopifyProductId),
+            ...this.fieldScope(shop.id, sourceLocale, resourceTypes, shopifyProductId, selectedIds),
             type: { not: 'URI' },
           },
         },
@@ -276,15 +287,8 @@ export class TranslationJobsService {
             targetLocale,
             status: { in: ['MISSING', 'OUTDATED'] },
             field: {
-              sourceLocale,
-              deletedAt: null,
+              ...this.fieldScope(shop.id, sourceLocale, resourceTypes, shopifyProductId, selectedIds),
               type: 'URI',
-              resource: {
-                shopId: shop.id,
-                resourceType: { in: resourceTypes },
-                ...(shopifyProductId ? { shopifyResourceId: shopifyProductId } : {}),
-                deletedAt: null,
-              },
             },
           },
         });

@@ -2,6 +2,8 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 import {
   ArrayMinSize,
+  ArrayMaxSize,
+  ValidateIf,
   ArrayUnique,
   IsArray,
   IsInt,
@@ -57,4 +59,13 @@ export class CreateTranslationJobDto {
   @IsOptional()
   @IsString()
   shopifyProductId?: string;
+
+  @ApiPropertyOptional({ description: 'Exact selected Shopify resource GIDs (single resource type; 1–100). Never falls back to global selection.', type: [String] })
+  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ArrayUnique()
+  @IsString({ each: true })
+  shopifyResourceIds?: string[];
 }

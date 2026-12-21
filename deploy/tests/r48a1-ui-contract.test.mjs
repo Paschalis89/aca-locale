@@ -8,19 +8,17 @@ const slice = (start, end) => {
   assert.ok(a >= 0 && b > a, `Missing region: ${start}`);
   return src.slice(a, b);
 };
-const scannerFilters = slice('<div className="aca-form-grid-3 aca-scanner-controls">', '{scannerEnvironment === "THEME" ? (');
+const scannerFilters = slice('<section className="aca-store-content-studio">', '<div className="aca-sc-scope"');
+const studioCss = readFileSync('app/lib/store-content-studio.css','utf8');
 const coverage = slice('<table className="aca-theme-coverage-table">', '</table>');
 const draft = slice('Selezione campi per bozza lavoro', '{themeDraftResult ?');
 
-test('scanner controls use a dedicated aligned grid with fixed-height input and select tracks', () => {
-  assert.match(scannerFilters, /Ambiente \/ Tema Shopify/);
+test('store scanner uses aligned language/type controls without a theme environment selector', () => {
   assert.match(scannerFilters, /Target locale/);
   assert.match(scannerFilters, /Shopify content type/);
-  assert.match(scannerFilters, /Contenuti da analizzare/);
-  assert.match(src, /\.aca-scanner-controls \.aca-field \{ grid-template-rows: 18px 44px auto; align-content: start; row-gap: 7px; \}/);
-  assert.match(src, /\.aca-scanner-controls \.aca-field > input,[\s\S]*?height: 44px; min-height: 44px;/);
-  assert.match(src, /\.aca-scanner-environment-hint/);
-  assert.match(src, /@media \(max-width: 760px\)/);
+  assert.doesNotMatch(scannerFilters, /Ambiente \/ Tema Shopify|setScannerSelectedThemeId/);
+  assert.match(studioCss, /aca-sc-config-grid\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(studioCss, /@media\(max-width:650px\)/);
 });
 
 test('coverage table has a sixth dedicated Explore column at the far right', () => {

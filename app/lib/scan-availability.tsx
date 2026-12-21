@@ -15,10 +15,10 @@ type Read = (
 type Shared = { it: boolean; read: Read };
 type Category = "available" | "uri" | "assigned" | "translated" | "empty";
 type Stage = "processing" | "review" | "approved";
-type Group = Category | Stage | "resources" | "all" | "duplicates";
+type Group = Category | Stage | "resources" | "all" | "duplicates" | "resource-fields" | "resources-needs-work" | "resources-assigned" | "resources-complete" | "resources-no-text";
 type Metrics = Record<Category | Stage | "translatedText" | "publishedByAca" | "textTotal" | "revisionOfTranslated" | "duplicates", number>;
 export type ExistingClaim = { id: string; jobId: string; status: string };
-type Report = {
+export type Report = {
   counts: Record<Category, number>;
   textTotal: number;
   translatedText: number;
@@ -27,6 +27,7 @@ type Report = {
   source: string;
   locale: string;
   product: string | null;
+  resource?: string | null;
   page: number;
   pages: number;
   planner: { metrics: Metrics; resources: { total: number; needsWork: number; assignedOnly: number; complete: number; noText: number } };
@@ -146,11 +147,11 @@ export function ResourceLinks({
   );
 }
 
-export function useAvailability(scope: string | null, read: Read) {
+export function useAvailability(scope: string | null, read: Read, defaultGroup: Group = "resources") {
   const [revision, setRevision] = useState(0);
-  const [filter, setFilter] = useState({ scope, group: "resources", page: 1 });
+  const [filter, setFilter] = useState({ scope, group: defaultGroup as string, page: 1 });
   const { group, page } =
-    filter.scope === scope ? filter : { group: "resources", page: 1 };
+    filter.scope === scope ? filter : { group: defaultGroup, page: 1 };
   const key = JSON.stringify([scope, revision, group, page]);
   const [state, setState] = useState<{
     key: string;
@@ -183,6 +184,8 @@ export function useAvailability(scope: string | null, read: Read) {
             result.locale !== params.get("locale") ||
             result.type !== params.get("type") ||
             result.product !== params.get("product") ||
+            (result.resource ?? null) !== params.get("resource") ||
+            result.source === result.locale ||
             result.group !== group ||
             !Array.isArray(result.fields)
           )
@@ -229,7 +232,7 @@ export function Availability({
       processing:"Processing", review:"To review", approved:"Approved", duplicates:"Active duplicates", resources:"By content", all:"Missing / outdated" };
   const reasons = it ? { available:"Pronto per la traduzione", assigned:"Proposta già esistente", uri:"URL escluso", empty:"Nessun testo sorgente", translated:"Traduzione registrata" }
     : { available:"Ready for translation", assigned:"Existing proposal", uri:"URL excluded", empty:"No source text", translated:"Recorded translation" };
-  const tabs: { key: Group; count: number }[] = [
+  const tabs: { key: keyof typeof labels; count: number }[] = [
     {key:"resources",count:totals.total}, {key:"available",count:c.available}, {key:"assigned",count:c.assigned},
     {key:"processing",count:m.processing}, {key:"review",count:m.review}, {key:"approved",count:m.approved},
     {key:"translated",count:c.translated}, {key:"uri",count:c.uri}, {key:"empty",count:c.empty},

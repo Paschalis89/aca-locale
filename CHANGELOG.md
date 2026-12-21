@@ -1,3 +1,10 @@
+## R4.8A.12V – Store Content Studio
+
+- Full-width store scanner with language and content controls above the results; no empty result panel before a matching scan completes.
+- Resource-level counts, exclusive server-side bucket filters, paged field details, Shopify links and access to exact existing review/job claims.
+- Multi-content selection across pages, explicit paid-work confirmation, bounded jobs (100 resources / 500 fields), exact validated resource GIDs inside existing tenant and locale lock; no broad fallback, URI inclusion or duplicate active snapshots.
+- Keep single-product QA and existing general job creation, Theme Translation Studio and technical file inspection (moved under Themes), colors and sidebar. No database migration or changes to automation/publication policy.
+
 ## R4.8A.12U – Navigation Workspace and theme catalog repair
 
 - Persistent ACA-branded sidebar, contextual tabs, responsive layout and a separate Publications workspace; group Usage/Budget and Settings/AI Core without replacing existing operations.

@@ -95,4 +95,27 @@ describe('12P · smart availability', () => {
     await expect(service.availability('shop',{...scope,...extra})).rejects.toThrow();
     expect(db.$transaction).not.toHaveBeenCalled();
   });
+  it('12V resource filter paginates across the correct bucket, preserving global totals', async()=>{
+    const rows=[state('translated','TEXT','TRANSLATED',1),state('missing','TEXT','MISSING',2),state('assigned','TEXT','MISSING',3)];
+    const {service}=setup(rows,[claim('assigned','APPROVED')]);
+    const newRows=await service.availability('shop',{...scope,group:'resources-needs-work'});
+    expect(newRows.resources.map(row=>row.gid)).toEqual(['gid://shopify/Collection/2']);
+    expect(newRows.planner.resources).toMatchObject({total:3,needsWork:1,assignedOnly:1,complete:1});
+    const assigned=await service.availability('shop',{...scope,group:'resources-assigned'});
+    expect(assigned.resources.map(row=>row.gid)).toEqual(['gid://shopify/Collection/3']);
+    const complete=await service.availability('shop',{...scope,group:'resources-complete'});
+    expect(complete.resources.map(row=>row.gid)).toEqual(['gid://shopify/Collection/1']);
+  });
+  it('12V resource detail constrains Prisma and requires an exact GID compatible with QA scope',async()=>{
+    const gid='gid://shopify/Collection/1';
+    const {service,states}=setup([state('field','TEXT','MISSING',1)]);
+    const detail=await service.availability('shop',{...scope,group:'resource-fields',resource:gid});
+    expect(detail.resource).toBe(gid);
+    expect(detail.fields).toHaveLength(1);
+    expect(states.mock.calls[0][0].where.field.resource.shopifyResourceId).toEqual({in:[gid]});
+    for(const invalid of [{...scope,group:'resource-fields'},{...scope,group:'resource-fields',resource:'gid://shopify/Product/1'},
+      {...scope,group:'resources',resource:gid},{...scope,type:'PRODUCT',product:'gid://shopify/Product/1',group:'resource-fields',resource:'gid://shopify/Product/2'}]){
+      await expect(service.availability('shop',invalid)).rejects.toThrow('Invalid availability scope');
+    }
+  });
 });

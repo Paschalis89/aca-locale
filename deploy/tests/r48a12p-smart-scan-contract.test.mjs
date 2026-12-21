@@ -28,7 +28,8 @@ test('12P guided batch consumes only freshly eligible fields and links exact cla
   assert.match(ui,/jobAvailability.refresh\(\);\s*scanAvailability.refresh\(\);/);
   assert.match(ui,/Dettagli scansione originale/);
   const panel=read('app/lib/scan-availability.tsx');
-  assert.match(panel,/group: "resources", page: 1/);
+  assert.match(panel,/defaultGroup: Group = "resources"/);
+  assert.match(panel,/group: defaultGroup/);
   assert.match(panel,/r.resources.map/);
   assert.match(panel,/openClaim\(claim\)/);
   assert.match(panel,/Nessun nuovo lavoro necessario/);

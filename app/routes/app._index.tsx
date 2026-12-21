@@ -1,3 +1,4 @@
+import { StoreContentResults } from "../lib/store-content-studio";
 import { WorkspaceNavigation, WorkspaceHeading, type ContextAction } from "../lib/workspace-navigation";
 import { currentWorkspacePage, matchesJobStatus, type WorkspacePage } from "../lib/workspace-navigation-domain";
 import { ThemeTranslationStudio } from "../lib/theme-studio";
@@ -630,6 +631,8 @@ export default function Index() {
   const [scannerProductId, setScannerProductId] = useState("");
   const [scannerResourceType, setScannerResourceType] = useState("PRODUCT");
   const [scannerResult, setScannerResult] = useState<ScannerResult | null>(null);
+  const [storeScanError,setStoreScanError]=useState<string|null>(null);
+  const storeMutation=useRef(false);
   const [themeLiveScan, setThemeLiveScan] = useState<ThemeLiveFileScan | null>(null);
   const [themeLiveScanError, setThemeLiveScanError] = useState<string | null>(null);
   const [themeLiveScanLoading, setThemeLiveScanLoading] = useState(false);
@@ -810,10 +813,10 @@ export default function Index() {
     type, locale, ...(singleGid ? { product:singleGid } : {}),
   }).toString();
   const scanKey = availabilityKey(scannerResourceType,scannerLocale);
-  const showingScan = scannerEnvironment==="SHOP" && scannerResult?.scopeKey===scanKey;
+  const showingScan = scannerResult?.scopeKey===scanKey;
   const jobKey = !targetLocale || (targetedProductScan && (!singleGid || resourceType!=="PRODUCT" || targetLocale!==scannerLocale))
     ? null : availabilityKey(resourceType,targetLocale);
-  const scanAvailability = useAvailability(activeTab==="scanner" && showingScan ? scanKey : null,apiCall);
+  const scanAvailability = useAvailability(activeTab==="scanner" && scannerMode==="STORE" && showingScan ? scanKey : null,apiCall);
   const jobAvailability = useAvailability(activeTab==="jobs" && showCreateJob ? jobKey : null,apiCall);
   const availableForJob = jobAvailability.report?.counts.available;
   const nextJobSize = plannedJobSize(availableForJob, batchMode, maxItems);
@@ -1925,6 +1928,24 @@ export default function Index() {
     );
   };
 
+  const createSelectedScanJob = async (ids:string[],maxItems:number):Promise<{id:string;totalItems:number}> => {
+    if(storeMutation.current||busyAction||!showingScan||!ids.length||ids.length>100||!Number.isInteger(maxItems)||maxItems<1||maxItems>500||
+      (targetedProductScan&&(!singleGid||ids.length!==1||ids[0]!==singleGid)))throw new Error("Invalid scan job scope.");
+    storeMutation.current=true;setBusyAction("create-scoped-store-job");
+    try {
+      const data=await apiCall("/api/backend/translation-jobs",{
+        method:"POST",body:JSON.stringify({targetLocale:scannerLocale,resourceTypes:[scannerResourceType],shopifyResourceIds:ids,maxItems,
+          ...(targetedProductScan?{shopifyProductId:singleGid}:{}),
+        }),
+      });
+      if(typeof data?.id!=="string"||!Number.isInteger(data.totalItems)||data.totalItems<1||data.totalItems>maxItems)throw new Error("Unexpected job response.");
+      jobAvailability.refresh();
+      // The confirmed job is shown inline; refreshing the list cannot erase its receipt.
+      void loadJobs(false).catch(()=>{});
+      return {id:data.id,totalItems:data.totalItems};
+    }finally{storeMutation.current=false;setBusyAction(null);}
+  };
+
   const executeJob = async () => {
     if (!requireJob()) return;
 
@@ -2356,7 +2377,7 @@ export default function Index() {
       if (scannerSelectedThemeId && !result.themes.some(theme => theme.id === scannerSelectedThemeId)) {
         setScannerEnvironment("SHOP");
         setScannerSelectedThemeId("");
-        setScannerResult(null);
+        setThemeLiveScan(null);setThemeTranslationAudit(null);
         setThemeCoverage(null);
         setThemeResourceId(null);
         setThemeResourcePreview(null);
@@ -2371,12 +2392,6 @@ export default function Index() {
 
   const auditThemeCoverage = async () => {
     // The existing coverage endpoint aggregates all themes, not a selected theme.
-    if (scannerEnvironment !== "SHOP") {
-      setThemeCoverageError(language === "it"
-        ? "Inventario filtrato per tema non disponibile: questa API aggrega piu temi Shopify. Torna a Negozio (globale)."
-        : "Theme-scoped audit unavailable: this API aggregates Shopify themes. Select Store (global)." );
-      return;
-    }
     setThemeCoverageLoading(true);
     setThemeCoverageError(null);
     setThemeCoverage(null);
@@ -2467,23 +2482,17 @@ export default function Index() {
   };
 
   const scanStore = async () => {
-    // Shop-wide POST scanning has no theme ID parameter. Do not silently scope it
-    // to a branch shown in the interface until the backend implements isolation.
-    if (scannerEnvironment !== "SHOP") {
-      shopify.toast.show(language === "it"
-        ? "Scansione bloccata: il tema selezionato è disponibile solo per consultazione. La scansione per tema non è ancora implementata."
-        : "Scan blocked: the selected theme is read-only. Theme-scoped scanning is not yet implemented.", { isError: true });
-      return;
-    }
+    if(busyAction||storeMutation.current||!scannerLocales?.some(item=>!item.primary&&item.locale===scannerLocale))return;
     const productId = targetedProductScan ? normalizeProductId(scannerProductId, shop) : null;
     if (targetedProductScan && (!productId || scannerResourceType !== "PRODUCT")) {
       shopify.toast.show(uiTranslate("Enter a valid Product ID and select PRODUCT.", language), { isError: true });
       return;
     }
-    setScannerResult(null);
-    await runAction(
+    setScannerResult(null);setStoreScanError(null);storeMutation.current=true;
+    try { await runAction(
       "scan-store",
       async () => {
+        try {
         const data = await apiCall(
           `/api/shopify/translatable-resources?resourceType=${encodeURIComponent(
             scannerResourceType,
@@ -2491,6 +2500,7 @@ export default function Index() {
           { method: "POST" },
         );
 
+        if(data?.persisted!==true||data.resourceType!==scannerResourceType||data.targetLocale!==scannerLocale||data?.scanScope!==(productId?"PRODUCT":"RESOURCE_TYPE")||(productId&&data.productId!==productId))throw new Error("Unexpected scan scope.");
         const summary =
           data?.summary ??
           {
@@ -2511,9 +2521,10 @@ export default function Index() {
         scanAvailability.refresh();
         setResourceType(scannerResourceType);
         setTargetLocale(scannerLocale);
+        }catch(error){setStoreScanError(error instanceof Error?error.message:"Scan failed.");throw error;}
       },
       uiTranslate("Shopify scan completed.", language),
-    );
+    ); }finally{storeMutation.current=false;}
   };
 
   const syncShopifyConfiguration = async () => {
@@ -2906,175 +2917,79 @@ export default function Index() {
           onReload={()=>{void loadShopifyThemeInventory();void loadScannerLocales();}}
           onOpenDraft={id=>{setArchiveFilter("ALL");setJobSearch(id);setJobStatusFilter("ALL");setJobOriginFilter("THEME");setJobsPage(1);setSelectedJobId("");setSelectedThemeDraftId(id);setActiveTab("jobs");void loadThemeDrafts();}}/>}
         {activeTab === "scanner" && scannerMode==="STORE" ? (
-          <div className="aca-scan-journey" aria-label={language === "it" ? "Fasi del lavoro di traduzione" : "Translation workflow stages"}>
-            {[
-              { n: "1", id: "scanner" as const, it: "Scansione", en: "Scan", detailIt: "Analizza i contenuti", detailEn: "Inspect content" },
-              { n: "2", id: "jobs" as const, it: "Lavori", en: "Jobs", detailIt: "Gestisci le traduzioni", detailEn: "Manage translations" },
-              { n: "3", id: "review" as const, it: "Revisione", en: "Review", detailIt: "Controlla le proposte", detailEn: "Review proposals" },
-              { n: "4", id: "review" as const, it: "Pubblicazione", en: "Publishing", detailIt: "Pubblica dopo approvazione", detailEn: "Publish after approval" },
-            ].map((step, index) => (
-              <button key={step.n} type="button" className={`aca-scan-journey-item ${index === 0 ? "is-current" : ""}`} aria-current={index === 0 ? "step" : undefined}
-                onClick={() => {
-                  if (index === 1 && showingScan) { prepareScannedJob(); return; }
-                  if (index === 3) { setReviewStatus("APPROVED"); setReviewOrigin("ALL"); setReviewPageNumber(1); }
-                  setActiveTab(step.id);
-                }}>
-                <span className="aca-scan-journey-number">{step.n}</span>
-                <span><strong>{language === "it" ? step.it : step.en}</strong><small>{language === "it" ? step.detailIt : step.detailEn}</small></span>
-              </button>
-            ))}
-          </div>
-        ) : null}
-
-        {activeTab === "scanner" && scannerMode==="STORE" ? (
-          <div className="aca-scan-intro"><span className="aca-scan-intro-icon" aria-hidden="true">⌕</span><div>
-            <h2>{language === "it" ? "Scansiona i contenuti Shopify" : "Scan Shopify content"}</h2>
-            <p>{language === "it" ? "Controlla lo stato delle traduzioni e scegli cosa tradurre, senza pubblicare automaticamente." : "Inspect translation coverage and decide what to translate, without automatic publishing."}</p>
-          </div></div>
-        ) : null}
-
-        {activeTab === "scanner" && scannerMode==="STORE" ? (
-          <div className="aca-layout-two aca-scanner-workspace">
-            <Card
-              title={language === "it" ? "1. Configura la scansione" : "1. Configure the scan"}
-              subtitle={language === "it" ? "Scegli lingua, contenuto e ambito. Le opzioni di sicurezza restano disponibili." : "Choose language, content and scope. Safety settings remain available."}
-            >
-              <div className="aca-form-grid-3 aca-scanner-controls">
-                <Field label={language === "it" ? "Ambiente / Tema Shopify" : "Environment / Shopify theme"}>
-                  <select value={scannerEnvironment === "SHOP" ? "SHOP" : scannerSelectedThemeId} onChange={event => {
-                    const id = event.target.value;
-                    setScannerEnvironment(id === "SHOP" ? "SHOP" : "THEME");
-                    setScannerSelectedThemeId(id === "SHOP" ? "" : id);
-                    setScannerResult(null);
-                    setThemeLiveScan(null);
-                    setThemeLiveScanError(null);
-                    setThemeTranslationAudit(null);
-                    setThemeTranslationAuditError(null);
-                    setThemeCoverage(null);
-                    setThemeCoverageError(null);
-                    setThemeResourceId(null);
-                    setThemeResourcePreview(null);
-                  }} style={inputStyle}>
-                    <option value="SHOP">{language === "it" ? "Negozio (globale)" : "Store (global)"}</option>
-                    {shopifyThemes?.access === "AVAILABLE" ? shopifyThemes.themes.map(theme => (
-                      <option key={theme.id} value={theme.id}>
-                        {theme.name} — {theme.role === "MAIN" ? (language === "it" ? "Pubblicato" : "Published") : (language === "it" ? "Non pubblicato" : "Unpublished")} — {theme.id.split("/").pop()}
-                      </option>
-                    )) : null}
-                  </select>
-                  <div className="aca-scanner-environment-hint">
-                    {shopifyThemesLoading
-                      ? (language === "it" ? "Caricamento temi Shopify..." : "Loading Shopify themes...")
-                      : shopifyThemes?.access === "AVAILABLE"
-                        ? (language === "it" ? `${shopifyThemes.themes.length} temi reali disponibili (sola lettura)` : `${shopifyThemes.themes.length} live themes available (read-only)`)
-                        : shopifyThemes?.access === "SCOPE_REQUIRED"
-                          ? (language === "it" ? "Shopify richiede il permesso read_themes. Verifica accessi in Impostazioni." : "Shopify requires read_themes permission. Check access in Settings.")
-                          : shopifyThemesError
-                            ? (language === "it" ? "Errore caricamento temi: riprova." : "Theme loading failed: retry.")
-                            : (language === "it" ? "Inventario temi non ancora disponibile." : "Theme inventory not available yet.")}
-                  </div>
-                </Field>
+          <section className="aca-store-content-studio">
+            <div className="aca-sc-config">
+              <h2>{language==="it"?"Scansiona i contenuti Shopify":"Scan Shopify content"}</h2>
+              <div className="aca-sc-config-grid">
                 <Field label={uiTranslate("Target locale", language)}>
-                  <select
-                    aria-label={uiTranslate("Target locale", language)}
-                    value={scannerLocale}
-                    disabled={scannerLocalesLoading || !scannerLocales?.length}
-                    onChange={(event) => {
-                      setScannerLocale(event.target.value);
-                      setScannerResult(null);
-                      setThemeCoverage(null);
-                      setThemeResourceId(null);
-                      setThemeResourcePreview(null);
-                      setThemeTranslationAudit(null);
-                      setThemeTranslationAuditError(null);
-                    }}
-                    style={inputStyle}
-                  >
-                    {!scannerLocales?.some(item => item.locale === scannerLocale) ? (
-                      <option value={scannerLocale} disabled>
-                        {scannerLocalesLoading
-                          ? (language === "it" ? "Caricamento lingue..." : "Loading languages...")
-                          : (language === "it" ? `Lingua ${scannerLocale} non disponibile` : `Locale ${scannerLocale} unavailable`)}
-                      </option>
-                    ) : null}
-                    {scannerLocales?.map(item => (
-                      <option key={item.locale} value={item.locale}>
-                        {item.name || item.locale} ({item.locale}) — {item.published
-                          ? (language === "it" ? "Pubblicata" : "Published")
-                          : (language === "it" ? "Non pubblicata" : "Not published")}
-                      </option>
-                    ))}
+                  <select aria-label={uiTranslate("Target locale",language)} value={scannerLocale}
+                    disabled={!!busyAction||scannerLocalesLoading||!scannerLocales?.some(item=>!item.primary)}
+                    onChange={event=>{setScannerLocale(event.target.value);setScannerResult(null);setStoreScanError(null)}} style={inputStyle}>
+                    {!scannerLocales?.some(item=>!item.primary&&item.locale===scannerLocale)&&<option value={scannerLocale} disabled>{scannerLocalesLoading?(language==="it"?"Caricamento lingue…":"Loading languages…"):(language==="it"?"Seleziona lingua":"Select language")}</option>}
+                    {scannerLocales?.filter(item=>!item.primary).map(item=><option key={item.locale} value={item.locale}>{item.name||item.locale} ({item.locale}) — {item.published?(language==="it"?"Pubblicata":"Published"):(language==="it"?"Non pubblicata":"Not published")}</option>)}
                   </select>
                 </Field>
-                {scannerEnvironment === "SHOP" ? (
-                  <Field label={language === "it" ? "Tipo contenuto Shopify" : "Shopify content type"}>
-                    <select value={scannerResourceType} onChange={(event) => {
-                      setScannerResult(null);
-                      setScannerResourceType(event.target.value);
-                      setTargetedProductScan(event.target.value==="PRODUCT");
-                    }} style={inputStyle}>
-                      {resourceTypes.map(value => <option key={value} value={value}>{reviewResourceLabel(value,language)}</option>)}
-                    </select>
-                  </Field>
-                ) : (
-                  <Field label={language === "it" ? "Contenuti da analizzare" : "Content to scan"}>
-                    <input value={language === "it" ? "File del tema Shopify" : "Shopify theme files"} disabled style={inputStyle} />
-                  </Field>
-                )}
-
+                <Field label={language==="it"?"Tipo contenuto Shopify":"Shopify content type"}>
+                  <select value={scannerResourceType} disabled={!!busyAction} style={inputStyle}
+                    onChange={event=>{setScannerResult(null);setStoreScanError(null);setScannerResourceType(event.target.value);setTargetedProductScan(event.target.value==="PRODUCT")}}>
+                    {resourceTypes.map(value=><option key={value} value={value}>{reviewResourceLabel(value,language)}</option>)}
+                  </select>
+                </Field>
               </div>
-
-              {(shopifyThemesError || shopifyThemes?.access === "SCOPE_REQUIRED" || scannerLocalesError || (!scannerLocalesLoading && !scannerLocales?.length)) ? (
-                <div className="aca-scanner-load-notices">
-                  {shopifyThemesError ? <InfoCallout tone="orange">{shopifyThemesError}</InfoCallout> : null}
-                  {shopifyThemes?.access === "SCOPE_REQUIRED" ? <InfoCallout tone="orange">{language === "it" ? "Shopify non ha autorizzato read_themes: verifica lo scope e la sessione dell'app in Impostazioni." : "Shopify has not authorized read_themes: check app scope and session in Settings."}</InfoCallout> : null}
-                  {scannerLocalesError ? <InfoCallout tone="orange">{scannerLocalesError}</InfoCallout> : null}
-                  <div className="aca-scanner-refresh-actions">
-                    {(shopifyThemesError || shopifyThemes?.access === "SCOPE_REQUIRED") ? (
-                      <button type="button" className="aca-btn" disabled={shopifyThemesLoading} onClick={() => void loadShopifyThemeInventory()}>
-                        {language === "it" ? "Ricarica temi" : "Reload themes"}
-                      </button>
-                    ) : null}
-                    {(scannerLocalesError || (!scannerLocalesLoading && !scannerLocales?.length)) ? (
-                      <button type="button" className="aca-btn" disabled={scannerLocalesLoading} onClick={() => void loadScannerLocales()}>
-                        {language === "it" ? "Ricarica lingue" : "Reload languages"}
-                      </button>
-                    ) : null}
-                  </div>
+              {scannerLocalesError||(!scannerLocalesLoading&&!scannerLocales?.some(item=>!item.primary))?<div className="aca-sc-notice warning">
+                <span>{scannerLocalesError??(language==="it"?"Nessuna lingua di destinazione disponibile.":"No target language available.")}</span>
+                <button type="button" className="aca-btn" disabled={scannerLocalesLoading||!!busyAction} onClick={()=>void loadScannerLocales()}>{language==="it"?"Ricarica lingue":"Reload languages"}</button>
+              </div>:null}
+              <div className="aca-sc-scope" role="group" aria-label={language==="it"?"Ambito della scansione":"Scan scope"}>
+                <strong>{language==="it"?"Ambito":"Scope"}</strong>
+                <label><input type="radio" name="store-scan-scope" checked={!targetedProductScan} disabled={!!busyAction} onChange={()=>{setScannerResult(null);setStoreScanError(null);setTargetedProductScan(false)}}/>{language==="it"?"Tutti i contenuti del tipo selezionato":"All contents of selected type"}</label>
+                {scannerResourceType==="PRODUCT"&&<label><input type="radio" name="store-scan-scope" checked={targetedProductScan} disabled={!!busyAction} onChange={()=>{setScannerResult(null);setStoreScanError(null);setTargetedProductScan(true)}}/>{language==="it"?"Un solo prodotto (QA sicura)":"One product (safe QA)"}</label>}
+              </div>
+              {targetedProductScan&&<div>
+                <Field label={uiTranslate("Shopify Product ID, GID or Admin product URL",language)}><input value={scannerProductId} disabled={!!busyAction}
+                  onChange={event=>{setScannerResult(null);setStoreScanError(null);setScannerProductId(event.target.value)}} placeholder="https://admin.shopify.com/store/your-store/products/123456789" style={inputStyle}/></Field>
+                <small>{language==="it"?"Solo questo prodotto; varianti e metafield non inclusi automaticamente. Anche i nuovi lavori sono limitati a questo ID.":"Only this product; variants and metafields are not included automatically. New jobs are restricted to this ID."}</small>
+              </div>}
+              <div className="aca-sc-submit">
+                <small>{language==="it"?"La scansione aggiorna lo stato dei contenuti. Non crea lavori né pubblica traduzioni.":"Scanning updates content statuses. It does not create jobs or publish translations."}</small>
+                <ActionButton label={language==="it"?(busyAction==="scan-store"?"Scansione in corso":"Scansiona negozio"):(busyAction==="scan-store"?"Scanning":"Scan store")} actionKey="scan-store" busyAction={busyAction}
+                  disabled={scannerLocalesLoading||!scannerLocales?.some(item=>!item.primary&&item.locale===scannerLocale)||(targetedProductScan&&(!singleGid||scannerResourceType!=="PRODUCT"))} onClick={scanStore} primary/>
+              </div>
+              {storeScanError&&<div role="alert" className="aca-sc-notice warning">{storeScanError}</div>}
+              {busyAction==="scan-store"&&<p role="status">{language==="it"?"Lettura e aggiornamento dei contenuti Shopify in corso…":"Reading and updating Shopify content…"}</p>}
+            </div>
+            {showingScan&&scannerResult?.summary&&<>
+              <StoreContentResults key={scanKey} it={language==="it"} scope={scanKey} state={scanAvailability} read={apiCall}
+                busy={!!busyAction} openClaim={openPlannerClaim} create={createSelectedScanJob} prepare={prepareScannedJob}/>
+              <details className="aca-sc-tech"><summary>{language==="it"?"Dettagli scansione originale · inclusi URL":"Original scan details · includes URLs"}</summary>
+                <div className="aca-stat-grid-4">
+                  <MiniStat label={uiTranslate("Resources",language)} value={String(scannerResult.summary.resources??"—")}/>
+                  <MiniStat label={uiTranslate("Fields",language)} value={String(scannerResult.summary.fields??"—")}/>
+                  <MiniStat label={language==="it"?"Mancanti, inclusi URL":"Missing incl. URLs"} value={String(scannerResult.summary.missing??"—")}/>
+                  <MiniStat label={uiTranslate("Outdated",language)} value={String(scannerResult.summary.outdated??"—")}/>
                 </div>
-              ) : null}
+              </details>
+            </>}
+          </section>
+        ):null}
 
-              {scannerEnvironment === "THEME" ? (
-                <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
-                  {(() => {
-                    const selectedTheme = shopifyThemes?.themes.find(theme => theme.id === scannerSelectedThemeId);
-                    return selectedTheme ? (
-                      <div style={{ border: "1px solid #cfd7e5", borderRadius: 10, padding: 12, display: "grid", gap: 5 }}>
-                        <strong>{selectedTheme.name}</strong>
-                        <span style={{ color: ACA.textSoft, fontSize: 12, overflowWrap: "anywhere" }}>Theme ID: {selectedTheme.id}</span>
-                        <span style={{ fontSize: 12 }}>
-                          {language === "it" ? "Stato: " : "Status: "}
-                          {selectedTheme.role === "MAIN" ? (language === "it" ? "Pubblicato (MAIN)" : "Published (MAIN)") : (language === "it" ? "Non pubblicato" : "Unpublished")}
-                        </span>
-                      </div>
-                    ) : null;
-                  })()}
-                  <InfoCallout tone="orange">
-                    {language === "it"
-                      ? "Tema Shopify verificato. Puoi leggere in tempo reale i file di questo tema, senza modifiche. La copertura delle traduzioni, i lavori e la pubblicazione specifici del tema non sono ancora abilitati. PAGE e PRODUCT restano globali al negozio."
-                      : "Verified Shopify theme. You can inspect live files for this theme without changes. Theme-specific translation coverage, jobs and publishing are not yet enabled. PAGE and PRODUCT remain shop-global."}
-                  </InfoCallout>
-                  <p style={{ margin: 0, fontSize: 12, color: ACA.textSoft }}>
-                    {language === "it"
-                      ? "Le risorse e i lavori esistenti non cambiano ambiente. Torna a Negozio (globale) per usarli."
-                      : "Existing resources and jobs do not change environment. Select Store (global) to use them."}
-                  </p>
-                </div>
-              ) : (
-                <p style={{ margin: "10px 0 0", fontSize: 12, color: ACA.textSoft }}>
-                  {language === "it" ? "Ambiente globale: le scansioni esistenti operano sulle risorse del negozio, senza filtro per tema o branch Git." : "Global mode: current scans operate on shop resources without Shopify theme or Git branch filters."}
-                </p>
-              )}
+        {activeTab==="scanner"&&scannerMode==="THEME"&&<details className="aca-ts-card">
+          <summary>{language==="it"?"Inventario tecnico file del tema (sola lettura)":"Technical theme file inventory (read-only)"}</summary>
+          <div className="aca-form-grid-2" style={{marginTop:12}}>
+            <Field label={language==="it"?"Tema Shopify":"Shopify theme"}>
+              <select value={scannerSelectedThemeId} disabled={themeLiveScanLoading||themeTranslationAuditLoading||!!busyAction} style={inputStyle}
+                onChange={event=>{const id=event.target.value;setScannerEnvironment(id?"THEME":"SHOP");setScannerSelectedThemeId(id);setThemeLiveScan(null);setThemeLiveScanError(null);setThemeTranslationAudit(null);setThemeTranslationAuditError(null)}}>
+                <option value="">{language==="it"?"Seleziona tema":"Select theme"}</option>
+                {shopifyThemes?.access === "AVAILABLE" ? shopifyThemes.themes.map(theme=><option key={theme.id} value={theme.id}>{theme.name}</option>):null}
+              </select>
+            </Field>
+            <Field label={language==="it"?"Lingua del controllo":"Audit language"}><select value={scannerLocale} disabled={themeTranslationAuditLoading||!!busyAction} style={inputStyle}
+              onChange={event=>{setScannerLocale(event.target.value);setScannerResult(null);setThemeTranslationAudit(null);setThemeTranslationAuditError(null)}}>
+              {scannerLocales?.filter(item=>!item.primary).map(item=><option key={item.locale} value={item.locale}>{item.name||item.locale}</option>)}
+            </select></Field>
+          </div>
+          {shopifyThemesError||shopifyThemes?.access === "SCOPE_REQUIRED"?<InfoCallout tone="orange">{shopifyThemesError||"read_themes"} <button type="button" className="aca-btn" onClick={()=>void loadShopifyThemeInventory()}>{language==="it"?"Ricarica temi":"Reload themes"}</button></InfoCallout>:null}
+          <ActionButton label={language==="it"?"Analizza tema Shopify":"Scan Shopify theme"} actionKey="scan-theme-files" busyAction={themeLiveScanLoading?"scan-theme-files":busyAction} disabled={!scannerSelectedThemeId||themeTranslationAuditLoading} onClick={scanSelectedTheme}/>
               {scannerEnvironment === "THEME" && themeLiveScanError ? <InfoCallout tone="orange">{themeLiveScanError}</InfoCallout> : null}
               {scannerEnvironment === "THEME" && themeLiveScan ? (
                 <div style={{ border: "1px solid #cfd7e5", borderRadius: 12, padding: 12, marginTop: 12, display: "grid", gap: 8 }}>
@@ -3151,101 +3066,7 @@ export default function Index() {
                   ) : null}
                 </div>
               ) : null}
-              {scannerEnvironment === "SHOP" ? (
-                <section className="aca-scan-scope" aria-label={language === "it" ? "Ambito della scansione" : "Scan scope"}>
-                  <h3>{language === "it" ? "Cosa vuoi analizzare?" : "What do you want to scan?"}</h3>
-                  <button type="button" className={`aca-scan-scope-choice ${!targetedProductScan ? "is-selected" : ""}`} onClick={() => {setScannerResult(null);setTargetedProductScan(false);}}>
-                    <span className="aca-scan-radio" aria-hidden="true">{!targetedProductScan ? "●" : ""}</span>
-                    <span><strong>{language === "it" ? "Tutti i contenuti del tipo selezionato" : "All content of the selected type"}</strong><small>{language === "it" ? "Scansione completa: aggiorna lo stato dei contenuti selezionati." : "Full scan: updates translation statuses for the selected content type."}</small></span>
-                  </button>
-                  {scannerResourceType==="PRODUCT" ? <button type="button" className={`aca-scan-scope-choice ${targetedProductScan ? "is-selected" : ""}`} onClick={() => {setScannerResult(null);setTargetedProductScan(true);}}>
-                    <span className="aca-scan-radio" aria-hidden="true">{targetedProductScan ? "●" : ""}</span>
-                    <span><strong>{language === "it" ? "Un solo prodotto (QA sicura)" : "One product (safe QA)"}</strong><small>{language === "it" ? "Analizza e limita i nuovi lavori a un prodotto, senza coinvolgere gli altri." : "Scan and restrict new jobs to a single product."}</small></span>
-                  </button> : null}
-                  {targetedProductScan ? (
-                    <div className="aca-scan-product-input">
-                      <Field label={uiTranslate("Shopify Product ID, GID or Admin product URL", language)}>
-                        <input value={scannerProductId} onChange={event => {setScannerResult(null);setScannerProductId(event.target.value);}}
-                          placeholder="https://admin.shopify.com/store/your-store/products/123456789" style={inputStyle} />
-                      </Field>
-                      <InfoCallout tone="blue"><UiText value="Targeted scan reads and updates only the selected PRODUCT. New jobs are also restricted to that Product ID while safe QA mode remains enabled. Product variants and metafields are not included automatically." /></InfoCallout>
-                      {scannerResourceType !== "PRODUCT" ? <InfoCallout tone="orange">{language === "it" ? "La modalità QA richiede il tipo PRODUCT: selezionalo prima di avviare." : "Safe QA requires resource type PRODUCT: select it before scanning."}</InfoCallout> : null}
-                    </div>
-                  ) : <InfoCallout tone="blue">{language==="it"?"Verranno analizzati tutti i contenuti del tipo selezionato. Nessuna pubblicazione.":"All items of this type will be scanned. Nothing will be published."}</InfoCallout>}
-                </section>
-              ) : null}
-              <div className="aca-scan-submit">
-                <div className="aca-field-action">
-                  <ActionButton
-                    label={scannerEnvironment === "THEME"
-                      ? (themeLiveScanLoading ? (language === "it" ? "Analisi tema..." : "Scanning theme...") : (language === "it" ? "Analizza tema Shopify" : "Scan Shopify theme"))
-                      : uiTranslate("Scan Shopify", language)}
-                    actionKey={scannerEnvironment === "THEME" ? "scan-theme-files" : "scan-store"}
-                    busyAction={scannerEnvironment === "THEME" && themeLiveScanLoading ? "scan-theme-files" : busyAction}
-                    onClick={scannerEnvironment === "THEME" ? scanSelectedTheme : scanStore}
-                    primary
-                  />
-                </div>
-                <span>{language === "it" ? "La scansione aggiorna lo stato dei contenuti. Non crea lavori né pubblica traduzioni." : "Scanning refreshes content statuses. It does not create jobs or publish translations."}</span>
-              </div>
-            </Card>
-
-            <Card
-              title={language === "it" ? "2. Risultato scansione" : "2. Scan result"}
-              subtitle={uiTranslate("Coverage and translation state for the last completed scan.", language)}
-            >
-              {scannerEnvironment === "THEME" ? (
-                themeLiveScan ? (
-                  <div style={{ display: "grid", gap: 12 }}>
-                <ResourceLinks it={language==="it"} read={apiCall} themeId={themeLiveScan.theme.id.split("/").pop()} locale={scannerLocale}/>
-                    <strong>{themeLiveScan.theme.name}</strong>
-                    <span style={{ fontSize: 12, color: ACA.textSoft, overflowWrap: "anywhere" }}>{themeLiveScan.theme.id}</span>
-                    <div className="aca-stat-grid-4">
-                      <MiniStat label={language === "it" ? "File totali" : "Total files"} value={String(themeLiveScan.totalFiles)} />
-                      <MiniStat label="Template JSON" value={String(themeLiveScan.groups.templates)} />
-                      <MiniStat label="Sezioni JSON" value={String(themeLiveScan.groups.sections)} />
-                      <MiniStat label="Locale JSON" value={String(themeLiveScan.groups.locales)} />
-                    </div>
-                    <InfoCallout tone="blue">{language === "it" ? "Dati letti dal tema selezionato. Stato traduzioni, lavori e pubblicazione non vengono calcolati né modificati." : "Files read from selected theme. Translation statuses, jobs and publishing are neither calculated nor changed."}</InfoCallout>
-                  </div>
-                ) : (
-                  <EmptyState title={language === "it" ? "Tema non ancora analizzato" : "Theme not yet scanned"} text={language === "it" ? "Premi Analizza tema Shopify per leggere i file effettivi del tema selezionato." : "Click Scan Shopify theme to read the selected theme files."} />
-                )
-              ) : showingScan && scannerResult?.summary ? (
-                <>
-                  <Availability read={apiCall} state={scanAvailability} it={language==="it"} prepare={prepareScannedJob} openClaim={openPlannerClaim}/>
-                  <details className="aca-planner-technical"><summary>{language==="it"?"Dettagli scansione originale · inclusi URL":"Original scan details · includes URLs"}</summary>
-                  <small>{language==="it"?"Questi totali non sono il numero di campi da accodare. Usa i nuovi campi indicati sopra.":"These totals are not the number of fields to queue. Use the new field count above."}</small>
-                  <div className="aca-stat-grid-4">
-                    <MiniStat label={uiTranslate("Resources", language)} value={String(scannerResult.summary.resources ?? 0)} />
-                    <MiniStat label={uiTranslate("Fields", language)} value={String(scannerResult.summary.fields ?? 0)} />
-                    <MiniStat label={language==="it"?"Mancanti, inclusi URL":"Missing incl. URLs"} value={String(scannerResult.summary.missing ?? 0)} />
-                    <MiniStat label={uiTranslate("Outdated", language)} value={String(scannerResult.summary.outdated ?? 0)} />
-                  </div>
-                  <div className="aca-stat-grid-3" style={{ marginTop: 12 }}>
-                    <MiniStat label={uiTranslate("Translated", language)} value={String(scannerResult.summary.translated ?? 0)} />
-                    <MiniStat label={uiTranslate("Empty source", language)} value={String(scannerResult.summary.emptySource ?? 0)} />
-                    <MiniStat label={language==="it"?"Copertura complessiva":"Overall coverage"} value={`${scannerResult.summary.coverage ?? 0}%`} />
-                  </div>
-                  </details>
-                </>
-              ) : (
-                <EmptyState
-                  title={uiTranslate("No scan yet", language)}
-                  text={uiTranslate("Choose a locale and resource type, then run a Shopify scan.", language)}
-                />
-              )}
-            </Card>
-          </div>
-        ) : null}
-
-        {activeTab === "scanner" && scannerMode==="STORE" ? (
-          <div className="aca-scan-next">
-            <strong>{language === "it" ? "Cosa succede dopo?" : "What happens next?"}</strong>
-            <span>{language === "it" ? "Apri Lavori per ritrovare i conteggi aggiornati. Solo i campi disponibili entrano in un nuovo lavoro." : "Open Jobs to see updated counts. Only available fields enter a new job."}</span>
-            <button type="button" className="aca-btn" onClick={() => showingScan && scanAvailability.report?.counts.available === 0 ? scanAvailability.choose(scanAvailability.report.counts.assigned ? "assigned" : scanAvailability.report.planner.metrics.review ? "review" : scanAvailability.report.planner.metrics.approved ? "approved" : scanAvailability.report.planner.metrics.processing ? "processing" : "resources") : showingScan ? prepareScannedJob() : setActiveTab("jobs")}>{showingScan && scanAvailability.report?.counts.available===0 ? (language==="it"?"Vedi stato dei contenuti":"See content status") : (language === "it" ? "Vai ai lavori →" : "Go to jobs →")}</button>
-          </div>
-        ) : null}
+        </details>}
 
         {activeTab === "scanner" && scannerMode==="THEME" ? (
           <details className="aca-ts-card"><summary>{language==="it"?"Strumenti avanzati: esplorazione globale (tutti i temi)":"Advanced tools: global explorer (all themes)"}</summary><Card

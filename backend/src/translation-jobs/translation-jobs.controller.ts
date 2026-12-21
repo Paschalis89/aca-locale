@@ -130,8 +130,8 @@ export class TranslationJobsController {
   availability(@CurrentShop() shop: ShopifyAuthContext,
     @Query('locale') locale?: string, @Query('type') type?: string,
     @Query('product') product?: string, @Query('group') group?: string,
-    @Query('page') page?: string) {
-    return this.translationJobsService.availability(shop.shopDomain, { locale, type, product, group, page });
+    @Query('page') page?: string, @Query('resource') resource?: string) {
+    return this.translationJobsService.availability(shop.shopDomain, { locale, type, product, group, page, resource });
   }
 
   @Get('review/queue')
