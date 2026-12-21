@@ -66,3 +66,41 @@ describe('12R guided glossary review and scoped exceptions',()=>{
     expect(()=>verifySavedGlossaryExceptions(edited,validator.validate(edited),identity,approved.issues)).toThrow(ConflictException);
   });
 });
+
+describe('12S smart glossary review',()=>{
+  const workshops={...rule,id:'workshop',sourceTerm:'botteghe',targetTerm:'workshop'};
+  it('uses equal HTML block structure rather than global text offsets; no false fallback',()=>{
+    const input={...base,sourceValue:'<p>Vietri.</p><p>Altra informazione non pertinente.</p>',
+      translatedValue:'<p>Vietri ceramics.</p><p>'+('Other content '.repeat(60))+'</p>'};
+    const p=plan(input),occurrence=p.groups[0].occurrences[0];
+    const suggested=p.passages.find(p=>p.id===occurrence.suggestedPassageId);
+    expect(suggested?.text).toBe('Vietri ceramics.');
+    expect(occurrence.relatedPassageIds).toEqual([suggested?.id]);
+    const different={...input,translatedValue:'<h2>Unrelated title</h2><p>Vietri ceramics.</p>'};
+    const other=plan(different).groups[0].occurrences[0];
+    expect(other.suggestedPassageId).toBeNull();
+    expect(other.relatedPassageIds).toEqual([]);
+  });
+  it('finds literal matching passages independently of source alignment',()=>{
+    const p=plan(base);
+    expect(p.groups[0].matchingPassageIds.map(id=>p.passages.find(p=>p.id===id)?.text)).toEqual(['Vietri sul Mare, Italy and ']);
+    const plain=plan({...base,sourceValue:'Vietri e Vietri',translatedValue:'Vietri sul Mare, Italy',contentType:'TEXT'});
+    expect(plain.groups[0].occurrences[0].suggestedPassageId).toBeNull();
+    expect(plain.groups[0].matchingPassageIds).toEqual(['0']);
+  });
+  it('accepts 13 Vietri deficits, leaves 2 workshop deficits, and then passes exact reviewed value',()=>{
+    const input={...base,sourceValue:'<p>'+Array(18).fill('Vietri').join(' ')+' '+Array(9).fill('botteghe').join(' ')+'</p>',
+      translatedValue:'<p>'+Array(5).fill('Vietri sul Mare, Italy').join(' ')+' '+Array(7).fill('workshop').join(' ')+' Vietri ceramics and studios</p>',glossaryRules:[rule,workshops]};
+    const p=plan(input),vietri=p.groups.find(g=>g.terms.includes(rule.targetTerm))!,workshop=p.groups.find(g=>g.terms.includes(workshops.targetTerm))!;
+    expect([vietri.missingCount,workshop.missingCount]).toEqual([13,2]);
+    const first={groupId:vietri.id,reason:'Geographic naming in context',all:true};
+    const partial=check(input,{snapshot:p.snapshot,decisions:[first]});
+    expect(partial.passed).toBe(false);expect(partial.errorCount).toBe(1);
+    expect(partial.guidance?.snapshot).toBe(p.snapshot);
+    const all=check(input,{snapshot:p.snapshot,decisions:[first,{groupId:workshop.id,reason:'Plural and context',all:true}]});
+    expect(all.passed).toBe(true);expect(all.errorCount).toBe(0);
+    expect(all.issues.filter(i=>i.code==='GLOSSARY_MANUAL_EXCEPTION').map(i=>i.manualException?.count).sort((a,b)=>(a??0)-(b??0))).toEqual([2,13]);
+    expect(verifySavedGlossaryExceptions(input,validator.validate(input),identity,all.issues).passed).toBe(true);
+    expect(validator.validate(input).passed).toBe(false);
+  });
+});

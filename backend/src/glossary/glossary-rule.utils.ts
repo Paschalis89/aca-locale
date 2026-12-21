@@ -94,23 +94,46 @@ export function decodeGlossaryEntity(entity: string): string | undefined {
 
 // Only known inline formatting disappears; block boundaries and excluded
 // technical tokens remain hard boundaries (never join unrelated phrases).
+function glossaryVisibleToken(token:string):string {
+  if (/^<\/?(?:a|abbr|b|bdi|bdo|cite|del|em|i|ins|mark|q|s|small|span|strong|sub|sup|time|u|wbr)(?=[\s/>])/i.test(token)) return '';
+  if (token.startsWith('&')) {
+    const decoded=decodeGlossaryEntity(token);
+    return decoded && !/[<>{}\u0000]/u.test(decoded) ? decoded : '\u0000';
+  }
+  return '\u0000';
+}
 export function glossaryVisibleText(value: string): string {
   let out='', cursor=0;
   for (const match of value.matchAll(glossaryStructural())) {
     const index=match.index??0, token=match[0];
-    out+=value.slice(cursor,index);
-    if (/^<\/?(?:a|abbr|b|bdi|bdo|cite|del|em|i|ins|mark|q|s|small|span|strong|sub|sup|time|u|wbr)(?=[\s/>])/i.test(token)) {
-      // Inline formatting does not represent a visible character.
-    } else if (token.startsWith('&')) {
-      const decoded=decodeGlossaryEntity(token);
-      // Do not turn escaped markup/template syntax into active structure.
-      out+=decoded && !/[<>{}\u0000]/u.test(decoded) ? decoded : '\u0000';
-    } else {
-      out+='\u0000';
-    }
+    out+=value.slice(cursor,index)+glossaryVisibleToken(token);
     cursor=index+token.length;
   }
   return out+value.slice(cursor);
+}
+
+/** Read-only structural hints for review. The visible offsets use exactly the
+ * same projection as validation; raw offsets never cross editable text runs.
+ * Matching block sequences are a positional clue, not semantic alignment. */
+export function glossaryReviewBlocks(value:string) {
+  const signature:string[]=[];
+  const blocks:{rawStart:number;rawEnd:number;visibleStart:number;visibleEnd:number}[]=[];
+  let cursor=0, visible=0, rawStart=0, visibleStart=0;
+  for(const match of value.matchAll(glossaryStructural())){
+    const index=match.index??0,token=match[0];
+    visible+=index-cursor;
+    const block=token.match(/^<(\/?)(p|h[1-6]|li|div|section|article|blockquote|td|th|dt|dd|br|hr)(?=[\s/>])/i);
+    if(block){
+      blocks.push({rawStart,rawEnd:index,visibleStart,visibleEnd:visible});
+      signature.push(block[1]+block[2].toLowerCase());
+    }
+    visible+=glossaryVisibleToken(token).length;
+    cursor=index+token.length;
+    if(block){rawStart=cursor;visibleStart=visible;}
+  }
+  visible+=value.length-cursor;
+  blocks.push({rawStart,rawEnd:value.length,visibleStart,visibleEnd:visible});
+  return {signature,blocks};
 }
 
 function structuralSegments(value: string) {

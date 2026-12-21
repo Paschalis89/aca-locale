@@ -1,3 +1,8 @@
+## R4.8A.12S — Smart Glossary Review (2026-12-21)
+- Revisione per gruppo con riepilogo mancanze, eccezioni e stato di approvazione; analisi delle occorrenze facoltativa, decisioni singole, per gruppo e per tutti i gruppi ammissibili. Il nuovo pacchetto di decisioni viene verificato subito dal backend, anche in caso di annullamento; il gruppo successivo si apre dopo il controllo riuscito.
+- Suggerimenti di passaggio solo da struttura HTML compatibile, con ricerca, evidenziazione e scelta esplicita nella traduzione; nessuna corrispondenza semantica inventata. Prima verifica gratuita all'apertura di un elemento in revisione.
+- Mantiene la barriera di approvazione durante richieste, fallimenti e difformità; spiega il conteggio residuo e gli errori non derogabili. Nessuna modifica alle regole, alle eccezioni storiche, alle automazioni o alla pubblicazione. Nessuna migrazione o nuova dipendenza.
+
 ## R4.8A.12R — Guided Glossary Review & Manual Exceptions (2026-12-21)
 - Revisione guidata di occorrenze e passaggi, correzioni esplicite del testo e controllo gratuito sul candidato effettivo, per lavori standard e tema.
 - Eccezioni motivate per singola occorrenza o gruppo terminologico, limitate alle mancanze effettive e al testo/regole verificati; storico nell'esito di validazione. Controlli tecnici, termini protetti e vietati rimangono invariati.

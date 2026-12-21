@@ -12,6 +12,7 @@ export type QualityIssue = {
   expectedCount?: number;
   actualCount?: number;
   missingCount?: number;
+  remainingCount?: number;
   group: "Terminology" | "HTML & markup" | "Placeholders & Liquid" | "Links & contacts" | "Content";
 };
 
@@ -60,7 +61,7 @@ export function qualitySnapshot(item: QualityItem): QualitySnapshot {
     const message = typeof candidate.message === "string" ? candidate.message.slice(0, 400) : candidate.code.replaceAll("_", " ");
     const tokens = (raw: unknown) => Array.isArray(raw) ? raw.slice(0,30).filter((v):v is string=>typeof v==="string").map(v=>v.slice(0,300)) : [];
     const counts = (n: unknown) => typeof n==="number"&&Number.isSafeInteger(n)&&n>=0 ? n : undefined;
-    return [{ expected:tokens(candidate.expected), actual:tokens(candidate.actual), expectedCount:counts(candidate.expectedCount), actualCount:counts(candidate.actualCount), missingCount:counts(candidate.missingCount), code: candidate.code, severity: candidate.severity, message, group: categoryFor(candidate.code) }];
+    return [{ expected:tokens(candidate.expected), actual:tokens(candidate.actual), expectedCount:counts(candidate.expectedCount), actualCount:counts(candidate.actualCount), missingCount:counts(candidate.missingCount), remainingCount:counts(candidate.remainingCount), code: candidate.code, severity: candidate.severity, message, group: categoryFor(candidate.code) }];
   });
   const blocked = item.validationPassed === false || errors > 0;
   const score = blocked ? Math.min(49, Math.max(0, 100 - errors * 25 - warnings * 7)) : Math.max(50, 100 - warnings * 7);

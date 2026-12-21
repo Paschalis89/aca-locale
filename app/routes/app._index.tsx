@@ -1,5 +1,5 @@
 import { GuidedGlossaryReviewPanel } from "../lib/guided-glossary-review-panel";
-import type { GuidedPlan, GuidedExceptions } from "../lib/guided-glossary-review";
+import {guideApprovalStatus, guidePacket, guideSummary, guidedStatusText, type GuidedPlan, type GuidedExceptions, type GuidedDecision} from "../lib/guided-glossary-review";
 import { OperationsStudio, type OperationsSnapshot } from "../lib/operations-studio";
 import { canArchive, canDiscard, groupRows, matchesArchive, reviewLinks, workKey, workspaceErrorMessage, type WorkFilter, type WorkKind, type WorkspaceData } from "../lib/workspace-lifecycle";
 import { plannedJobSize, MAX_JOB_FIELDS, type BatchMode } from "../lib/job-planner";
@@ -588,10 +588,11 @@ export default function Index() {
   const [jobCreationNotice, setJobCreationNotice] = useState<{ code: string; blocked: number | null; excludedUri: number | null } | null>(null);
   const [standardCheck, setStandardCheck] = useState<{key:string;value:string;source:string;quality:ReturnType<typeof qualitySnapshot>;guidance?:GuidedPlan;exceptionSignature:string}|null>(null);
   const [guideState,setGuideState]=useState<GuidedExceptions|null>(null);
-  const [guideOpen,setGuideOpen]=useState(false);
+  const [guideCheckAttempt,setGuideCheckAttempt]=useState<{key:string;value:string;phase:"checking"|"failed"}|null>(null);
   const [guideBaseline,setGuideBaseline]=useState<{key:string;total:number}|null>(null);
   const [guideDraftDirty,setGuideDraftDirty]=useState(false);
   const reviewTextArea=useRef<HTMLTextAreaElement>(null);
+  const autoReviewCheck=useRef<string|null>(null);
   const [reviewEditor, setReviewEditor] = useState<{ key: string; value: string; note: string } | null>(null);
   const [reviewSelection, setReviewSelection] = useState("");
   const [reviewSort, setReviewSort] = useState("priority");
@@ -1577,19 +1578,25 @@ export default function Index() {
     themeGlossaryCheck.value === editor.value && themeGlossaryCheck.revision === (selectedThemeReview.field.reviewRevision ?? null) ? themeGlossaryCheck.result : null;
   const activeGuide=currentStandardCheck?standardCheck?.guidance:activeThemeCheck?.validation.guidance;
   const guideDecisions=activeGuide&&guideState?.snapshot===activeGuide.snapshot?guideState.decisions:[];
-  const exceptionPacket:GuidedExceptions|undefined=activeGuide&&guideDecisions.length?{snapshot:activeGuide.snapshot,decisions:guideDecisions}:undefined;
+  const exceptionPacket=activeGuide?guidePacket(activeGuide.snapshot,guideDecisions):undefined;
   const exceptionSignature=exceptionPacket?JSON.stringify(exceptionPacket):"";
   const guideConfirmed=!activeGuide||exceptionSignature===(currentStandardCheck?standardCheck?.exceptionSignature:themeGlossaryCheck?.exceptionSignature);
-  const guideBlocksApproval=guideDraftDirty||!!activeGuide&&(!guideConfirmed||(currentStandardCheck?currentStandardCheck.errors>0:!activeThemeCheck?.validation.passed));
+  const reviewCheckPhase=guideCheckAttempt?.key===reviewSelection&&guideCheckAttempt.value===editor.value?guideCheckAttempt.phase:null;
+  const activeGuideSummary=guideSummary(activeGuide,guideDecisions);
+  const reviewErrorCount=currentStandardCheck?.errors??(activeThemeCheck?Math.max(activeThemeCheck.validation.passed?0:1,activeThemeCheck.validation.issues.filter(i=>i.severity==="ERROR").length):null);
+  const guideStatus=guideApprovalStatus({dirty:guideDraftDirty,checkState:reviewCheckPhase,confirmed:guideConfirmed,errors:reviewErrorCount,remaining:activeGuideSummary.remaining,openGroups:activeGuideSummary.openGroups});
+  const guideBlocksApproval=!["ready","unchecked"].includes(guideStatus.kind);
+  const approvalStatusMessage=guidedStatusText(guideStatus,activeGuideSummary.remaining,language==="it");
   const editorDirty = !!(reviewItem || selectedThemeReview) && (editor.value !== initialReviewValue || Boolean(editor.note)||guideDecisions.length>0||guideDraftDirty);
   const updateReviewValue=(value:string)=>{
-    if(value!==editor.value){setGuideState(null);setStandardCheck(null);setThemeGlossaryCheck(null);setGuideDraftDirty(false);}
+    if(value!==editor.value){setGuideState(null);setStandardCheck(null);setThemeGlossaryCheck(null);setGuideCheckAttempt(null);setGuideDraftDirty(false);}
     setReviewEditor({...editor,value});
   };
-  const discardReviewEdits=()=>{setReviewEditor(null);setGuideBaseline(null);setGuideState(null);setGuideDraftDirty(false);setStandardCheck(null);setThemeGlossaryCheck(null);};
+  const discardReviewEdits=()=>{autoReviewCheck.current=null;setReviewEditor(null);setGuideBaseline(null);setGuideState(null);setGuideCheckAttempt(null);setGuideDraftDirty(false);setStandardCheck(null);setThemeGlossaryCheck(null);};
   const locateReviewPassage=(start:number,end:number)=>{const area=reviewTextArea.current;if(area){area.focus();area.setSelectionRange(start,end);area.scrollIntoView({block:"center",behavior:"smooth"});}};
   const selectReview = (key: string) => {
-    setReviewSelection(key); setGuideState(null);setGuideBaseline(null);setGuideOpen(false);setGuideDraftDirty(false);setReviewEditor(null); setStandardCheck(null); setThemeGlossaryCheck(null); setReviewFeedback(null); setReviewActionError(null);
+    autoReviewCheck.current=null;
+    setReviewSelection(key); setGuideState(null);setGuideBaseline(null);setGuideCheckAttempt(null);setGuideDraftDirty(false);setReviewEditor(null); setStandardCheck(null); setThemeGlossaryCheck(null); setReviewFeedback(null); setReviewActionError(null);
     setPublicationVerification(null); setPublicationVerificationItemId(null);
   };
   useEffect(() => {
@@ -1626,7 +1633,7 @@ export default function Index() {
     resetReviewFilters(); setReviewOrigin("THEME"); setReviewStatus(status);
     setReviewSearch(draftId); setActiveTab("review");
   };
-  const refreshReview = () => { setGuideState(null);setGuideBaseline(null);setGuideOpen(false);setGuideDraftDirty(false);setStandardCheck(null); setSelectedReviewIds([]); setReviewRefreshKey(n => n + 1); void loadThemeDrafts(); void loadWorkspace(); };
+  const refreshReview = () => { autoReviewCheck.current=null;setGuideState(null);setGuideBaseline(null);setGuideCheckAttempt(null);setGuideDraftDirty(false);setStandardCheck(null);setThemeGlossaryCheck(null); setSelectedReviewIds([]); setReviewRefreshKey(n => n + 1); void loadThemeDrafts(); void loadWorkspace(); };
   const bulkEligible = (item: JobItem) => !item.aiReviewSuggestedTranslation && isBulkReviewEligible(item, qualitySnapshot(item).state, readContextReview(item.aiReviewIssues));
   const bulkTargets = standardReviewEntries.filter(({item}) => selectedReviewIds.includes(item.id) && bulkEligible(item));
   const runReviewAction = async (key: string, handler: () => Promise<void>, message?: string) => {
@@ -1640,8 +1647,9 @@ export default function Index() {
           const message = error instanceof Error ? error.message : "Operation failed";
           const response = (error as {responseData?: {validation?: {issues?: Array<{message?:string;code?:string}>}}})?.responseData;
           if (key==="approve-item" && response?.validation) captureStandardCheck(response.validation);
+          else if(key==="approve-item"||key==="review-theme-draft")setGuideCheckAttempt({key:reviewSelection,value:editor.value,phase:"failed"});
           const issues = Array.isArray(response?.validation?.issues) ? response.validation.issues.slice(0,8).map(issue => issue.message ?? issue.code ?? "").filter(Boolean) : [];
-          const translated = language === "it" && message === "The approved translation failed deterministic validation." ? "Il testo modificato non ha superato la validazione tecnica." : message;
+          const translated = language === "it" && message === "The approved translation failed deterministic validation." ? "Il testo modificato non ha superato la validazione tecnica." : language==="it"&&message.startsWith("Glossary review changed.")?"Il testo o le regole del glossario sono cambiati. Ricarica il controllo e riconferma le eccezioni.":message;
           setReviewActionError([["reject-item","reopen-review"].includes(key)?workspaceErrorMessage(translated,language==="it"):translated,...issues].join(" · "));
           throw error;
         }
@@ -2011,23 +2019,32 @@ export default function Index() {
     );
   };
 
-  const captureStandardCheck = (result:any,value=editor.value,signature=exceptionSignature) => {
-    if (!reviewItem || !result || typeof result.version!=="string") return;
+  // Keep the actual request packet explicit, never reconstruct it from a
+  // React render that has not yet committed the newly selected decisions.
+  const captureStandardCheck = (result:any,value=editor.value,signature=exceptionSignature):boolean => {
+    if (!reviewItem || !result || typeof result.version!=="string") return false;
     const errors=result.errorCount??result.errors, warnings=result.warningCount??result.warnings;
-    if (!Number.isInteger(errors)||!Number.isInteger(warnings)||!Array.isArray(result.issues)) return;
+    if (!Number.isInteger(errors)||errors<0||!Number.isInteger(warnings)||warnings<0||!Array.isArray(result.issues)) return false;
     if(result.guidance) setGuideBaseline(prev=>prev?.key===reviewSelection?prev:{key:reviewSelection,total:result.guidance.groups.reduce((n:number,g:{missingCount:number})=>n+g.missingCount,0)});
     setStandardCheck({key:reviewSelection,value,source:reviewItem.sourceValue,guidance:result.guidance,exceptionSignature:signature,
       quality:qualitySnapshot({validationPassed:errors===0,validationErrors:errors,validationWarnings:warnings,validationIssues:result.issues,validationVersion:result.version})});
+    return true;
   };
 
-  const checkReviewValue = (override?:string) => {
-    if (!reviewReady || !reviewItem || !focusedReviewJob || !["VALIDATED","NEEDS_REVIEW"].includes(reviewItem.status) || !(override??editor.value).trim()) return;
-    const value=override??editor.value, packet=override===undefined?exceptionPacket:undefined, signature=packet?JSON.stringify(packet):"";
+  const checkReviewValue = (override?:string,nextPacket?:GuidedExceptions|null) => {
+    if (busyAction||reviewMutation.current||!reviewReady || !reviewItem || !focusedReviewJob || !["VALIDATED","NEEDS_REVIEW"].includes(reviewItem.status) || !(override??editor.value).trim()) return;
+    const value=override??editor.value, packet=nextPacket===null?undefined:nextPacket??(override===undefined?exceptionPacket:undefined), signature=packet?JSON.stringify(packet):"";
+    const key=reviewSelection;
     const url="/api/backend/translation-jobs/"+encodeURIComponent(focusedReviewJob.id)+"/items/"+encodeURIComponent(reviewItem.id)+"/check";
-    setStandardCheck(null);
+    setGuideCheckAttempt({key,value,phase:"checking"});
     void runReviewAction("check-review-value",async()=>{
-      const result=await apiCall(url,{method:"POST",body:JSON.stringify({approvedValue:value,glossaryExceptions:packet})});
-      captureStandardCheck(result,value,signature);
+      try{
+        const result=await apiCall(url,{method:"POST",body:JSON.stringify({approvedValue:value,glossaryExceptions:packet})});
+        if(packet&&result?.guidance?.snapshot!==packet.snapshot)throw new Error(language==="it"?"Le regole sono cambiate. Ricarica il controllo.":"Rules changed. Reload the check.");
+        if(!captureStandardCheck(result,value,signature))throw new Error(language==="it"?"Risposta di validazione non valida.":"Invalid validation response.");
+        setGuideState(packet??null);
+        setGuideCheckAttempt(null);
+      }catch(error){setGuideCheckAttempt({key,value,phase:"failed"});throw error;}
     });
   };
   const approveReview = async (advance: boolean) => {
@@ -2187,35 +2204,67 @@ export default function Index() {
     await runReviewAction("review-theme-draft", async () => {
       await apiCall("/api/shopify/theme-drafts", { method:"POST", body:JSON.stringify({intent:"review",draftId:id,key,decision,
         revision:selectedThemeReview.field.reviewRevision??null,...(decision==="APPROVE"?{value:editor.value,glossaryExceptions:exceptionPacket}:{})}) });
-      setReviewEditor(null); setThemeGlossaryCheck(null);setGuideState(null);setGuideBaseline(null);setGuideOpen(false);setGuideDraftDirty(false);
+      setReviewEditor(null); setThemeGlossaryCheck(null);setGuideState(null);setGuideBaseline(null);setGuideCheckAttempt(null);setGuideDraftDirty(false);
       if (advance) setReviewSelection(next ?? "");
       else if (decision === "APPROVE") { setReviewStatus("APPROVED"); setReviewSearch(id); setReviewPageNumber(1); }
       await loadThemeDrafts();
       setReviewFeedback(language === "it" ? "Decisione salvata. Nessuna pubblicazione." : "Decision saved. Nothing published.");
     });
   };
-  const checkThemeGlossary = (override?:string) => {
-    if (!selectedThemeReview || !(override??editor.value).trim()) return;
+  const checkThemeGlossary = (override?:string,nextPacket?:GuidedExceptions|null) => {
+    if (busyAction||reviewMutation.current||!selectedThemeReview || !(override??editor.value).trim()) return;
     const {draft,field}=selectedThemeReview;
     const value=override??editor.value, selection=reviewSelection, revision=field.reviewRevision??null;
-    const packet=override===undefined?exceptionPacket:undefined,signature=packet?JSON.stringify(packet):"";
-    setThemeGlossaryCheck(null);
+    const packet=nextPacket===null?undefined:nextPacket??(override===undefined?exceptionPacket:undefined),signature=packet?JSON.stringify(packet):"";
+    setGuideCheckAttempt({key:selection,value,phase:"checking"});
     void runReviewAction("check-theme-glossary",async()=>{
-      const result=await apiCall("/api/shopify/theme-drafts",{method:"POST",body:JSON.stringify({
-        intent:"review",draftId:draft.id,key:field.key,decision:"CHECK",value,revision,glossaryExceptions:packet
-      })}) as ThemeGlossaryCheck;
-      if(result.validation.guidance) setGuideBaseline(prev=>prev?.key===selection?prev:{key:selection,total:result.validation.guidance!.groups.reduce((n,g)=>n+g.missingCount,0)});
-      setThemeGlossaryCheck({key:selection,value,revision,result,exceptionSignature:signature});
+      try{
+        const result=await apiCall("/api/shopify/theme-drafts",{method:"POST",body:JSON.stringify({
+          intent:"review",draftId:draft.id,key:field.key,decision:"CHECK",value,revision,glossaryExceptions:packet
+        })}) as ThemeGlossaryCheck;
+        if(!result?.validation||typeof result.validation.passed!=="boolean"||!Array.isArray(result.validation.issues)||packet&&result.validation.guidance?.snapshot!==packet.snapshot)
+          throw new Error(language==="it"?"Risposta di validazione non valida o regole cambiate. Ricarica il controllo.":"Invalid validation response or changed rules. Reload the check.");
+        if(result.validation.guidance) setGuideBaseline(prev=>prev?.key===selection?prev:{key:selection,total:result.validation.guidance!.groups.reduce((n,g)=>n+g.missingCount,0)});
+        setThemeGlossaryCheck({key:selection,value,revision,result,exceptionSignature:signature});
+        setGuideState(packet??null);
+        setGuideCheckAttempt(null);
+      }catch(error){setGuideCheckAttempt({key:selection,value,phase:"failed"});throw error;}
     });
+  };
+  const submitGuideDecisions=(decisions:GuidedDecision[])=>{
+    if(!activeGuide||busyAction||reviewMutation.current||guideDraftDirty)return;
+    const packet=guidePacket(activeGuide.snapshot,decisions);
+    setGuideState(packet??null);
+    // Always use the new packet, including explicit null on undo. Never send
+    // the previous render's decisions; keep the existing plan visible.
+    if(selectedThemeReview)checkThemeGlossary(undefined,packet??null);else checkReviewValue(undefined,packet??null);
+  };
+  // One read-only initial check on opening an editable item. No provider,
+  // approval or publication is invoked, and a failed check is never retried in a loop.
+  useEffect(()=>{
+    if(activeTab!=="review"||!reviewReady||busyAction||reviewMutation.current||!reviewSelection||!editor.value.trim())return;
+    if(!themeEditable&&(!reviewItem||!["VALIDATED","NEEDS_REVIEW"].includes(reviewItem.status)))return;
+    const token=JSON.stringify([reviewSelection,initialReviewValue]);
+    if(autoReviewCheck.current===token||editor.value!==initialReviewValue||currentStandardCheck||activeThemeCheck||reviewCheckPhase)return;
+    autoReviewCheck.current=token;
+    if(selectedThemeReview)checkThemeGlossary(undefined,null);else checkReviewValue(undefined,null);
+    // The full check functions use the current render and a synchronous mutation guard.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[activeTab,reviewReady,reviewSelection,initialReviewValue,busyAction,themeEditable,reviewItem?.status,editor.value,reviewCheckPhase]);
+  const resetGuideCheck=()=>{
+    if(busyAction||reviewMutation.current||guideDraftDirty)return;
+    setGuideState(null);
+    if(selectedThemeReview)checkThemeGlossary(undefined,null);else checkReviewValue(undefined,null);
   };
   const guidedPanel=activeGuide&&(themeEditable||!!reviewItem&&["VALIDATED","NEEDS_REVIEW"].includes(reviewItem.status))?<GuidedGlossaryReviewPanel
     key={activeGuide.snapshot} plan={activeGuide} value={editor.value} html={(reviewItem?.field?.type??selectedThemeReview?.field.contentType)==="HTML"||/<(?:p|div|h[1-6]|span|strong|a|br|ul|ol|li)\b/i.test(editor.value)}
-    it={language==="it"} busy={Boolean(busyAction)} decisions={guideDecisions} confirmed={guideConfirmed} initialOpen={guideOpen} initialMissing={guideBaseline?.key===reviewSelection?guideBaseline.total:undefined}
-    onOpen={setGuideOpen} onDraftDirty={setGuideDraftDirty}
-    onDecisions={decisions=>setGuideState({snapshot:activeGuide.snapshot,decisions})}
+    it={language==="it"} busy={Boolean(busyAction)||reviewCheckPhase==="checking"} decisions={guideDecisions} status={guideStatus} initialMissing={guideBaseline?.key===reviewSelection?guideBaseline.total:undefined}
+    onDraftDirty={setGuideDraftDirty}
+    onDecisions={submitGuideDecisions}
     onLocate={locateReviewPassage}
-    onEdit={value=>{updateReviewValue(value);setGuideOpen(true);if(selectedThemeReview)checkThemeGlossary(value);else checkReviewValue(value);}}
+    onEdit={value=>{updateReviewValue(value);if(selectedThemeReview)checkThemeGlossary(value,null);else checkReviewValue(value,null);}}
     onCheck={()=>{if(selectedThemeReview)checkThemeGlossary();else checkReviewValue();}}
+    onReset={resetGuideCheck}
   />:null;
   const reopenThemeField = (cancel = false) => {
     if (!selectedThemeReview || selectedThemeReview.draft.status==="PUBLISHING") return;
@@ -4182,7 +4231,6 @@ export default function Index() {
                   <p className="aca-muted-small">{language==="it"?"Controlla il testo sorgente salvato e la traduzione con le regole attuali. Nessuna chiamata a DeepL o scrittura su Shopify.":"Check the saved source and translation against current rules. No DeepL call or Shopify write."}</p>
                   <ActionButton label={language==="it"?"Controlla glossario":"Check glossary"} actionKey="check-theme-glossary" busyAction={busyAction} disabled={!selectedThemeReview.field.sourceValue||!editor.value.trim()||guideDraftDirty} onClick={()=>checkThemeGlossary()}/>
                   {guidedPanel}
-                  {exceptionPacket&&guideConfirmed&&!guideBlocksApproval?<InfoCallout tone="green">{language==="it"?"Validazione superata con eccezioni manuali. Nessuna pubblicazione.":"Validation passed with manual exceptions. Nothing published."}</InfoCallout>:null}
                   {activeThemeCheck?<div className="aca-column-stack">
                     <InfoCallout tone={activeThemeCheck.validation.passed?"green":"orange"}>{activeThemeCheck.validation.passed?(language==="it"?"Validazione attuale superata":"Current validation passed"):(language==="it"?"Controllo non superato":"Current check failed")}</InfoCallout>
                     <strong>{language==="it"?"Regole applicabili":"Applicable rules"}: {activeThemeCheck.rules.length}</strong>
@@ -4200,10 +4248,12 @@ export default function Index() {
                 {themeEditable&&Boolean(selectedThemeReview.field.revisionHistory?.length)&&selectedThemeReview.field.itemStatus==="NEEDS_REVIEW"?<div className="aca-actions"><ActionButton label={language==="it"?"Annulla nuova revisione":"Cancel revision"} actionKey="reopen-theme-field" busyAction={busyAction} onClick={()=>reopenThemeField(true)}/></div>:null}
                 {workspaceReady&&!selectedThemeReview.field.revisionHistory?.length&&!editorDirty&&canDiscard("THEME",selectedThemeReview.draft.status,selectedThemeReview.field)?<div className="aca-actions"><ActionButton label={language==="it"?"Scarta proposta":"Discard proposal"} actionKey="reject-item" busyAction={busyAction} destructive onClick={()=>discardProposal("THEME",selectedThemeReview.draft.id,selectedThemeReview.field.key)}/></div>:null}
                 {selectedThemeReview.field.itemStatus==="DISCARDED"?<InfoCallout tone="green">{language==="it"?"Proposta scartata, conservata nello storico.":"Discarded proposal retained in history."}{selectedThemeReview.field.reviewedAt?` · ${formatDateTime(selectedThemeReview.field.reviewedAt)}`:""}{selectedThemeReview.field.discardNote?` · ${selectedThemeReview.field.discardNote}`:""}</InfoCallout>:null}
-                {themeEditable ? <div className="aca-review-actionbar aca-actions">
-
+                {themeEditable ? <div className="aca-review-actionbar">
+                  <div className={guideStatus.kind==="ready"?"aca-guided-ready":guideBlocksApproval?"aca-guided-notice":"aca-muted-small"} role="status">{approvalStatusMessage}</div>
+                  <div className="aca-actions">
                   <ActionButton label={language==="it"?"Approva":"Approve"} actionKey="review-theme-draft" busyAction={busyAction} disabled={!editor.value.trim()||guideBlocksApproval} onClick={()=>void reviewThemeDraftField(selectedThemeReview.draft.id, selectedThemeReview.field.key, "APPROVE")}/>
                   <ActionButton label={language==="it"?"Approva e continua →":"Approve and continue →"} actionKey="review-theme-draft" busyAction={busyAction} primary disabled={!editor.value.trim()||guideBlocksApproval} onClick={()=>void reviewThemeDraftField(selectedThemeReview.draft.id,selectedThemeReview.field.key,"APPROVE",true)}/>
+                  </div>
                 </div>:null}
                 {selectedThemeReview.field.itemStatus === "APPROVED" && selectedThemeReview.field.validationPassed === true ? <div className="aca-review-actionbar aca-actions"><ActionButton label={selectedThemeReview.draft.status==="PUBLISHING"?(language==="it"?"Verifica pubblicazione":"Verify publication"):(language==="it"?"Pubblica su Shopify":"Publish to Shopify")} disabled={selectedThemeReview.draft.status==="PUBLISHING"&&!selectedThemeReview.field.publicationClaim} actionKey="publish-theme-field" busyAction={busyAction} success onClick={()=>publishApprovedThemeField(selectedThemeReview.draft.id, selectedThemeReview.field.key)}/></div>:null}
                 {selectedThemeReview.field.itemStatus==="PUBLISHED"?<InfoCallout tone="green">{language==="it"?"Traduzione pubblicata e riletta da Shopify.":"Translation published and read back from Shopify."}</InfoCallout>:null}
@@ -4220,7 +4270,7 @@ export default function Index() {
                 {editingUnchecked?<InfoCallout tone="blue">{language==="it"?"Il testo nell’editor è cambiato. Il risultato qui sotto riguarda la versione salvata; controlla il testo attuale.":"The editor text changed. The result below is for the saved version; check the current text."}</InfoCallout>:null}
                 <details className="aca-review-technical" open={displayedQuality!.errors>0||displayedQuality!.warnings>0?true:undefined}><summary>{currentStandardCheck?(language==="it"?"Controllo del testo attuale":"Current text check"):(language==="it"?"Esito validazione salvata":"Saved validation details")} · {uiTranslate(displayedQuality!.state,language)} · {displayedQuality!.errors} {language==="it"?"errori":"errors"} · {displayedQuality!.warnings} {language==="it"?"avvisi":"warnings"}</summary>
                   <p className="aca-muted-small">{language==="it"?"Il punteggio tecnico non misura la qualità linguistica. Le modifiche vengono rivalidate dal server.":"Technical score is not a linguistic rating. Edited text is validated again on the server."}</p>
-                  {displayedQuality!.issues.map((issue,index)=><div key={index}><strong>{issue.severity} · {issue.code}</strong><p>{issue.message}</p>{issue.expectedCount!==undefined?<p>{language==="it"?"Richieste":"Required"}: {issue.expectedCount} · {language==="it"?"Trovate":"Found"}: {issue.actualCount} · {language==="it"?"Mancanti":"Missing"}: {issue.missingCount}</p>:null}{issue.code==="NUMBER_TOKEN_MISMATCH"?<p>{language==="it"?"Originale":"Source"}: {issue.expected.join(", ")||"—"} · {language==="it"?"Traduzione":"Translation"}: {issue.actual.join(", ")||"—"}</p>:null}</div>)}
+                  {displayedQuality!.issues.map((issue,index)=><div key={index}><strong>{issue.severity} · {issue.code}</strong><p>{issue.message}</p>{issue.expectedCount!==undefined?<p>{language==="it"?"Richieste":"Required"}: {issue.expectedCount} · {language==="it"?"Trovate":"Found"}: {issue.actualCount} · {language==="it"?"Mancanti":"Missing"}: {issue.missingCount}{issue.remainingCount!==undefined?` · ${language==="it"?"Da risolvere":"Remaining"}: ${issue.remainingCount}`:""}</p>:null}{issue.code==="NUMBER_TOKEN_MISMATCH"?<p>{language==="it"?"Originale":"Source"}: {issue.expected.join(", ")||"—"} · {language==="it"?"Traduzione":"Translation"}: {issue.actual.join(", ")||"—"}</p>:null}</div>)}
                   {displayedQuality!.moreIssues>0?<p>{language==="it"?"Ulteriori problemi salvati":"Additional stored issues"}: {displayedQuality!.moreIssues}</p>:null}
                 </details>
                 <ReviewComparison language={language} source={reviewItem.sourceValue} target={reviewItem.translatedValue??""} sourceLabel={`${language==="it"?"Originale":"Source"} (${focusedReviewJob.sourceLocale.toUpperCase()})`} targetLabel={`${language==="it"?"Traduzione generata":"Generated translation"} (${focusedReviewJob.targetLocale.toUpperCase()})`}/>
@@ -4237,7 +4287,6 @@ export default function Index() {
                   <Field label={language==="it"?"Testo da approvare":"Text to approve"}><textarea ref={reviewTextArea} value={editor.value} disabled={Boolean(busyAction)||guideDraftDirty} onChange={event=>updateReviewValue(event.target.value)} style={{...inputStyle,minHeight:140,resize:"vertical"}}/></Field>
                   <div className="aca-actions"><ActionButton label={language==="it"?"Controlla testo attuale":"Check current text"} actionKey="check-review-value" busyAction={busyAction} onClick={()=>checkReviewValue()} disabled={!editor.value.trim()||guideDraftDirty}/>{currentStandardCheck?<span className="aca-muted-small" role="status">{language==="it"?"Controllo effettuato sul testo nell’editor; nessuna modifica salvata.":"Checked editor text; no changes saved."}</span>:null}</div>
                   {guidedPanel}
-                  {exceptionPacket&&guideConfirmed&&!guideBlocksApproval?<InfoCallout tone="green">{language==="it"?"Validazione superata con eccezioni manuali. Nessuna pubblicazione.":"Validation passed with manual exceptions. Nothing published."}</InfoCallout>:null}
                   <p className="aca-muted-small">{language==="it"?"Modifica il testo mantenendo eventuali tag HTML, link e placeholder. Il salvataggio avviene solo premendo Approva.":"Edit text while preserving HTML tags, links and placeholders. Nothing is saved until you approve."}</p>
                   {editor.value!==initialReviewValue?<><ReviewPreview value={editor.value} language={language}/><ReviewDifference before={initialReviewValue} after={editor.value} language={language}/></>:null}
                   <Field label={language==="it"?"Nota di revisione (facoltativa)":"Review note (optional)"}><textarea value={editor.note} disabled={Boolean(busyAction)} onChange={event=>setReviewEditor({...editor,note:event.target.value})} style={{...inputStyle,minHeight:65,resize:"vertical"}}/></Field>
@@ -4253,6 +4302,7 @@ export default function Index() {
                   {reviewItem.publishedAt?<p>{language==="it"?"Pubblicata":"Published"}: {formatDateTime(reviewItem.publishedAt)} · {["PUBLISHED","RECONCILED"].includes(reviewItem.publicationDecision?.decision??"")?(language==="it"?"Automatica (audit)":"Automatic (audit)"):(language==="it"?"Nessuna pubblicazione automatica confermata":"No confirmed automatic publication")}</p>:null}
                 </div>:null}
                 <div className="aca-review-actionbar">
+                  {canApproveItem?<div className={guideStatus.kind==="ready"?"aca-guided-ready":guideBlocksApproval?"aca-guided-notice":"aca-muted-small"} role="status">{approvalStatusMessage}</div>:null}
                   <div className="aca-actions">
                     {workspaceReady&&canDiscard("STANDARD",focusedReviewJob.status,reviewItem)?<ActionButton label={language==="it"?"Scarta proposta":"Discard proposal"} actionKey="reject-item" busyAction={busyAction} onClick={rejectItem} destructive/>:null}
                     {canRegenerateItem?<ActionButton label={language==="it"?"Rigenera":"Regenerate"} actionKey="regenerate-item" busyAction={busyAction} onClick={regenerateItem} disabled={editorDirty}/>:null}
@@ -7072,6 +7122,24 @@ const responsiveCss = `
   .aca-guided-progress span { height:100%; background:#239e80; display:block; transition:width .15s ease; }
   .aca-guided-notice { background:#fff4d8; border:1px solid #f1d69b; border-radius:8px; padding:10px; color:#785117; }
   .aca-guided-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; position:sticky; bottom:0; z-index:2; background:#f7faff; padding:9px 0; border-top:1px solid ${ACA.line}; }
+  .aca-guided-ready { background:#e7f6ed; color:#17684d; border:1px solid #b9dfcd; border-radius:9px; padding:12px; }
+  .aca-guided-notice small,.aca-guided-ready small {display:block;margin-top:4px;}
+  .aca-smart-group {display:grid;gap:10px;padding:14px;background:#fff;border:1px solid ${ACA.line};border-radius:11px;min-width:0;}
+  .aca-smart-group.is-expanded {border-color:#7997cc;}
+  .aca-smart-badge {font-size:12px;font-weight:700;color:#80540a;background:#fff0d0;padding:5px 10px;border-radius:20px;white-space:nowrap;}
+  .aca-smart-badge.is-resolved {color:#17684d;background:#e1f3ea;}
+  .aca-smart-detail {display:grid;gap:9px;padding-top:12px;border-top:1px solid ${ACA.line};}
+  .aca-smart-filters {display:flex;flex-wrap:wrap;gap:6px;}
+  .aca-smart-filters button[aria-pressed=true] {border-color:#315f9e;background:#e8f0fc;color:#153a85;}
+  .aca-smart-results {max-height:180px;overflow:auto;display:grid;gap:5px;padding:2px;}
+  .aca-smart-result {text-align:left;overflow-wrap:anywhere;white-space:pre-wrap;padding:9px;background:#fff;border:1px solid ${ACA.line};border-radius:7px;color:inherit;font:inherit;cursor:pointer;}
+  .aca-smart-result.is-selected {background:#e8f0fc;border-color:#315f9e;}
+  .aca-smart-result:disabled {cursor:default;}
+  .aca-smart-result mark {background:#ffe5a0;color:#34270b;}
+  .aca-smart-confirm {display:grid;gap:9px;border:1px solid #e6c374;background:#fffaf0;border-radius:11px;padding:14px;}
+  .aca-smart-confirm label {display:grid;gap:5px;line-height:1.5;}
+  .aca-smart-confirm label:has(input[type=checkbox]) {display:flex;align-items:flex-start;}
+  .aca-smart-reason {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;}
   @media(max-width:900px){.aca-guided-columns{grid-template-columns:1fr;}}
   .aca-review-actionbar { border-top:1px solid ${ACA.line}; padding:14px 0 0; display:grid; gap:7px; }
   .aca-review-actionbar .aca-actions { justify-content:flex-end; }

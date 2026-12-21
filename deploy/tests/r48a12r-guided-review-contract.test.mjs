@@ -10,11 +10,11 @@ test('12R guided review is explicit and bound to the exact editor value',()=>{
   assert.match(ui,/themeGlossaryCheck\.value === editor\.value/);
   assert.match(ui,/guideState\?\.snapshot===activeGuide\.snapshot/);
   assert.match(ui,/guideBlocksApproval/);
-  assert.match(panel,/Ricontrolla con eccezioni/);
+  assert.match(panel,/Conferma e verifica/);
   assert.match(panel,/Motivo dell’eccezione/);
   assert.match(panel,/onLocate\(passage\.start,passage\.end\)/);
   assert.match(panel,/replaceGuidedPassage/);
-  assert.match(panel,/targetPassageId:passage\.id/);
+  assert.match(panel,/targetPassageId:confirmation\.passageId/);
 });
 test('12R exception handling is shared by standard/theme and verified on publication',()=>{
   const standard=read('backend/src/translation-human-review/translation-human-review.service.ts');

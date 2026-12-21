@@ -1,11 +1,11 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { analyzeGlossaryText, glossaryAllowedTargets, glossaryRequirementKey, glossaryTextRuns, glossaryVisibleText } from '../glossary/glossary-rule.utils.js';
+import { analyzeGlossaryText, glossaryAllowedTargets, glossaryRequirementKey, glossaryTextRuns, glossaryVisibleText, glossaryReviewBlocks, glossaryTermSpans } from '../glossary/glossary-rule.utils.js';
 import type { TranslationValidationInput, TranslationValidationIssue, TranslationValidationResult } from './translation-validation.types.js';
 
 type Passage = { id:string; start:number; end:number; text:string };
-type Occurrence = { id:string; sourceTerm:string; before:string; match:string; after:string; suggestedPassageId:string };
-type Group = { id:string; policyKey:string; terms:string[]; expectedCount:number; actualCount:number; missingCount:number; occurrences:Occurrence[] };
+type Occurrence = { id:string; sourceTerm:string; before:string; match:string; after:string; suggestedPassageId:string|null; relatedPassageIds:string[] };
+type Group = { id:string; policyKey:string; terms:string[]; matchingPassageIds:string[]; expectedCount:number; actualCount:number; missingCount:number; occurrences:Occurrence[] };
 export type GuidedPlan = { snapshot:string; contentFingerprint:string; passages:Passage[]; groups:Group[] };
 export type GuidedResult = TranslationValidationResult & { guidance?:GuidedPlan };
 
@@ -41,9 +41,14 @@ function planFor(input: TranslationValidationInput, result: TranslationValidatio
   }
   if(!passages.length) return;
   const visible=glossaryVisibleText(input.sourceValue);
+  const sourceBlocks=glossaryReviewBlocks(input.sourceValue);
+  const targetBlocks=glossaryReviewBlocks(input.translatedValue);
+  const matchingStructure=sourceBlocks.signature.length>0&&sourceBlocks.signature.length<=4000&&
+    sourceBlocks.signature.length===targetBlocks.signature.length&&
+    sourceBlocks.signature.every((tag,index)=>tag===targetBlocks.signature[index]);
   const hits=analyzeGlossaryText(input.glossaryRules??[],visible,input.targetLocale).selected;
   const groups:Group[]=[];
-  let total=0;
+  let total=0,hintBudget=80_000;
   for(const issue of relevant){
     const members=hits.filter(hit=>glossaryRequirementKey(hit.rule,glossaryAllowedTargets(hit.rule,hit.text))===issue.guidedKey &&
       hit.rule.ruleType!=='FORBIDDEN_TRANSLATION');
@@ -55,17 +60,24 @@ function planFor(input: TranslationValidationInput, result: TranslationValidatio
     total+=members.length;
     if(total>maxOccurrences) return;
     const id=digest([snapshot,issue.guidedKey]);
+    const rule=members[0].rule;
+    const matchingPassageIds=hintBudget>=passages.length?passages.filter(p=>glossaryTermSpans(p.text,issue.expected!,rule.caseSensitive,rule.linguisticProfile?.feature==='HYPHENATED_COMPOUND').length>0).map(p=>p.id):[];
+    hintBudget-=passages.length;
+    const matchingIds=new Set(matchingPassageIds);
     const occurrences=members.map((hit,index)=>{
       const left=Math.max(0,visible.lastIndexOf('\0',hit.start-1)+1,hit.start-180);
       const next=visible.indexOf('\0',hit.end);
       const right=Math.min(next<0?visible.length:next,hit.end+180);
-      // Positional cue only, not a verified translation alignment.
-      const estimate=hit.start/Math.max(1,visible.length)*input.translatedValue.length;
-      const nearest=passages.reduce((best,p)=>Math.abs(p.start-estimate)<Math.abs(best.start-estimate)?p:best,passages[0]);
+      // Only offer a structural cue when the complete block sequence agrees.
+      // No proportional offset through unrelated HTML/text.
+      const blockIndex=matchingStructure?sourceBlocks.blocks.findIndex(b=>b.visibleStart<=hit.start&&hit.end<=b.visibleEnd):-1;
+      const block=blockIndex>=0?targetBlocks.blocks[blockIndex]:undefined;
+      const related=block?passages.filter(p=>p.start>=block.rawStart&&p.end<=block.rawEnd):[];
+      const suggested=related.find(p=>matchingIds.has(p.id))??related[0];
       return {id:String(index),sourceTerm:hit.rule.sourceTerm,before:visible.slice(left,hit.start),match:hit.text,
-        after:visible.slice(hit.end,right),suggestedPassageId:nearest.id};
+        after:visible.slice(hit.end,right),suggestedPassageId:suggested?.id??null,relatedPassageIds:related.map(p=>p.id)};
     });
-    groups.push({id,policyKey:digest([contentFingerprint,issue.guidedKey]),terms:issue.expected,expectedCount:members.length,actualCount:issue.actualCount!,missingCount:issue.missingCount,occurrences});
+    groups.push({id,policyKey:digest([contentFingerprint,issue.guidedKey]),terms:issue.expected,matchingPassageIds,expectedCount:members.length,actualCount:issue.actualCount!,missingCount:issue.missingCount,occurrences});
   }
   return groups.length?{snapshot,contentFingerprint,passages,groups}:undefined;
 }
