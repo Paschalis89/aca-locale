@@ -125,6 +125,14 @@ function structuralSegments(value: string) {
   if (cursor < value.length) segments.push({ text: value.slice(cursor), start: cursor });
   return segments;
 }
+/** Raw text slices suitable for a literal editor. Tags, entities, links and
+ * template variables are not editable passages. Offsets are UTF-16. */
+export function glossaryTextRuns(value: string) { return structuralSegments(value); }
+
+export function glossaryRequirementKey(rule: ResolvedGlossaryRule, terms:string[]) {
+  return JSON.stringify([rule.caseSensitive, rule.linguisticProfile?.feature==='HYPHENATED_COMPOUND',
+    [...new Set(terms.map(term=>rule.caseSensitive?term:term.toLowerCase()))].sort()]);
+}
 type TermSpan = { start:number; end:number };
 export function glossaryTermSpans(value: string, terms: string[], caseSensitive: boolean, compoundBoundary = false): TermSpan[] {
   const hits: TermSpan[] = [];

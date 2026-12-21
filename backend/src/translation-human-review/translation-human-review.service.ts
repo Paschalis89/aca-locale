@@ -10,6 +10,7 @@ import { lockTranslationScope } from '../translation-coordination/translation-sc
 
 import { GlossaryService } from '../glossary/glossary.service.js';
 
+import { guidedGlossaryReview } from '../translation-validation/guided-glossary-review.js';
 import { TranslationValidatorService } from '../translation-validation/translation-validator.service.js';
 
 import type { ApproveTranslationItemDto } from './dto/approve-translation-item.dto.js';
@@ -35,6 +36,7 @@ export class TranslationHumanReviewService {
     itemId: string,
 
     body: ApproveTranslationItemDto,
+    reviewerId?: string,
   ) {
     const item = await this.findItem(shopifyDomain, jobId, itemId);
 
@@ -75,7 +77,7 @@ export class TranslationHumanReviewService {
      * deterministic validator again, including
      * the currently active glossary rules.
      */
-    const validation = await this.validateValue(shopifyDomain, item, approvedValue);
+    const validation = await this.validateValue(shopifyDomain, item, approvedValue, body.glossaryExceptions, reviewerId);
 
     if (!validation.passed) {
       throw new BadRequestException({
@@ -89,6 +91,7 @@ export class TranslationHumanReviewService {
           warnings: validation.warningCount,
 
           issues: validation.issues,
+          ...(validation.guidance ? { guidance: validation.guidance } : {}),
         },
       });
     }
@@ -126,16 +129,16 @@ export class TranslationHumanReviewService {
   }
 
   // Read-only preflight of the exact editor value; approval revalidates.
-  async check(shopifyDomain: string, jobId: string, itemId: string, body: ApproveTranslationItemDto) {
+  async check(shopifyDomain: string, jobId: string, itemId: string, body: ApproveTranslationItemDto, reviewerId?:string) {
     const item = await this.findItem(shopifyDomain, jobId, itemId);
     if (!['VALIDATED','NEEDS_REVIEW'].includes(item.status)) {
       throw new BadRequestException('Translation item is not open for review.');
     }
     const value = body.approvedValue ?? item.translatedValue ?? '';
-    return this.validateValue(shopifyDomain, item, value);
+    return this.validateValue(shopifyDomain, item, value, body.glossaryExceptions, reviewerId);
   }
 
-  private async validateValue(shopifyDomain: string, item: Awaited<ReturnType<TranslationHumanReviewService['findItem']>>, approvedValue: string) {
+  private async validateValue(shopifyDomain: string, item: Awaited<ReturnType<TranslationHumanReviewService['findItem']>>, approvedValue: string, exceptions?:unknown, reviewerId?:string) {
     const glossaryRules = this.glossary
       ? await this.glossary.resolveRulesForText(
           shopifyDomain,
@@ -145,7 +148,7 @@ export class TranslationHumanReviewService {
         )
       : [];
 
-    return this.validator.validate({
+    const input = {
       sourceValue: item.sourceValue,
 
       translatedValue: approvedValue,
@@ -160,9 +163,10 @@ export class TranslationHumanReviewService {
 
       fieldKey: item.field.key,
 
-      glossaryRules,
-    });
-
+      glossaryRules, includeGuidance:true,
+    };
+    const result=this.validator.validate(input);
+    return guidedGlossaryReview(input,result,JSON.stringify(['standard',shopifyDomain,item.jobId,item.id,item.updatedAt,reviewerId??null]),exceptions,reviewerId,JSON.stringify(['standard',shopifyDomain,item.jobId,item.id]));
   }
 
   async reject(

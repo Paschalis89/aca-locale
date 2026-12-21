@@ -1,3 +1,8 @@
+## R4.8A.12R — Guided Glossary Review & Manual Exceptions (2026-12-21)
+- Revisione guidata di occorrenze e passaggi, correzioni esplicite del testo e controllo gratuito sul candidato effettivo, per lavori standard e tema.
+- Eccezioni motivate per singola occorrenza o gruppo terminologico, limitate alle mancanze effettive e al testo/regole verificati; storico nell'esito di validazione. Controlli tecnici, termini protetti e vietati rimangono invariati.
+- Approvazione manuale separata dalla pubblicazione; rivalidazione delle eccezioni prima di pubblicare. Nessuna eccezione nelle automazioni, migrazione, nuova dipendenza o modifica retroattiva.
+
 ## R4.8A.12Q — Review Validation & Developer Diagnostics (2026-12-21)
 - Validazione terminologica sul testo visibile, incluse frasi con markup inline e spazi HTML codificati. Le regole esatte, le varianti esplicite, i confini delle parole e i controlli strutturali restano obbligatori.
 - Diagnostica con occorrenze richieste, rilevate e mancanti effettive; riferimenti numerici HTML non confusi con numeri del contenuto.

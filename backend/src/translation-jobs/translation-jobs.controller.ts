@@ -423,7 +423,7 @@ export class TranslationJobsController {
     @Param('itemId') itemId: string,
     @Body() body: ApproveTranslationItemDto,
   ) {
-    return this.translationHumanReviewService.check(shop.shopDomain, jobId, itemId, body);
+    return this.translationHumanReviewService.check(shop.shopDomain, jobId, itemId, body, shop.userId);
   }
 
   @Post(':jobId/items/:itemId/approve')
@@ -451,6 +451,7 @@ export class TranslationJobsController {
       jobId,
       itemId,
       body,
+      shop.userId,
     );
   }
 

@@ -247,13 +247,14 @@ export async function action({ request }: ActionFunctionArgs) {
       !["APPROVE", "REJECT", "CHECK", "REOPEN", "CANCEL_REVISION"].includes(requested.decision) ||
       (requested.value !== undefined && (!["APPROVE", "CHECK"].includes(requested.decision) ||
         typeof requested.value !== "string" || requested.value.length > 25000)) ||
-      (requested.revision != null && typeof requested.revision !== "string")) {
+      (requested.revision != null && typeof requested.revision !== "string") ||
+      (requested.glossaryExceptions !== undefined && (!["APPROVE","CHECK"].includes(requested.decision) || !requested.glossaryExceptions || typeof requested.glossaryExceptions!=="object" || Array.isArray(requested.glossaryExceptions)))) {
       return Response.json({ message: "Invalid review payload." }, { status: 400 });
     }
     try {
       const response = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(requested.draftId)}/review`, {
         method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json" },
-        body: JSON.stringify({ key: requested.key, decision: requested.decision, value: requested.value, revision: requested.revision }),
+        body: JSON.stringify({ key: requested.key, decision: requested.decision, value: requested.value, revision: requested.revision, glossaryExceptions: requested.glossaryExceptions }),
         signal: AbortSignal.timeout(15000),
       });
       return new Response(await response.text(), {

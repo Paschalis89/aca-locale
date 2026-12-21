@@ -33,8 +33,8 @@ export class ThemeTranslationDraftsController {
 
   @Post(':id/review')
   review(@CurrentShop() shop: ShopifyAuthContext, @Param('id') id: string,
-    @Body() input: { key?: string; decision?: unknown; value?: unknown; revision?: unknown }) {
-    return this.translations.review(shop.shopDomain, id, input?.key ?? '', input?.decision, input?.value, input?.revision);
+    @Body() input: { key?: string; decision?: unknown; value?: unknown; revision?: unknown; glossaryExceptions?:unknown }) {
+    return this.translations.review(shop.shopDomain, id, input?.key ?? '', input?.decision, input?.value, input?.revision, input?.glossaryExceptions, shop.userId);
   }
 
   @Post(':id/claim-publication')

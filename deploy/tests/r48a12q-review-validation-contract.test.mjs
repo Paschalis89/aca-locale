@@ -9,12 +9,12 @@ test('12Q routes the exact editor value through the same authenticated server va
   const proxy=read('app/routes/api.backend.translation-jobs.$jobId.items.$itemId.check.ts');
   const app=read('app/routes/app._index.tsx');
   assert.match(controller,/@Post\(':jobId\/items\/:itemId\/check'\)/);
-  assert.match(controller,/translationHumanReviewService\.check\(shop\.shopDomain, jobId, itemId, body\)/);
+  assert.match(controller,/translationHumanReviewService\.check\(shop\.shopDomain, jobId, itemId, body, shop\.userId\)/);
   const check=service.slice(service.indexOf('  async check('),service.indexOf('  private async validateValue'));
   assert.match(check,/this\.findItem\(shopifyDomain, jobId, itemId\)/);
   assert.match(check,/this\.validateValue/);
   assert.doesNotMatch(check,/update|publish|provider/);
-  assert.match(service,/const validation = await this\.validateValue\(shopifyDomain, item, approvedValue\)/);
+  assert.match(service,/const validation = await this\.validateValue\(shopifyDomain, item, approvedValue, body\.glossaryExceptions, reviewerId\)/);
   assert.match(proxy,/authorization/);
   assert.match(proxy,/\/check/);
   assert.match(app,/standardCheck\.value===editor\.value/);

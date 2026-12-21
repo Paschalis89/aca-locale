@@ -326,7 +326,7 @@ describe('TranslationValidatorService', () => {
     });
 
     expect(result.passed).toBe(true);
-    expect(result.version).toBe('deterministic-v6-visible-text');
+    expect(result.version).toBe('deterministic-v7-guided-review');
   });
 
 });

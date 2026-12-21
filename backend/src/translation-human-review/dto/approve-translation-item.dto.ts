@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
-import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsOptional, IsString, IsObject, MaxLength } from 'class-validator';
 
 export class ApproveTranslationItemDto {
   @ApiPropertyOptional({
@@ -20,4 +20,9 @@ export class ApproveTranslationItemDto {
   @IsString()
   @MaxLength(5000)
   note?: string;
+
+  @ApiPropertyOptional({description:'Scoped manual terminology exceptions from the current guided check.'})
+  @IsOptional()
+  @IsObject()
+  glossaryExceptions?: Record<string,unknown>;
 }

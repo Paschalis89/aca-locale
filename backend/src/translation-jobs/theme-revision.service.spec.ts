@@ -121,3 +121,25 @@ describe('12O manual theme revisions',()=>{
     await expect(missing.service.review(shop,id,'title','REOPEN')).rejects.toBeInstanceOf(ConflictException);
   });
 });
+
+describe('12R theme manual exceptions',()=>{
+  it('requires explicit approval then safely permits manual publication claim for unchanged exception',async()=>{
+    const x=setup();
+    await x.service.review(shop,id,'title','REOPEN');
+    const revision=x.field().reviewRevision;
+    const checked:any=await x.service.review(shop,id,'title','CHECK',old,revision,undefined,'user-1');
+    const p=checked.validation.guidance;
+    expect(p.groups[0].missingCount).toBe(1);
+    const exceptions={snapshot:p.snapshot,decisions:[{groupId:p.groups[0].id,all:true,reason:'Artistic denomination'}]};
+    await expect(x.service.review(shop,id,'title','APPROVE',old+' edited',revision,exceptions,'user-1')).rejects.toBeInstanceOf(ConflictException);
+    await x.service.review(shop,id,'title','APPROVE',old,revision,exceptions,'user-1');
+    expect(x.field()).toMatchObject({itemStatus:'APPROVED',translatedValue:old,validationPassed:true});
+    expect(x.field().validationIssues).toContainEqual(expect.objectContaining({code:'GLOSSARY_MANUAL_EXCEPTION'}));
+    expect(x.field().publishedAt).toBeUndefined();
+    const claim={key:'title',digest:saved.digest,value:old,revision:x.field().reviewRevision,expectedTargetDigest:digest,alreadyCurrent:false};
+    x.glossary.resolveRulesForText.mockResolvedValueOnce([{...rule,notes:'Updated rule'}]);
+    await expect(x.service.claimPublication(shop,id,claim,...x.sign('claim',claim))).rejects.toBeInstanceOf(ConflictException);
+    expect(await x.service.claimPublication(shop,id,claim,...x.sign('claim',claim))).toMatchObject({reconciliationOnly:false});
+    expect(x.providers.getProvider).not.toHaveBeenCalled();
+  });
+});

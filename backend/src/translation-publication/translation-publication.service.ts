@@ -3,14 +3,18 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 
 import { PrismaService } from '../database/prisma.service.js';
+import { GlossaryService } from '../glossary/glossary.service.js';
+import { TranslationValidatorService } from '../translation-validation/translation-validator.service.js';
+import { hasSavedGlossaryExceptions, verifySavedGlossaryExceptions } from '../translation-validation/guided-glossary-review.js';
 import { inspectShopifyHtml } from '../translation-validation/html-safety.js';
 
 @Injectable()
 export class TranslationPublicationService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly glossary?:GlossaryService, @Optional() private readonly validator?:TranslationValidatorService) {}
 
   async prepare(
     shopifyDomain: string,
@@ -117,6 +121,17 @@ export class TranslationPublicationService {
 
         currentScannerDigest: item.field.sourceDigest,
       });
+    }
+
+    // Saved manual exceptions are admissible only for the exact approved
+    // value and unchanged rules. They can never authorize an automatic write.
+    if(hasSavedGlossaryExceptions(item.validationIssues)){
+      if(strictClaimToken||!item.humanReviewedAt||!this.glossary||!this.validator) throw new ConflictException('Manual glossary exceptions require human publication.');
+      const glossaryRules=await this.glossary.resolveRulesForText(shopifyDomain,item.job.sourceLocale,item.job.targetLocale,item.sourceValue);
+      const input={sourceValue:item.sourceValue,translatedValue:item.approvedValue,sourceLocale:item.job.sourceLocale,targetLocale:item.job.targetLocale,
+        contentType:item.field.type,resourceType:item.field.resource.resourceType,fieldKey:item.field.key,glossaryRules,includeGuidance:true};
+      const validation=verifySavedGlossaryExceptions(input,this.validator.validate(input),JSON.stringify(['standard',shopifyDomain,item.jobId,item.id]),item.validationIssues);
+      if(!validation.passed) throw new ConflictException('Current validation changed. Reopen the item for manual review.');
     }
 
     // A manually reopened translation carries the previous target snapshot.

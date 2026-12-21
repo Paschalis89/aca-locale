@@ -126,3 +126,26 @@ describe('12Q current editor check',()=>{
     expect(data).not.toHaveProperty('publishedAt');
   });
 });
+
+describe('12R authenticated manual exceptions',()=>{
+  it('stores the exception audit only on explicit approval; stale or missing packet cannot approve',async()=>{
+    const {TranslationValidatorService}=await import('../translation-validation/translation-validator.service.js');
+    const item={id:'i',jobId:'job',status:'NEEDS_REVIEW',translatedValue:'Ciotola',sourceValue:'Handmade bowl',updatedAt:new Date(),job:{sourceLocale:'en',targetLocale:'it'},field:{type:'TEXT',key:'title',resource:{resourceType:'PRODUCT'}}};
+    const prisma={translationJobItem:{findFirst:vi.fn().mockResolvedValue(item),update:vi.fn().mockResolvedValue({status:'APPROVED'})}};
+    const glossary={resolveRulesForText:vi.fn().mockResolvedValue(glossaryRules)};
+    const service=new TranslationHumanReviewService(prisma as any,new TranslationValidatorService(),glossary as any);
+    const checked=await service.check('shop.myshopify.com','job','i',{approvedValue:'Ciotola'},'user-1');
+    const p=checked.guidance!;
+    expect(p.groups[0].missingCount).toBe(1);expect(prisma.translationJobItem.update).not.toHaveBeenCalled();
+    const glossaryExceptions={snapshot:p.snapshot,decisions:[{groupId:p.groups[0].id,all:true,reason:'Titolo editoriale'}]};
+    await expect(service.approve('shop.myshopify.com','job','i',{approvedValue:'Ciotola'},'user-1')).rejects.toThrow();
+    await expect(service.approve('shop.myshopify.com','job','i',{approvedValue:'Ciotola modificata',glossaryExceptions},'user-1')).rejects.toThrow();
+    await expect(service.approve('shop.myshopify.com','job','i',{approvedValue:'Ciotola',glossaryExceptions},'user-2')).rejects.toThrow();
+    expect(prisma.translationJobItem.update).not.toHaveBeenCalled();
+    await service.approve('shop.myshopify.com','job','i',{approvedValue:'Ciotola',glossaryExceptions},'user-1');
+    const data=prisma.translationJobItem.update.mock.calls[0][0].data;
+    expect(data).toMatchObject({status:'APPROVED',validationPassed:true,validationErrors:0,humanReviewedAt:expect.any(Date)});
+    expect(data.validationIssues).toContainEqual(expect.objectContaining({code:'GLOSSARY_MANUAL_EXCEPTION',manualException:expect.objectContaining({count:1,reviewerId:'user-1'})}));
+    expect(data).not.toHaveProperty('publishedAt');
+  });
+});

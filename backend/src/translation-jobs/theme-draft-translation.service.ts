@@ -4,6 +4,7 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { TranslationProviderRegistryService } from '../translation-engine/translation-provider-registry.service.js';
+import { guidedGlossaryReview, verifySavedGlossaryExceptions } from '../translation-validation/guided-glossary-review.js';
 import { TranslationValidatorService } from '../translation-validation/translation-validator.service.js';
 import { GlossaryService } from '../glossary/glossary.service.js';
 
@@ -154,18 +155,22 @@ export class ThemeDraftTranslationService {
     });
   }
 
-  private async checkCandidate(shopDomain: string, draft: { sourceLocale: string; targetLocale: string; resourceType: string }, item: DraftField, value: unknown) {
+  private async checkCandidate(shopDomain: string, draft: { id:string; updatedAt:Date; sourceLocale: string; targetLocale: string; resourceType: string }, item: DraftField, value: unknown, exceptions?:unknown, reviewerId?:string, forPublication=false) {
     if (typeof item.sourceValue !== 'string' || !item.sourceValue.trim() ||
         !['TEXT', 'HTML'].includes(item.contentType ?? '') ||
         typeof value !== 'string' || !value.trim() || value.length > 25_000) {
       throw new ConflictException('Only validated translations can be reviewed. A stored source and non-empty candidate are required.');
     }
     const rules = await this.glossary.resolveRulesForText(shopDomain, draft.sourceLocale, draft.targetLocale, item.sourceValue);
-    const validation = this.validator.validate({
+    const input = {
       sourceValue: item.sourceValue, translatedValue: value, sourceLocale: draft.sourceLocale,
       targetLocale: draft.targetLocale, contentType: item.contentType, resourceType: draft.resourceType,
-      fieldKey: item.key, glossaryRules: rules,
-    });
+      fieldKey: item.key, glossaryRules: rules, includeGuidance:true,
+    };
+    const result=this.validator.validate(input);
+    const identity=JSON.stringify(['theme',shopDomain,draft.id,item.key]);
+    const validation=forPublication?verifySavedGlossaryExceptions(input,result,identity,item.validationIssues):
+      guidedGlossaryReview(input,result,JSON.stringify(['theme',shopDomain,draft.id,item.key,item.reviewRevision,draft.updatedAt,reviewerId??null]),exceptions,reviewerId,identity);
     // Preserve the existing publication safety boundary for manual text too.
     if (/<\s*(?:script|style|iframe)\b|javascript\s*:/i.test(value) || /\{[%{][\s\S]*?[%}]\}/.test(value)) {
       throw new BadRequestException('Translation contains unsafe markup or Liquid.');
@@ -176,7 +181,7 @@ export class ThemeDraftTranslationService {
     })) };
   }
 
-  async review(shopDomain: string, id: string, key: string, decision: unknown, value?: unknown, revision?: unknown) {
+  async review(shopDomain: string, id: string, key: string, decision: unknown, value?: unknown, revision?: unknown, exceptions?:unknown, reviewerId?:string) {
     if (typeof decision !== 'string' || !['APPROVE', 'REJECT', 'CHECK', 'REOPEN', 'CANCEL_REVISION'].includes(decision)) {
       throw new BadRequestException('Invalid review decision.');
     }
@@ -184,8 +189,10 @@ export class ThemeDraftTranslationService {
     const fields = this.asFields(draft.selectedFields).map(f => ({ ...f }));
     const item = fields.find(f => f.key === key);
     if (!item) throw new ConflictException('Theme field not found.');
+    if (exceptions!==undefined && !['CHECK','APPROVE'].includes(decision)) throw new BadRequestException('Manual exceptions require a review check or approval.');
     if (decision === 'CHECK') {
-      return { ...(await this.checkCandidate(shopDomain, draft, item, value ?? item.translatedValue)),
+      if(exceptions!==undefined && (!isEditable(item)||!idleDrafts.includes(draft.status)||fields.some(f=>f.publicationClaim))) throw new ConflictException('Draft is not available for human review.');
+      return { ...(await this.checkCandidate(shopDomain, draft, item, value ?? item.translatedValue, exceptions, reviewerId)),
         status: item.itemStatus, valueDigest: hashValue(String(value ?? item.translatedValue)), published: false };
     }
     if (!idleDrafts.includes(draft.status) || fields.some(f => f.publicationClaim)) {
@@ -245,7 +252,7 @@ export class ThemeDraftTranslationService {
       }
       if (decision === 'APPROVE') {
         const candidate = value === undefined ? item.translatedValue : value;
-        const { validation } = await this.checkCandidate(shopDomain, draft, item, candidate);
+        const { validation } = await this.checkCandidate(shopDomain, draft, item, candidate, exceptions, reviewerId);
         if (!validation.passed) throw new BadRequestException({ message: 'The approved translation failed deterministic validation.', validation });
         if (candidate !== item.translatedValue) item.provider = 'MANUAL';
         item.translatedValue = candidate as string;
@@ -291,7 +298,7 @@ export class ThemeDraftTranslationService {
     if (!idleDrafts.includes(draft.status) || fields.some(f => f.publicationClaim)) {
       throw new ConflictException('Theme draft is busy.');
     }
-    const { validation } = await this.checkCandidate(shopDomain, draft, item, claim.value);
+    const { validation } = await this.checkCandidate(shopDomain, draft, item, claim.value, undefined, undefined, true);
     if (!validation.passed) throw new BadRequestException({ message: 'Current glossary or validation changed. Reopen the field before publishing.', validation });
     const token = randomUUID();
     item.publicationClaim = { token, previousStatus: draft.status };

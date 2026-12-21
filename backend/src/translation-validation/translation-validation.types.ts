@@ -21,6 +21,7 @@ export type TranslationValidationCode =
   | 'GLOSSARY_RULE_CONFLICT'
   | 'GLOSSARY_TOKEN_UNRESOLVED'
   | 'GLOSSARY_REQUIRED_TERM_MISSING'
+  | 'GLOSSARY_MANUAL_EXCEPTION'
   | 'GLOSSARY_PROTECTED_TERM_CHANGED'
   | 'GLOSSARY_FORBIDDEN_TERM_USED';
 
@@ -38,6 +39,17 @@ export type TranslationValidationIssue = {
   expectedCount?: number;
   actualCount?: number;
   missingCount?: number;
+  guidedKey?: string;
+  remainingCount?: number;
+  manualException?: {
+    snapshot: string;
+    groupId: string;
+    contentFingerprint: string;
+    policyKey: string;
+    count: number;
+    reviewerId: string | null;
+    decisions: Array<{ reason: string; all?: true; occurrenceId?: string; sourceTerm?: string; sourceContext?: string; targetContext?: string }>;
+  };
 
   glossaryEntryId?: string;
 
@@ -62,6 +74,7 @@ export type TranslationValidationInput = {
   fieldKey?: string;
 
   glossaryRules?: ResolvedGlossaryRule[];
+  includeGuidance?: boolean;
 };
 
 export type TranslationValidationResult = {

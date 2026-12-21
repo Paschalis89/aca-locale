@@ -1,3 +1,5 @@
+import { GuidedGlossaryReviewPanel } from "../lib/guided-glossary-review-panel";
+import type { GuidedPlan, GuidedExceptions } from "../lib/guided-glossary-review";
 import { OperationsStudio, type OperationsSnapshot } from "../lib/operations-studio";
 import { canArchive, canDiscard, groupRows, matchesArchive, reviewLinks, workKey, workspaceErrorMessage, type WorkFilter, type WorkKind, type WorkspaceData } from "../lib/workspace-lifecycle";
 import { plannedJobSize, MAX_JOB_FIELDS, type BatchMode } from "../lib/job-planner";
@@ -584,7 +586,12 @@ export default function Index() {
   const [maxItems, setMaxItems] = useState(10);
   const [batchMode, setBatchMode] = useState<BatchMode>("all");
   const [jobCreationNotice, setJobCreationNotice] = useState<{ code: string; blocked: number | null; excludedUri: number | null } | null>(null);
-  const [standardCheck, setStandardCheck] = useState<{key:string;value:string;source:string;quality:ReturnType<typeof qualitySnapshot>}|null>(null);
+  const [standardCheck, setStandardCheck] = useState<{key:string;value:string;source:string;quality:ReturnType<typeof qualitySnapshot>;guidance?:GuidedPlan;exceptionSignature:string}|null>(null);
+  const [guideState,setGuideState]=useState<GuidedExceptions|null>(null);
+  const [guideOpen,setGuideOpen]=useState(false);
+  const [guideBaseline,setGuideBaseline]=useState<{key:string;total:number}|null>(null);
+  const [guideDraftDirty,setGuideDraftDirty]=useState(false);
+  const reviewTextArea=useRef<HTMLTextAreaElement>(null);
   const [reviewEditor, setReviewEditor] = useState<{ key: string; value: string; note: string } | null>(null);
   const [reviewSelection, setReviewSelection] = useState("");
   const [reviewSort, setReviewSort] = useState("priority");
@@ -650,13 +657,13 @@ export default function Index() {
   const [themeSelectedFieldKeys, setThemeSelectedFieldKeys] = useState<string[]>([]);
   const [themeDraftResult, setThemeDraftResult] = useState<null | { id: string; status: string; themeId: string; targetLocale: string }>(null);
   const [themeDraftError, setThemeDraftError] = useState<string | null>(null);
-  type ThemeDraftProposal = { key: string; digest: string; sourceValue?: string; translatedValue?: string;
+  type ThemeDraftProposal = { key: string; digest: string; contentType?:string; sourceValue?: string; translatedValue?: string;
     itemStatus?: string; validationPassed?: boolean; validationIssues?: unknown; errorMessage?: string; publishedAt?: string; reviewedAt?: string; discardNote?: string; provider?: string; reviewRevision?: string;
     expectedTargetDigest?: string; publicationClaim?: { token: string };
     revisionHistory?: Array<{ value: string; status: string; reviewedAt?: string; publishedAt?: string; reopenedAt: string }> };
-  type ThemeGlossaryCheck = { validation: { passed: boolean; issues: Array<{ code: string; severity: string; message: string }> };
+  type ThemeGlossaryCheck = { validation: { passed: boolean; guidance?:GuidedPlan; issues: Array<{ code: string; severity: string; message: string }> };
     rules: Array<{ sourceTerm: string; targetTerm: string|null; ruleType: string; targetLocale: string }> };
-  const [themeGlossaryCheck, setThemeGlossaryCheck] = useState<{ key: string; value: string; revision: string|null; result: ThemeGlossaryCheck } | null>(null);
+  const [themeGlossaryCheck, setThemeGlossaryCheck] = useState<{ key: string; value: string; revision: string|null; result: ThemeGlossaryCheck;exceptionSignature:string } | null>(null);
   type ThemeDraftRecord = { id: string; themeId: string; resourceGid: string; targetLocale: string;
     status: string; selectedFields: ThemeDraftProposal[]; createdAt: string };
   const [themeDrafts, setThemeDrafts] = useState<ThemeDraftRecord[]>([]);
@@ -1564,13 +1571,25 @@ export default function Index() {
     standardCheck.source===reviewItem.sourceValue && standardCheck.value===editor.value ? standardCheck.quality : null;
   const displayedQuality = currentStandardCheck ?? (reviewItem ? qualitySnapshot(reviewItem) : null);
   const editingUnchecked = !!reviewItem && editor.value!==initialReviewValue && !currentStandardCheck;
-  const editorDirty = !!(reviewItem || selectedThemeReview) && (editor.value !== initialReviewValue || Boolean(editor.note));
   const themeEditable = !!selectedThemeReview && ["NEEDS_REVIEW","VALIDATION_FAILED"].includes(selectedThemeReview.field.itemStatus ?? "") &&
     !!selectedThemeReview.field.sourceValue && !!selectedThemeReview.field.translatedValue && selectedThemeReview.draft.status !== "PUBLISHING";
   const activeThemeCheck = selectedThemeReview && themeGlossaryCheck?.key === reviewSelection &&
     themeGlossaryCheck.value === editor.value && themeGlossaryCheck.revision === (selectedThemeReview.field.reviewRevision ?? null) ? themeGlossaryCheck.result : null;
+  const activeGuide=currentStandardCheck?standardCheck?.guidance:activeThemeCheck?.validation.guidance;
+  const guideDecisions=activeGuide&&guideState?.snapshot===activeGuide.snapshot?guideState.decisions:[];
+  const exceptionPacket:GuidedExceptions|undefined=activeGuide&&guideDecisions.length?{snapshot:activeGuide.snapshot,decisions:guideDecisions}:undefined;
+  const exceptionSignature=exceptionPacket?JSON.stringify(exceptionPacket):"";
+  const guideConfirmed=!activeGuide||exceptionSignature===(currentStandardCheck?standardCheck?.exceptionSignature:themeGlossaryCheck?.exceptionSignature);
+  const guideBlocksApproval=guideDraftDirty||!!activeGuide&&(!guideConfirmed||(currentStandardCheck?currentStandardCheck.errors>0:!activeThemeCheck?.validation.passed));
+  const editorDirty = !!(reviewItem || selectedThemeReview) && (editor.value !== initialReviewValue || Boolean(editor.note)||guideDecisions.length>0||guideDraftDirty);
+  const updateReviewValue=(value:string)=>{
+    if(value!==editor.value){setGuideState(null);setStandardCheck(null);setThemeGlossaryCheck(null);setGuideDraftDirty(false);}
+    setReviewEditor({...editor,value});
+  };
+  const discardReviewEdits=()=>{setReviewEditor(null);setGuideBaseline(null);setGuideState(null);setGuideDraftDirty(false);setStandardCheck(null);setThemeGlossaryCheck(null);};
+  const locateReviewPassage=(start:number,end:number)=>{const area=reviewTextArea.current;if(area){area.focus();area.setSelectionRange(start,end);area.scrollIntoView({block:"center",behavior:"smooth"});}};
   const selectReview = (key: string) => {
-    setReviewSelection(key); setReviewEditor(null); setStandardCheck(null); setThemeGlossaryCheck(null); setReviewFeedback(null); setReviewActionError(null);
+    setReviewSelection(key); setGuideState(null);setGuideBaseline(null);setGuideOpen(false);setGuideDraftDirty(false);setReviewEditor(null); setStandardCheck(null); setThemeGlossaryCheck(null); setReviewFeedback(null); setReviewActionError(null);
     setPublicationVerification(null); setPublicationVerificationItemId(null);
   };
   useEffect(() => {
@@ -1607,7 +1626,7 @@ export default function Index() {
     resetReviewFilters(); setReviewOrigin("THEME"); setReviewStatus(status);
     setReviewSearch(draftId); setActiveTab("review");
   };
-  const refreshReview = () => { setStandardCheck(null); setSelectedReviewIds([]); setReviewRefreshKey(n => n + 1); void loadThemeDrafts(); void loadWorkspace(); };
+  const refreshReview = () => { setGuideState(null);setGuideBaseline(null);setGuideOpen(false);setGuideDraftDirty(false);setStandardCheck(null); setSelectedReviewIds([]); setReviewRefreshKey(n => n + 1); void loadThemeDrafts(); void loadWorkspace(); };
   const bulkEligible = (item: JobItem) => !item.aiReviewSuggestedTranslation && isBulkReviewEligible(item, qualitySnapshot(item).state, readContextReview(item.aiReviewIssues));
   const bulkTargets = standardReviewEntries.filter(({item}) => selectedReviewIds.includes(item.id) && bulkEligible(item));
   const runReviewAction = async (key: string, handler: () => Promise<void>, message?: string) => {
@@ -1992,30 +2011,32 @@ export default function Index() {
     );
   };
 
-  const captureStandardCheck = (result:any) => {
+  const captureStandardCheck = (result:any,value=editor.value,signature=exceptionSignature) => {
     if (!reviewItem || !result || typeof result.version!=="string") return;
     const errors=result.errorCount??result.errors, warnings=result.warningCount??result.warnings;
     if (!Number.isInteger(errors)||!Number.isInteger(warnings)||!Array.isArray(result.issues)) return;
-    setStandardCheck({key:reviewSelection,value:editor.value,source:reviewItem.sourceValue,
+    if(result.guidance) setGuideBaseline(prev=>prev?.key===reviewSelection?prev:{key:reviewSelection,total:result.guidance.groups.reduce((n:number,g:{missingCount:number})=>n+g.missingCount,0)});
+    setStandardCheck({key:reviewSelection,value,source:reviewItem.sourceValue,guidance:result.guidance,exceptionSignature:signature,
       quality:qualitySnapshot({validationPassed:errors===0,validationErrors:errors,validationWarnings:warnings,validationIssues:result.issues,validationVersion:result.version})});
   };
 
-  const checkReviewValue = () => {
-    if (!reviewReady || !reviewItem || !focusedReviewJob || !["VALIDATED","NEEDS_REVIEW"].includes(reviewItem.status) || !editor.value.trim()) return;
+  const checkReviewValue = (override?:string) => {
+    if (!reviewReady || !reviewItem || !focusedReviewJob || !["VALIDATED","NEEDS_REVIEW"].includes(reviewItem.status) || !(override??editor.value).trim()) return;
+    const value=override??editor.value, packet=override===undefined?exceptionPacket:undefined, signature=packet?JSON.stringify(packet):"";
     const url="/api/backend/translation-jobs/"+encodeURIComponent(focusedReviewJob.id)+"/items/"+encodeURIComponent(reviewItem.id)+"/check";
     setStandardCheck(null);
     void runReviewAction("check-review-value",async()=>{
-      const result=await apiCall(url,{method:"POST",body:JSON.stringify({approvedValue:editor.value})});
-      captureStandardCheck(result);
+      const result=await apiCall(url,{method:"POST",body:JSON.stringify({approvedValue:value,glossaryExceptions:packet})});
+      captureStandardCheck(result,value,signature);
     });
   };
   const approveReview = async (advance: boolean) => {
-    if (!reviewReady || !reviewItem || !focusedReviewJob || !["VALIDATED","NEEDS_REVIEW"].includes(reviewItem.status) || !editor.value.trim()) return;
+    if (!reviewReady || !reviewItem || !focusedReviewJob || !["VALIDATED","NEEDS_REVIEW"].includes(reviewItem.status) || !editor.value.trim()||guideBlocksApproval) return;
     const item = reviewItem, job = focusedReviewJob;
     const next = advance ? nextReviewKey(reviewKeys, reviewSelection) : null;
     await runReviewAction("approve-item", async () => {
       await apiCall(`/api/backend/translation-jobs/${job.id}/items/${item.id}/approve`, {
-        method:"POST", body:JSON.stringify({ approvedValue:editor.value, note:editor.note.trim() || undefined }),
+        method:"POST", body:JSON.stringify({ approvedValue:editor.value, note:editor.note.trim() || undefined, glossaryExceptions:exceptionPacket }),
       });
       setReviewEditor(null);
       if (advance) setReviewSelection(next ?? "");
@@ -2161,30 +2182,41 @@ export default function Index() {
 
   const reviewThemeDraftField = async (id: string, key: string, decision: "APPROVE" | "REJECT", advance = false) => {
     if (!reviewReady || selectedThemeReview?.draft.id !== id || selectedThemeReview.field.key !== key ||
-      !themeEditable || (decision === "APPROVE" && !editor.value.trim())) return;
+      !themeEditable || (decision === "APPROVE" && (!editor.value.trim()||guideBlocksApproval))) return;
     const next = advance ? nextReviewKey(reviewKeys, reviewSelection) : null;
     await runReviewAction("review-theme-draft", async () => {
       await apiCall("/api/shopify/theme-drafts", { method:"POST", body:JSON.stringify({intent:"review",draftId:id,key,decision,
-        revision:selectedThemeReview.field.reviewRevision??null,...(decision==="APPROVE"?{value:editor.value}:{})}) });
-      setReviewEditor(null); setThemeGlossaryCheck(null);
+        revision:selectedThemeReview.field.reviewRevision??null,...(decision==="APPROVE"?{value:editor.value,glossaryExceptions:exceptionPacket}:{})}) });
+      setReviewEditor(null); setThemeGlossaryCheck(null);setGuideState(null);setGuideBaseline(null);setGuideOpen(false);setGuideDraftDirty(false);
       if (advance) setReviewSelection(next ?? "");
       else if (decision === "APPROVE") { setReviewStatus("APPROVED"); setReviewSearch(id); setReviewPageNumber(1); }
       await loadThemeDrafts();
       setReviewFeedback(language === "it" ? "Decisione salvata. Nessuna pubblicazione." : "Decision saved. Nothing published.");
     });
   };
-  const checkThemeGlossary = () => {
-    if (!selectedThemeReview || !editor.value.trim()) return;
+  const checkThemeGlossary = (override?:string) => {
+    if (!selectedThemeReview || !(override??editor.value).trim()) return;
     const {draft,field}=selectedThemeReview;
-    const value=editor.value, selection=reviewSelection, revision=field.reviewRevision??null;
+    const value=override??editor.value, selection=reviewSelection, revision=field.reviewRevision??null;
+    const packet=override===undefined?exceptionPacket:undefined,signature=packet?JSON.stringify(packet):"";
     setThemeGlossaryCheck(null);
     void runReviewAction("check-theme-glossary",async()=>{
       const result=await apiCall("/api/shopify/theme-drafts",{method:"POST",body:JSON.stringify({
-        intent:"review",draftId:draft.id,key:field.key,decision:"CHECK",value
+        intent:"review",draftId:draft.id,key:field.key,decision:"CHECK",value,revision,glossaryExceptions:packet
       })}) as ThemeGlossaryCheck;
-      setThemeGlossaryCheck({key:selection,value,revision,result});
+      if(result.validation.guidance) setGuideBaseline(prev=>prev?.key===selection?prev:{key:selection,total:result.validation.guidance!.groups.reduce((n,g)=>n+g.missingCount,0)});
+      setThemeGlossaryCheck({key:selection,value,revision,result,exceptionSignature:signature});
     });
   };
+  const guidedPanel=activeGuide&&(themeEditable||!!reviewItem&&["VALIDATED","NEEDS_REVIEW"].includes(reviewItem.status))?<GuidedGlossaryReviewPanel
+    key={activeGuide.snapshot} plan={activeGuide} value={editor.value} html={(reviewItem?.field?.type??selectedThemeReview?.field.contentType)==="HTML"||/<(?:p|div|h[1-6]|span|strong|a|br|ul|ol|li)\b/i.test(editor.value)}
+    it={language==="it"} busy={Boolean(busyAction)} decisions={guideDecisions} confirmed={guideConfirmed} initialOpen={guideOpen} initialMissing={guideBaseline?.key===reviewSelection?guideBaseline.total:undefined}
+    onOpen={setGuideOpen} onDraftDirty={setGuideDraftDirty}
+    onDecisions={decisions=>setGuideState({snapshot:activeGuide.snapshot,decisions})}
+    onLocate={locateReviewPassage}
+    onEdit={value=>{updateReviewValue(value);setGuideOpen(true);if(selectedThemeReview)checkThemeGlossary(value);else checkReviewValue(value);}}
+    onCheck={()=>{if(selectedThemeReview)checkThemeGlossary();else checkReviewValue();}}
+  />:null;
   const reopenThemeField = (cancel = false) => {
     if (!selectedThemeReview || selectedThemeReview.draft.status==="PUBLISHING") return;
     const {draft,field}=selectedThemeReview;
@@ -4141,14 +4173,16 @@ export default function Index() {
                 {selectedThemeReview.field.expectedTargetDigest?<InfoCallout tone="blue">{language==="it"?"La versione precedente resta pubblicata su Shopify fino alla nuova pubblicazione esplicita.":"The previous version stays live until explicit publication."}</InfoCallout>:null}
                 {selectedThemeReview.draft.status==="PUBLISHING"?<InfoCallout tone="orange">{language==="it"?"Pubblicazione da verificare. Ricarica e verifica su Shopify: non verrà ripetuta una scrittura incerta.":"Publication requires verification. Reload and verify on Shopify; an uncertain write will not be repeated."}</InfoCallout>:null}
                 {themeEditable?<div className="aca-review-history">
-                  <Field label={language==="it"?"Testo tema da approvare":"Theme text to approve"}><textarea value={editor.value} disabled={Boolean(busyAction)} onChange={event=>setReviewEditor({...editor,value:event.target.value})} style={{...inputStyle,minHeight:140,resize:"vertical"}} maxLength={25000}/></Field>
+                  <Field label={language==="it"?"Testo tema da approvare":"Theme text to approve"}><textarea ref={reviewTextArea} value={editor.value} disabled={Boolean(busyAction)||guideDraftDirty} onChange={event=>updateReviewValue(event.target.value)} style={{...inputStyle,minHeight:140,resize:"vertical"}} maxLength={25000}/></Field>
                   <p className="aca-muted-small">{language==="it"?"Mantieni tag HTML, link e placeholder. Le modifiche vengono salvate e rivalidate solo con Approva.":"Preserve HTML tags, links and placeholders. Approve saves and revalidates the edited text."}</p>
-                  {editorDirty?<><ReviewPreview value={editor.value} language={language}/><ReviewDifference before={initialReviewValue} after={editor.value} language={language}/><button type="button" className="aca-btn" disabled={Boolean(busyAction)} onClick={()=>{setReviewEditor(null);setThemeGlossaryCheck(null);}}>{language==="it"?"Annulla modifiche":"Discard edits"}</button></>:null}
+                  {editorDirty?<><ReviewPreview value={editor.value} language={language}/><ReviewDifference before={initialReviewValue} after={editor.value} language={language}/><button type="button" className="aca-btn" disabled={Boolean(busyAction)} onClick={discardReviewEdits}>{language==="it"?"Annulla modifiche":"Discard edits"}</button></>:null}
                 </div>:null}
                 <div className="aca-review-history">
                   <h3>{language==="it"?"Glossario attuale":"Current glossary"}</h3>
                   <p className="aca-muted-small">{language==="it"?"Controlla il testo sorgente salvato e la traduzione con le regole attuali. Nessuna chiamata a DeepL o scrittura su Shopify.":"Check the saved source and translation against current rules. No DeepL call or Shopify write."}</p>
-                  <ActionButton label={language==="it"?"Controlla glossario":"Check glossary"} actionKey="check-theme-glossary" busyAction={busyAction} disabled={!selectedThemeReview.field.sourceValue||!editor.value.trim()} onClick={checkThemeGlossary}/>
+                  <ActionButton label={language==="it"?"Controlla glossario":"Check glossary"} actionKey="check-theme-glossary" busyAction={busyAction} disabled={!selectedThemeReview.field.sourceValue||!editor.value.trim()||guideDraftDirty} onClick={()=>checkThemeGlossary()}/>
+                  {guidedPanel}
+                  {exceptionPacket&&guideConfirmed&&!guideBlocksApproval?<InfoCallout tone="green">{language==="it"?"Validazione superata con eccezioni manuali. Nessuna pubblicazione.":"Validation passed with manual exceptions. Nothing published."}</InfoCallout>:null}
                   {activeThemeCheck?<div className="aca-column-stack">
                     <InfoCallout tone={activeThemeCheck.validation.passed?"green":"orange"}>{activeThemeCheck.validation.passed?(language==="it"?"Validazione attuale superata":"Current validation passed"):(language==="it"?"Controllo non superato":"Current check failed")}</InfoCallout>
                     <strong>{language==="it"?"Regole applicabili":"Applicable rules"}: {activeThemeCheck.rules.length}</strong>
@@ -4157,6 +4191,7 @@ export default function Index() {
                     {activeThemeCheck.validation.issues.map((issue,index)=><p key={index}>{issue.severity} · {issue.message}</p>)}
                   </div>:null}
                 </div>
+                <ManualExceptionHistory issues={selectedThemeReview.field.validationIssues} language={language}/>
                 {Boolean(selectedThemeReview.field.revisionHistory?.length)?<details className="aca-review-technical"><summary>{language==="it"?"Versioni precedenti":"Previous versions"} ({selectedThemeReview.field.revisionHistory?.length??0})</summary>
                   {[...(selectedThemeReview.field.revisionHistory??[])].reverse().map((previous,index)=><div key={index}><p>{statusBadge(previous.status)} · {formatDateTime(previous.publishedAt??previous.reviewedAt??previous.reopenedAt)}</p><ReviewPreview value={previous.value} language={language}/></div>)}
                 </details>:null}
@@ -4167,8 +4202,8 @@ export default function Index() {
                 {selectedThemeReview.field.itemStatus==="DISCARDED"?<InfoCallout tone="green">{language==="it"?"Proposta scartata, conservata nello storico.":"Discarded proposal retained in history."}{selectedThemeReview.field.reviewedAt?` · ${formatDateTime(selectedThemeReview.field.reviewedAt)}`:""}{selectedThemeReview.field.discardNote?` · ${selectedThemeReview.field.discardNote}`:""}</InfoCallout>:null}
                 {themeEditable ? <div className="aca-review-actionbar aca-actions">
 
-                  <ActionButton label={language==="it"?"Approva":"Approve"} actionKey="review-theme-draft" busyAction={busyAction} disabled={!editor.value.trim()} onClick={()=>void reviewThemeDraftField(selectedThemeReview.draft.id, selectedThemeReview.field.key, "APPROVE")}/>
-                  <ActionButton label={language==="it"?"Approva e continua →":"Approve and continue →"} actionKey="review-theme-draft" busyAction={busyAction} primary disabled={!editor.value.trim()} onClick={()=>void reviewThemeDraftField(selectedThemeReview.draft.id,selectedThemeReview.field.key,"APPROVE",true)}/>
+                  <ActionButton label={language==="it"?"Approva":"Approve"} actionKey="review-theme-draft" busyAction={busyAction} disabled={!editor.value.trim()||guideBlocksApproval} onClick={()=>void reviewThemeDraftField(selectedThemeReview.draft.id, selectedThemeReview.field.key, "APPROVE")}/>
+                  <ActionButton label={language==="it"?"Approva e continua →":"Approve and continue →"} actionKey="review-theme-draft" busyAction={busyAction} primary disabled={!editor.value.trim()||guideBlocksApproval} onClick={()=>void reviewThemeDraftField(selectedThemeReview.draft.id,selectedThemeReview.field.key,"APPROVE",true)}/>
                 </div>:null}
                 {selectedThemeReview.field.itemStatus === "APPROVED" && selectedThemeReview.field.validationPassed === true ? <div className="aca-review-actionbar aca-actions"><ActionButton label={selectedThemeReview.draft.status==="PUBLISHING"?(language==="it"?"Verifica pubblicazione":"Verify publication"):(language==="it"?"Pubblica su Shopify":"Publish to Shopify")} disabled={selectedThemeReview.draft.status==="PUBLISHING"&&!selectedThemeReview.field.publicationClaim} actionKey="publish-theme-field" busyAction={busyAction} success onClick={()=>publishApprovedThemeField(selectedThemeReview.draft.id, selectedThemeReview.field.key)}/></div>:null}
                 {selectedThemeReview.field.itemStatus==="PUBLISHED"?<InfoCallout tone="green">{language==="it"?"Traduzione pubblicata e riletta da Shopify.":"Translation published and read back from Shopify."}</InfoCallout>:null}
@@ -4195,22 +4230,25 @@ export default function Index() {
                   <h3>{language==="it"?"Proposta IA":"AI suggestion"}</h3>
                   <ReviewPreview value={reviewItem.aiReviewSuggestedTranslation} language={language}/>
                   <ReviewDifference before={reviewItem.translatedValue??""} after={reviewItem.aiReviewSuggestedTranslation} language={language}/>
-                  {canApproveItem && readContextReview(reviewItem.aiReviewIssues)?.correction.state === "VALIDATED"?<button type="button" className="aca-btn aca-btn-primary" disabled={Boolean(busyAction)} onClick={()=>setReviewEditor({...editor,value:reviewItem.aiReviewSuggestedTranslation??""})}>{language==="it"?"Usa proposta IA nell’editor":"Use AI proposal in editor"}</button>:null}
+                  {canApproveItem && readContextReview(reviewItem.aiReviewIssues)?.correction.state === "VALIDATED"?<button type="button" className="aca-btn aca-btn-primary" disabled={Boolean(busyAction)} onClick={()=>updateReviewValue(reviewItem.aiReviewSuggestedTranslation??"")}>{language==="it"?"Usa proposta IA nell’editor":"Use AI proposal in editor"}</button>:null}
                 </div>:null}
                 {manualRevision?<InfoCallout tone="blue">{language==="it"?"Revisione manuale di una traduzione precedente. La nuova versione va approvata e pubblicata separatamente; lo storico resta disponibile.":"Manual revision of a previous translation. The new version must be approved and published separately; history remains available."}</InfoCallout>:null}
                 {canApproveItem?<div className="aca-review-editor">
-                  <Field label={language==="it"?"Testo da approvare":"Text to approve"}><textarea value={editor.value} disabled={Boolean(busyAction)} onChange={event=>setReviewEditor({...editor,value:event.target.value})} style={{...inputStyle,minHeight:140,resize:"vertical"}}/></Field>
-                  <div className="aca-actions"><ActionButton label={language==="it"?"Controlla testo attuale":"Check current text"} actionKey="check-review-value" busyAction={busyAction} onClick={checkReviewValue} disabled={!editor.value.trim()}/>{currentStandardCheck?<span className="aca-muted-small" role="status">{language==="it"?"Controllo effettuato sul testo nell’editor; nessuna modifica salvata.":"Checked editor text; no changes saved."}</span>:null}</div>
+                  <Field label={language==="it"?"Testo da approvare":"Text to approve"}><textarea ref={reviewTextArea} value={editor.value} disabled={Boolean(busyAction)||guideDraftDirty} onChange={event=>updateReviewValue(event.target.value)} style={{...inputStyle,minHeight:140,resize:"vertical"}}/></Field>
+                  <div className="aca-actions"><ActionButton label={language==="it"?"Controlla testo attuale":"Check current text"} actionKey="check-review-value" busyAction={busyAction} onClick={()=>checkReviewValue()} disabled={!editor.value.trim()||guideDraftDirty}/>{currentStandardCheck?<span className="aca-muted-small" role="status">{language==="it"?"Controllo effettuato sul testo nell’editor; nessuna modifica salvata.":"Checked editor text; no changes saved."}</span>:null}</div>
+                  {guidedPanel}
+                  {exceptionPacket&&guideConfirmed&&!guideBlocksApproval?<InfoCallout tone="green">{language==="it"?"Validazione superata con eccezioni manuali. Nessuna pubblicazione.":"Validation passed with manual exceptions. Nothing published."}</InfoCallout>:null}
                   <p className="aca-muted-small">{language==="it"?"Modifica il testo mantenendo eventuali tag HTML, link e placeholder. Il salvataggio avviene solo premendo Approva.":"Edit text while preserving HTML tags, links and placeholders. Nothing is saved until you approve."}</p>
                   {editor.value!==initialReviewValue?<><ReviewPreview value={editor.value} language={language}/><ReviewDifference before={initialReviewValue} after={editor.value} language={language}/></>:null}
                   <Field label={language==="it"?"Nota di revisione (facoltativa)":"Review note (optional)"}><textarea value={editor.note} disabled={Boolean(busyAction)} onChange={event=>setReviewEditor({...editor,note:event.target.value})} style={{...inputStyle,minHeight:65,resize:"vertical"}}/></Field>
-                  {editorDirty?<div className="aca-actions"><span className="aca-muted-small">{language==="it"?"Modifiche non salvate: approva o annulla per cambiare campo.":"Unsaved changes: approve or reset to switch fields."}</span><button type="button" className="aca-btn" disabled={Boolean(busyAction)} onClick={()=>setReviewEditor(null)}>{language==="it"?"Annulla modifiche":"Discard edits"}</button></div>:null}
+                  {editorDirty?<div className="aca-actions"><span className="aca-muted-small">{language==="it"?"Modifiche non salvate: approva o annulla per cambiare campo.":"Unsaved changes: approve or reset to switch fields."}</span><button type="button" className="aca-btn" disabled={Boolean(busyAction)} onClick={discardReviewEdits}>{language==="it"?"Annulla modifiche":"Discard edits"}</button></div>:null}
                 </div>:null}
                 {reviewItem.approvedAt||reviewItem.publishedAt||reviewItem.humanReviewedAt?<div className="aca-review-history">
                   <h3>{language==="it"?"Storico":"History"}</h3>
                   {reviewItem.status==="REJECTED"&&reviewItem.approvedAt?<InfoCallout tone="orange">{language==="it"?"Approvazione revocata: testo e data conservati nello storico.":"Approval revoked: value and date retained in history."}</InfoCallout>:null}
                   {reviewItem.approvedValue!=null?<><strong>{language==="it"?"Testo approvato":"Approved text"}</strong><ReviewPreview value={reviewItem.approvedValue} language={language}/></>:null}
                   {reviewItem.approvedAt?<p>{language==="it"?"Approvata":"Approved"}: {formatDateTime(reviewItem.approvedAt)} · {reviewItem.humanReviewedAt? (language==="it"?"Revisione umana":"Human review"):reviewItem.approvalDecision?.decision==="APPROVED"?(language==="it"?"Automatica (audit)":"Automatic (audit)"):(language==="it"?"Origine non determinata":"Unknown origin")}</p>:null}
+                  <ManualExceptionHistory issues={reviewItem.validationIssues} language={language}/>
                   {reviewItem.humanReviewNote?<p>{reviewItem.humanReviewNote}</p>:null}
                   {reviewItem.publishedAt?<p>{language==="it"?"Pubblicata":"Published"}: {formatDateTime(reviewItem.publishedAt)} · {["PUBLISHED","RECONCILED"].includes(reviewItem.publicationDecision?.decision??"")?(language==="it"?"Automatica (audit)":"Automatic (audit)"):(language==="it"?"Nessuna pubblicazione automatica confermata":"No confirmed automatic publication")}</p>:null}
                 </div>:null}
@@ -4218,7 +4256,7 @@ export default function Index() {
                   <div className="aca-actions">
                     {workspaceReady&&canDiscard("STANDARD",focusedReviewJob.status,reviewItem)?<ActionButton label={language==="it"?"Scarta proposta":"Discard proposal"} actionKey="reject-item" busyAction={busyAction} onClick={rejectItem} destructive/>:null}
                     {canRegenerateItem?<ActionButton label={language==="it"?"Rigenera":"Regenerate"} actionKey="regenerate-item" busyAction={busyAction} onClick={regenerateItem} disabled={editorDirty}/>:null}
-                    {canApproveItem?<><ActionButton label={language==="it"?"Approva":"Approve"} actionKey="approve-item" busyAction={busyAction} onClick={approveItem} disabled={!editor.value.trim()}/><ActionButton label={language==="it"?"Approva e continua →":"Approve and continue →"} actionKey="approve-item" busyAction={busyAction} primary onClick={()=>void approveReview(true)} disabled={!editor.value.trim()}/></>:null}
+                    {canApproveItem?<><ActionButton label={language==="it"?"Approva":"Approve"} actionKey="approve-item" busyAction={busyAction} onClick={approveItem} disabled={!editor.value.trim()||guideBlocksApproval}/><ActionButton label={language==="it"?"Approva e continua →":"Approve and continue →"} actionKey="approve-item" busyAction={busyAction} primary onClick={()=>void approveReview(true)} disabled={!editor.value.trim()||guideBlocksApproval}/></>:null}
                     {workspaceReady&&canArchive("STANDARD",focusedReviewJob.status)&&["APPROVED","PUBLISHED"].includes(reviewItem.status)?<ActionButton label={language==="it"?"Riapri in revisione":"Reopen for review"} actionKey="reopen-review" busyAction={busyAction} onClick={reopenReview}/>:null}
                     {canPublishItem?<ActionButton label={language==="it"?"Pubblica su Shopify":"Publish to Shopify"} actionKey="publish-item" busyAction={busyAction} success onClick={publishItem}/>:null}
                     {reviewItem.status==="PUBLISHED"?<ActionButton label={uiTranslate("Verify on Shopify",language)} actionKey="verify-publication" busyAction={busyAction} onClick={()=>void verifyPublishedItem()}/>:null}
@@ -5752,6 +5790,15 @@ function ReviewPreview({value,language,showCode=false}: {value:string;language:U
   </div>;
   return <div className="aca-review-preview aca-review-formatted">{value?nodes.map(renderNode):"—"}</div>;
 }
+function ManualExceptionHistory({issues,language}:{issues:unknown;language:UiLanguage}){
+  const entries=Array.isArray(issues)?issues.filter(i=>i&&i.code==="GLOSSARY_MANUAL_EXCEPTION"&&i.manualException):[];
+  if(!entries.length)return null;
+  return <details className="aca-review-technical"><summary>{language==="it"?"Eccezioni terminologiche registrate":"Recorded terminology exceptions"} ({entries.reduce((n,i)=>n+(Number(i.manualException.count)||0),0)})</summary>
+    {entries.map((i,index)=><div key={index}><strong>{String(i.sourceTerm??"")} → {String(i.targetTerm??"")} · {Number(i.manualException.count)||0}</strong>
+      {Array.isArray(i.manualException.decisions)?i.manualException.decisions.map((d:any,j:number)=><p key={j}>{d.all?(language==="it"?"Intera regola: ":"Whole rule: "):""}{String(d.reason??"")}</p>):null}
+    </div>)}
+  </details>;
+}
 function ReviewComparison({language,source,target,sourceLabel,targetLabel}: {language:UiLanguage;source:string;target:string;sourceLabel:string;targetLabel:string}) {
   const [code,setCode]=useState(false);
   return <div className="aca-review-comparison">
@@ -7009,6 +7056,23 @@ const responsiveCss = `
   .aca-review-diff { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; max-height:220px; overflow:auto; }
   .aca-review-diff del { background:#FDE6E5; color:#941E20; }
   .aca-review-diff ins { background:#DFF5E9; color:#17684D; text-decoration:none; }
+  .aca-guided-review { display:grid; gap:13px; border:1px solid #c8d6ed; border-radius:12px; background:#f7faff; padding:14px; }
+  .aca-guided-review h3 { margin:0; color:${ACA.blue}; font-size:15px; }
+  .aca-guided-review .aca-stat-grid-3 > div { background:#fff; border:1px solid ${ACA.line}; padding:10px; border-radius:9px; display:grid; gap:5px; }
+  .aca-guided-review .aca-stat-grid-3 strong { font-size:20px; color:${ACA.blue}; }
+  .aca-guided-review small { color:#52657b; font-size:11px; }
+  .aca-guided-rule { padding:12px; display:grid; gap:8px; border-radius:9px; background:#e9f0fc; overflow-wrap:anywhere; }
+  .aca-guided-rule p { margin:0; font-size:12px; }
+  .aca-guided-columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .aca-guided-columns > div { display:grid; gap:8px; align-content:start; min-width:0; }
+  .aca-guided-passage { background:#fff; border:1px solid ${ACA.line}; border-radius:9px; padding:12px; min-height:80px; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.55; }
+  .aca-guided-passage mark { background:#ffe5a0; color:#34270b; border-radius:3px; padding:1px 2px; }
+  .aca-guided-input { width:100%; min-width:0; border:1px solid ${ACA.line}; background:#fff; color:#152b45; border-radius:8px; padding:9px; font:inherit; }
+  .aca-guided-progress { height:6px; border-radius:9px; overflow:hidden; background:#d9e3f2; }
+  .aca-guided-progress span { height:100%; background:#239e80; display:block; transition:width .15s ease; }
+  .aca-guided-notice { background:#fff4d8; border:1px solid #f1d69b; border-radius:8px; padding:10px; color:#785117; }
+  .aca-guided-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; position:sticky; bottom:0; z-index:2; background:#f7faff; padding:9px 0; border-top:1px solid ${ACA.line}; }
+  @media(max-width:900px){.aca-guided-columns{grid-template-columns:1fr;}}
   .aca-review-actionbar { border-top:1px solid ${ACA.line}; padding:14px 0 0; display:grid; gap:7px; }
   .aca-review-actionbar .aca-actions { justify-content:flex-end; }
   .aca-review-feedback { background:${ACA.greenSoft}; color:${ACA.success}; padding:12px; border-radius:9px; font-weight:700; font-size:12px; margin-bottom:12px; }
