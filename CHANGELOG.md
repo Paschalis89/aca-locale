@@ -1,3 +1,8 @@
+## R4.8A.12V.1 – Store Content Preview Polish
+
+- Consistent store content row and field action buttons, with a shared size for Shopify Admin, storefront preview and field expansion.
+- Expand public storefront links beneath the existing actions, grouped by source/selected language; retain real market-specific URLs and explicit missing-link, loading and retry states. No changes to Shopify lookups, translations, backend or database.
+
 ## R4.8A.12V – Store Content Studio
 
 - Full-width store scanner with language and content controls above the results; no empty result panel before a matching scan completes.

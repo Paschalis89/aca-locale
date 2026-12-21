@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   adminDestination,
   storefrontDestinations,
+  groupStorePreviews,
+  previewLanguageName,
 } from "./resource-destinations.ts";
 const gid = "gid://shopify/Article/123";
 const handle = (handle, en) => ({
@@ -114,4 +116,42 @@ test("12K admin URL accepts only canonical identities and authenticated Shopify 
   ])
     assert.equal(adminDestination(domain, id), null);
   assert.equal(adminDestination(domain + ".evil.com", gid), null);
+});
+
+test("12V.1 lists original and selected published languages, not every published language", () => {
+  const s=sample();
+  s.shopLocales.push({locale:"fr",primary:false,published:true},{locale:"de",primary:false,published:false});
+  s.markets.nodes[0].webPresences.nodes[0].rootUrls.push(
+    {locale:"en",url:"https://shop.example/en-gb/"},
+    {locale:"en",url:"https://us.example/en-us/"},
+    {locale:"fr",url:"https://shop.example/fr/"},
+    {locale:"de",url:"https://shop.example/de/"},
+  );
+  const en=storefrontDestinations(s,gid,"en");
+  assert.deepEqual(en.map(x=>x.locale),["it","en","en"]);
+  assert.deepEqual(storefrontDestinations(s,gid,"de").map(x=>x.locale),["it"]);
+  assert.deepEqual(storefrontDestinations(s,gid,"fr").map(x=>x.locale),["it","fr"]);
+});
+test("12V.1 groups exact URLs by language and displays actual market prefixes only",()=>{
+  const links=[
+    {locale:"it",url:"https://shop.example/blogs/storie/ceramica"},
+    {locale:"en",url:"https://us.example/en-us/blogs/stories/ceramics"},
+    {locale:"en",url:"https://shop.example/en-gb/blogs/stories/ceramics"},
+    {locale:"en",url:"https://shop.example/en-gb/blogs/stories/ceramics"},
+  ];
+  const groups=groupStorePreviews(links,gid);
+  assert.deepEqual(groups.map(g=>[g.locale,g.links.map(l=>l.label)]),[
+    ["it",["shop.example"]],["en",["us.example/en-us","shop.example/en-gb"]]
+  ]);
+  assert.deepEqual(groups.flatMap(g=>g.links.map(l=>l.url)),links.slice(0,3).map(l=>l.url));
+  assert.equal(previewLanguageName("en",true),"Inglese (EN)");
+  assert.equal(previewLanguageName("it",true),"Italiano (IT)");
+});
+test("12V.1 ignores invalid unsafe preview entries and does not manufacture alternatives",()=>{
+  assert.deepEqual(groupStorePreviews([
+    {locale:"en",url:"javascript:void(0)"},{locale:"en",url:"http://example.test/blogs/a/b"},
+    {locale:"en",url:"https://user:password@example.test/blogs/a/b"},
+    {locale:"en",url:"https://example.test/blogs/a/b?secret=1"},null,
+  ],gid),[]);
+  assert.deepEqual(groupStorePreviews([],gid),[]);
 });

@@ -136,9 +136,9 @@ export function StoreContentResults({it,scope,state,read,busy,openClaim,create,p
               <button type="button" className="aca-btn" aria-expanded={open} disabled={locked} onClick={()=>setExpanded(open?null:resource.gid)}>{text(it,open?"Chiudi campi":"Visualizza campi",open?"Close fields":"View fields")} {open?"⌃":"⌄"}</button>
             </div>
             <div className="aca-sc-row-meta"><span>{resource.review} {text(it,"da revisionare","to review")} · {resource.approved} {text(it,"approvati","approved")} · {resource.processing} {text(it,"in elaborazione","processing")} · {resource.uri} {text(it,"URL esclusi","excluded URLs")}</span>
-              <ResourceLinks gid={resource.gid} it={it} locale={r.locale} read={read}/></div>
+              <ResourceLinks gid={resource.gid} it={it} locale={r.locale} read={read} compact/></div>
             {open&&<ResourceFields key={resource.gid} scope={scope} resource={resource} it={it} read={read} openClaim={openClaim} busy={locked}/>}
-          </article>;}):r.fields.map(f=><article className="aca-sc-row" key={f.id}><strong>{f.title||"#"+f.gid.split("/").pop()}</strong><small>{f.key==="handle"?"URL":reviewFieldTitle(f.key,it?"it":"en")} · {f.status}</small><div className="aca-resource-links">{f.claims.map(claim=><button key={claim.id} disabled={locked} className="aca-btn" type="button" onClick={()=>openClaim(claim)}>{claimLabel(claim.status,it)} →</button>)}</div><ResourceLinks gid={f.gid} it={it} locale={r.locale} read={read}/></article>)}
+          </article>;}):r.fields.map(f=><article className="aca-sc-row" key={f.id}><strong>{f.title||"#"+f.gid.split("/").pop()}</strong><small>{f.key==="handle"?"URL":reviewFieldTitle(f.key,it?"it":"en")} · {f.status}</small><div className="aca-resource-links">{f.claims.map(claim=><button key={claim.id} disabled={locked} className="aca-btn" type="button" onClick={()=>openClaim(claim)}>{claimLabel(claim.status,it)} →</button>)}</div><ResourceLinks gid={f.gid} it={it} locale={r.locale} read={read} compact/></article>)}
           {!(byContent?r.resources.length:r.fields.length)&&<p className="aca-sc-empty">{text(it,"Nessun risultato per questo filtro.","No results for this filter.")}</p>}</div>
         <Pager state={state} it={it} busy={locked}/>
         {batch.gids.length>0&&<div className="aca-sc-selection">
