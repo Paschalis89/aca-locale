@@ -1,3 +1,11 @@
+## R4.8A.12T – Theme Translation Studio
+
+- Separate store content and theme workspaces; selected-theme/locale nested Shopify scan, six category cards, coverage limited to recognized and fetched resources, excluded and assigned fields.
+- Create or append up to 50 new fields to a canonical draft, with fresh source digests, no duplicated keys, no automatic translation/publication and no overwrite of published history.
+- All six supported theme resource identities share the existing DeepL, guided glossary review, manual revision and individual verified Shopify publication flow.
+- Optional per-field contextual AI review using the configured reviewer and current glossary, metered usage and validated suggestions that require explicit human adoption and approval.
+- Application-only deployment: compare compiled artifact hashes instead of incompatible Docker manifest/platform image IDs; read-only QA and verified backup.
+
 ## R4.8A.12S.1 — Standard revision audit constraint hotfix (2026-12-21)
 - Additive migration permitting STANDARD REVISE events with a field identifier, preserving all existing workspace constraints and history. Fixes potential HTTP 500 when reopening an approved or published standard translation. No application logic, glossary, automatic approval or Shopify publication changes.
 - Real database regression covers approved and published articles, audit, duplicate protection and malformed events.

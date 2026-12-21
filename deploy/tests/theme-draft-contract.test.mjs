@@ -17,11 +17,11 @@ test('ThemeDraft remains separate from executable TranslationJob and BullMQ', ()
 test('Shopify gateway re-reads live field values and digests before draft storage', () => {
   const route = read('app/routes/api.shopify.theme-drafts.ts');
   assert.match(route, /translatableResource\(resourceId: \$id\)/);
-  assert.match(route, /themes\(first: 50\)/);
+  assert.match(route, /theme\(id: \$themeId\)/);
   assert.match(route, /translatableContent \{ key value locale type digest \}/);
   assert.match(route, /selectedFields\.push\(\{ key, digest: field\.digest \}\)/);
-  assert.match(route, /!TEXT_TYPES\.has\(field\.type\)/);
-  assert.match(route, /if \(translation && !translation\.outdated\)/);
+  assert.match(route, /excludedReason\(field\)/);
+  assert.match(route, /translation\?\.value\?\.trim\(\) && !translation\.outdated/);
 });
 
 test('Database uniqueness is scoped to shop and resource/locale', () => {

@@ -1,7 +1,8 @@
 import { createHmac } from "node:crypto";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
-import { parseThemeResourceId } from "./api.shopify.theme-translation-resource";
+import { parseThemeResourceId, themeCategory } from "../lib/theme-resource-identity";
+import { excludedReason } from "../lib/theme-studio-domain";
 import { revisionTargetMatches } from "../lib/manual-revision-publication.server";
 import { readBackShopifyTranslation } from "../lib/shopify-publication-verification.server";
 
@@ -28,12 +29,11 @@ export async function action({ request }: ActionFunctionArgs) {
       return Response.json({ message: "Invalid draft identifier." }, { status: 400 });
     }
     try {
-      const draftResponse = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts`, {
+      const draftResponse = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(draftId)}`, {
         headers: { Authorization: authorization }, signal: AbortSignal.timeout(15000),
       });
       if (!draftResponse.ok) return Response.json({ message: "Unable to read draft." }, { status: 502 });
-      const drafts = await draftResponse.json() as any[];
-      const draft = drafts.find(d => d.id === draftId);
+      const draft = await draftResponse.json() as any;
       if (!draft || !["DRAFT", "PARTIAL_REVIEW"].includes(draft.status) ||
           !Array.isArray(draft.selectedFields)) {
         return Response.json({ message: "Draft not eligible for translation." }, { status: 409 });
@@ -42,31 +42,31 @@ export async function action({ request }: ActionFunctionArgs) {
         !["NEEDS_REVIEW", "APPROVED", "PUBLISHED", "DISCARDED"].includes(f.itemStatus ?? ""));
       if (!next) return Response.json({ message: "No pending draft fields." }, { status: 409 });
       const identity = parseThemeResourceId(draft.resourceGid);
-      if (!identity || identity.resourceType !== "OnlineStoreThemeJsonTemplate" ||
+      if (!identity || themeCategory(draft.resourceGid) !== draft.resourceType ||
           identity.themeId !== draft.themeId || draft.sourceLocale !== "it") {
         return Response.json({ message: "Draft theme identity mismatch." }, { status: 409 });
       }
       const response = await admin.graphql(`#graphql
-        query AcaThemeDraftTranslate($id: ID!, $locale: String!) {
-          themes(first: 50) { nodes { id role } }
+        query AcaThemeDraftTranslate($id: ID!, $locale: String!, $themeId: ID!) {
+          theme(id: $themeId) { id role }
           translatableResource(resourceId: $id) {
             resourceId
             translatableContent { key value locale type digest }
-            translations(locale: $locale) { key outdated market { id } }
+            translations(locale: $locale) { key value outdated market { id } }
           }
-        }`, { variables: { id: draft.resourceGid, locale: draft.targetLocale } });
+        }`, { variables: { id: draft.resourceGid, locale: draft.targetLocale, themeId: `gid://shopify/OnlineStoreTheme/${draft.themeId}` } });
       const shopify = await response.json() as any;
-      if (shopify.errors?.length || !shopify.data?.themes?.nodes?.some((t: any) =>
-        t.id === `gid://shopify/OnlineStoreTheme/${draft.themeId}`) ||
+      if (shopify.errors?.length || shopify.data?.theme?.id !== `gid://shopify/OnlineStoreTheme/${draft.themeId}` ||
         shopify.data?.translatableResource?.resourceId !== draft.resourceGid) {
         return Response.json({ message: "Theme resource no longer available." }, { status: 409 });
       }
       const resource = shopify.data.translatableResource;
       const field = resource.translatableContent?.find((f: any) => f.key === next.key);
-      const translated = resource.translations?.find((t: any) => t.key === next.key && !t.market);
-      if (!field || field.locale !== "it" || !TEXT_TYPES.has(field.type) ||
-          !field.value?.trim() || field.value.length > 25000 ||
-          field.digest !== next.digest || (translated && !translated.outdated)) {
+      const matches = resource.translations?.filter((t: any) => t.key === next.key && !t.market) ?? [];
+      const translated = matches[0];
+      if (!field || excludedReason(field) || matches.length > 1 ||
+          resource.translatableContent.filter((f: any) => f.key === next.key).length !== 1 ||
+          field.digest !== next.digest || (translated?.value?.trim() && !translated.outdated)) {
         return Response.json({ code: "SOURCE_CHANGED", message: "Shopify source changed or field is no longer eligible. No DeepL call made." }, { status: 409 });
       }
       const fieldPayload = {
@@ -106,12 +106,11 @@ export async function action({ request }: ActionFunctionArgs) {
       return Response.json({ code: "INVALID_CONFIRMATION", message: "Explicit single-field confirmation required." }, { status: 400 });
     }
     try {
-      const draftResponse = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts`, {
+      const draftResponse = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(draftId)}`, {
         headers: { Authorization: authorization }, signal: AbortSignal.timeout(15000),
       });
       if (!draftResponse.ok) return Response.json({ message: "Draft lookup failed." }, { status: 502 });
-      const drafts = await draftResponse.json() as any[];
-      const draft = drafts.find(d => d.id === draftId);
+      const draft = await draftResponse.json() as any;
       const item = draft?.selectedFields?.find((f: any) => f.key === key);
       if (!draft || !item || item.itemStatus !== "APPROVED" || item.validationPassed !== true ||
           typeof item.translatedValue !== "string" || !item.translatedValue.trim() ||
@@ -123,7 +122,7 @@ export async function action({ request }: ActionFunctionArgs) {
         return Response.json({ code: "APPROVAL_CHANGED", message: "Approval changed. Reload and confirm the current version." }, { status: 409 });
       }
       const identity = parseThemeResourceId(draft.resourceGid);
-      if (!identity || identity.resourceType !== "OnlineStoreThemeJsonTemplate" ||
+      if (!identity || themeCategory(draft.resourceGid) !== draft.resourceType ||
           identity.themeId !== draft.themeId || draft.sourceLocale !== "it" ||
           draft.targetLocale === "it") {
         return Response.json({ code: "THEME_MISMATCH", message: "Invalid theme publication identity." }, { status: 409 });
@@ -134,18 +133,17 @@ export async function action({ request }: ActionFunctionArgs) {
         return Response.json({ code: "UNSAFE_TRANSLATION", message: "Translation contains unsafe markup or Liquid." }, { status: 409 });
       }
       const sourceResponse = await admin.graphql(`#graphql
-        query AcaThemePublishPreflight($id: ID!, $locale: String!) {
-          themes(first: 50) { nodes { id role } }
+        query AcaThemePublishPreflight($id: ID!, $locale: String!, $themeId: ID!) {
+          theme(id: $themeId) { id role }
           translatableResource(resourceId: $id) {
             resourceId
             translatableContent { key value locale type digest }
             translations(locale: $locale) { key value locale outdated market { id } }
           }
-        }`, { variables: { id: draft.resourceGid, locale: draft.targetLocale } });
+        }`, { variables: { id: draft.resourceGid, locale: draft.targetLocale, themeId: `gid://shopify/OnlineStoreTheme/${draft.themeId}` } });
       const sourceJson = await sourceResponse.json() as any;
       const resource = sourceJson.data?.translatableResource;
-      if (sourceJson.errors?.length || !sourceJson.data?.themes?.nodes?.some((t: any) =>
-            t.id === `gid://shopify/OnlineStoreTheme/${draft.themeId}`) ||
+      if (sourceJson.errors?.length || sourceJson.data?.theme?.id !== `gid://shopify/OnlineStoreTheme/${draft.themeId}` ||
           resource?.resourceId !== draft.resourceGid) {
         return Response.json({ code: "RESOURCE_CHANGED", message: "Theme resource no longer available." }, { status: 409 });
       }
@@ -160,7 +158,7 @@ export async function action({ request }: ActionFunctionArgs) {
       if (revised ? (!/^[a-f0-9]{64}$/.test(item.expectedTargetDigest) ||
           !revisionTargetMatches(item.expectedTargetDigest, resource.translations, key, draft.targetLocale, item.translatedValue)) :
           (existing.length > 1 || (existing.length === 1 && !existing[0].outdated &&
-          existing[0].value !== item.translatedValue))) {
+          existing[0].value?.trim() && existing[0].value !== item.translatedValue))) {
         return Response.json({ code: "EXISTING_TRANSLATION", message: "A different current global translation exists; nothing was overwritten." }, { status: 409 });
       }
       const alreadyCurrent = existing.length === 1 && !existing[0].outdated &&
@@ -241,6 +239,20 @@ export async function action({ request }: ActionFunctionArgs) {
       return Response.json({ code: "PUBLISH_UNAVAILABLE", message: "Theme publication could not be completed. Verify Shopify before retrying." }, { status: 502 });
     }
   }
+  if (requested?.intent === "ai-review") {
+    if (requested.confirm !== true || typeof requested.draftId !== "string" || !/^c[a-z0-9]{10,40}$/.test(requested.draftId) ||
+      typeof requested.key !== "string" || requested.key.length > 300 || (requested.revision !== null && typeof requested.revision !== "string")) {
+      return Response.json({message:"Invalid AI review request."},{status:400});
+    }
+    try {
+      const result = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(requested.draftId)}/ai-review`, {
+        method:"POST",headers:{Authorization:authorization,"Content-Type":"application/json"},
+        body:JSON.stringify({key:requested.key,revision:requested.revision,confirm:true}),
+        signal:AbortSignal.timeout(210000),
+      });
+      return new Response(await result.text(),{status:result.status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
+    } catch {return Response.json({message:"AI review unavailable; refresh the draft before retrying."},{status:502});}
+  }
   if (requested?.intent === "review") {
     if (typeof requested.draftId !== "string" || !/^c[a-z0-9]{10,40}$/.test(requested.draftId) ||
       typeof requested.key !== "string" || requested.key.length > 300 ||
@@ -281,25 +293,25 @@ export async function action({ request }: ActionFunctionArgs) {
     return Response.json({ message: "Invalid selected theme fields." }, { status: 400 });
   }
   const parsed = parseThemeResourceId(resourceId);
-  if (!parsed || parsed.resourceType !== "OnlineStoreThemeJsonTemplate" ||
+  if (!parsed ||
       parsed.themeId !== themeId || !/^[1-9][0-9]{0,19}$/.test(themeId) ||
       !/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(locale) || locale === "it") {
     return Response.json({ message: "Invalid theme or locale." }, { status: 400 });
   }
   try {
     const response = await admin.graphql(`#graphql
-      query AcaThemeDraftVerify($id: ID!, $locale: String!) {
-        themes(first: 50) { nodes { id role } }
+      query AcaThemeDraftVerify($id: ID!, $locale: String!, $themeId: ID!) {
+        theme(id: $themeId) { id role }
         translatableResource(resourceId: $id) {
           resourceId
           translatableContent { key value locale type digest }
-          translations(locale: $locale) { key outdated market { id } }
+          translations(locale: $locale) { key value outdated market { id } }
         }
-      }`, { variables: { id: resourceId, locale } });
+      }`, { variables: { id: resourceId, locale, themeId: `gid://shopify/OnlineStoreTheme/${themeId}` } });
     const result = await response.json() as any;
     if (result.errors?.length) throw new Error("Shopify GraphQL validation error");
     const themeGid = `gid://shopify/OnlineStoreTheme/${themeId}`;
-    if (!result.data?.themes?.nodes?.some((t: any) => t.id === themeGid)) {
+    if (result.data?.theme?.id !== themeGid) {
       return Response.json({ code: "THEME_NOT_FOUND", message: "Shopify theme is not available." }, { status: 404 });
     }
     const resource = result.data?.translatableResource;
@@ -315,13 +327,12 @@ export async function action({ request }: ActionFunctionArgs) {
     const selectedFields: Array<{ key: string; digest: string }> = [];
     for (const key of keys as string[]) {
       const field = byKey.get(key);
-      if (!field || field.locale !== "it" || !TEXT_TYPES.has(field.type) ||
-          typeof field.value !== "string" || !field.value.trim() ||
-          typeof field.digest !== "string" || !field.digest.trim()) {
+      if (!field || excludedReason(field) || fields.filter((f:any)=>f.key===key).length!==1) {
         return Response.json({ code: "FIELD_NOT_ELIGIBLE", message: "Selected fields are not eligible for translation." }, { status: 409 });
       }
-      const translation = translations.find((t: any) => t.key === key && !t.market);
-      if (translation && !translation.outdated) {
+      const matches = translations.filter((t: any) => t.key === key && !t.market);
+      const translation = matches[0];
+      if (matches.length > 1 || (translation?.value?.trim() && !translation.outdated)) {
         return Response.json({ code: "FIELD_ALREADY_TRANSLATED", message: "A selected field already has a current translation." }, { status: 409 });
       }
       selectedFields.push({ key, digest: field.digest });

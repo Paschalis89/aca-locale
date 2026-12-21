@@ -1,0 +1,35 @@
+import { ThemeAiReviewService } from './theme-ai-review.service.js';
+const field={key:'title',sourceValue:'Ceramica',translatedValue:'Ceramic',itemStatus:'NEEDS_REVIEW',reviewRevision:'r1'};
+const draft={id:'d1',status:'NEEDS_REVIEW',sourceLocale:'it',targetLocale:'en',resourceType:'ONLINE_STORE_THEME_JSON_TEMPLATE',selectedFields:[field],updatedAt:new Date()};
+function setup(){
+  const pristine=structuredClone(draft);
+  const prisma={shop:{findUnique:vi.fn().mockResolvedValue({id:'s',aiConfiguration:{reviewProvider:'OPENAI',reviewModel:'model'}})},
+    themeTranslationDraft:{findFirst:vi.fn().mockResolvedValue(pristine),updateMany:vi.fn().mockResolvedValue({count:1})},
+    translationWorkspaceEvent:{findFirst:vi.fn().mockResolvedValue(null)},usagePricingProfile:{findUnique:vi.fn().mockResolvedValue(null)},
+    translationUsageEvent:{create:vi.fn().mockResolvedValue({})}};
+  const glossary={resolveRulesForText:vi.fn().mockResolvedValue([])};
+  const validator={validate:vi.fn().mockReturnValue({passed:true,issues:[]})};
+  const reviewer={review:vi.fn().mockResolvedValue({score:85,issues:[],context:{totalOccurrences:0,complete:true,requiresHumanReview:false,rows:[]},suggestedTranslation:'Ceramics',suggestedScore:96,inputTokens:10,outputTokens:20,provider:'OPENAI',model:'model'})};
+  return {prisma,glossary,validator,reviewer,service:new ThemeAiReviewService(prisma as any,glossary as any,validator as any,reviewer as any)};
+}
+describe('Theme contextual AI review',()=>{
+  it('records token use and saves suggestion separately without approving',async()=>{
+    const {service,prisma}=setup();
+    const result=await service.run('shop','d1',{key:'title',revision:'r1',confirm:true});
+    expect(result.suggestedTranslation).toBe('Ceramics');
+    expect(prisma.translationUsageEvent.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({stage:'AI_REVIEW',inputTokens:10,outputTokens:20})}));
+    expect(prisma.themeTranslationDraft.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({data:expect.objectContaining({status:'NEEDS_REVIEW',selectedFields:[expect.objectContaining({translatedValue:'Ceramic',itemStatus:'NEEDS_REVIEW'})]})}));
+  });
+  it('does not call AI without confirmation or when draft revision has changed',async()=>{
+    const {service,reviewer}=setup();
+    await expect(service.run('shop','d1',{key:'title',revision:'r1',confirm:false})).rejects.toThrow();
+    await expect(service.run('shop','d1',{key:'title',revision:'old',confirm:true})).rejects.toThrow();
+    expect(reviewer.review).not.toHaveBeenCalled();
+  });
+  it('does not call AI while structural issues are unresolved',async()=>{
+    const {service,reviewer,validator}=setup();
+    validator.validate.mockReturnValue({passed:false,issues:[{code:'HTML_MISMATCH',severity:'ERROR'}]});
+    await expect(service.run('shop','d1',{key:'title',revision:'r1',confirm:true})).rejects.toThrow();
+    expect(reviewer.review).not.toHaveBeenCalled();
+  });
+});

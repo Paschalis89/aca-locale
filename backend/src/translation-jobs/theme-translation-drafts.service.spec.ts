@@ -10,8 +10,8 @@ const input = {
 function setup(createImpl = async () => ({ id: 'draft-1', status: 'DRAFT' })) {
   const prisma = {
     shop: { findUnique: vi.fn().mockResolvedValue({ id: 'shop-1', sourceLocale: 'it', languages: [{ language: { locale: 'en' } }] }) },
-    translationWorkspaceEvent: { findMany: vi.fn().mockResolvedValue([]) },
-    themeTranslationDraft: { create: vi.fn().mockImplementation(createImpl), findMany: vi.fn() },
+    translationWorkspaceEvent: { findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn().mockResolvedValue(null) },
+    themeTranslationDraft: { create: vi.fn().mockImplementation(createImpl), findMany: vi.fn(), findFirst: vi.fn().mockResolvedValue(null), updateMany: vi.fn() },
   };
   return { prisma, service: new ThemeTranslationDraftsService(prisma as any) };
 }
@@ -53,4 +53,14 @@ describe('Theme draft workspace history',()=>{
     expect(prisma.translationWorkspaceEvent.findMany).toHaveBeenCalledWith(expect.objectContaining({where:{shopId:'shop-1',kind:'THEME',action:{in:['ARCHIVE','RESTORE']}},distinct:['workId']}));
     expect(prisma.themeTranslationDraft.findMany).toHaveBeenNthCalledWith(2,expect.objectContaining({where:{shopId:'shop-1',id:{in:['older']}}}));
   });
+});
+
+it('appends fresh keys without changing published fields or using a second draft', async () => {
+  const err = new Prisma.PrismaClientKnownRequestError('unique conflict', { code: 'P2002', clientVersion: '7.9.1' });
+  const {prisma,service}=setup(async()=>{throw err;});
+  const old={...input, id:'draft-1',resourceType:'ONLINE_STORE_THEME_JSON_TEMPLATE',status:'PUBLISHED', updatedAt:new Date(), selectedFields:[{key:'old',digest:'abc',itemStatus:'PUBLISHED',translatedValue:'Historic'}]};
+  prisma.themeTranslationDraft.findFirst.mockResolvedValue(old);
+  prisma.themeTranslationDraft.updateMany.mockResolvedValue({count:1});
+  await service.create('shop.myshopify.com',input);
+  expect(prisma.themeTranslationDraft.updateMany).toHaveBeenCalledWith(expect.objectContaining({data:{status:'PARTIAL_REVIEW',selectedFields:[...old.selectedFields,...input.selectedFields]}}));
 });

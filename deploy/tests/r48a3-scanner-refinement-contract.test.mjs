@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve, dirname } from 'node:path';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const source = readFileSync(resolve(root, 'app/routes/app._index.tsx'), 'utf8');
-const scanner = source.slice(source.indexOf('{activeTab === "scanner" ? ('), source.indexOf('{activeTab === "jobs" ? ('));
+const scanner = source.slice(source.indexOf('{activeTab === "scanner" && scannerMode==="STORE" ? ('), source.indexOf('{activeTab === "jobs" ? ('));
 
 test('Explore table header and action are centered in matching dedicated cells', () => {
   assert.match(scanner, /<th scope="col" className="aca-theme-explore-cell" style=\{\{ \.\.\.tableHeadCellStyle, textAlign: "center" \}\}>/);

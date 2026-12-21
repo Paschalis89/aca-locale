@@ -1,3 +1,5 @@
+import { ThemeTranslationStudio } from "../lib/theme-studio";
+import { themeResourceName } from "../lib/theme-studio-domain";
 import { GuidedGlossaryReviewPanel } from "../lib/guided-glossary-review-panel";
 import {guideApprovalStatus, guidePacket, guideSummary, guidedStatusText, type GuidedPlan, type GuidedExceptions, type GuidedDecision} from "../lib/guided-glossary-review";
 import { OperationsStudio, type OperationsSnapshot } from "../lib/operations-studio";
@@ -515,6 +517,7 @@ export default function Index() {
   };
 
   const [activeTab, setActiveTab] = useState<AppTab>("overview");
+  const [scannerMode,setScannerMode]=useState<"STORE"|"THEME">("STORE");
   const [budgetPricingFocus, setBudgetPricingFocus] = useState(false);
   const [shopReviewSettings, setShopReviewSettings] = useState<{ requireHumanReview: boolean; autoTranslate: boolean; autoPublish: boolean; enableAiReview: boolean } | null>(null);
   const [shopReviewRequired, setShopReviewRequired] = useState(true);
@@ -658,14 +661,18 @@ export default function Index() {
   const [themeSelectedFieldKeys, setThemeSelectedFieldKeys] = useState<string[]>([]);
   const [themeDraftResult, setThemeDraftResult] = useState<null | { id: string; status: string; themeId: string; targetLocale: string }>(null);
   const [themeDraftError, setThemeDraftError] = useState<string | null>(null);
-  type ThemeDraftProposal = { key: string; digest: string; contentType?:string; sourceValue?: string; translatedValue?: string;
+  type ThemeAiReport = {revision:string|null;reviewedAt:string;provider:string;model:string;score:number;rulesChanged:boolean;
+    issues:{code:string;severity:string;message:string}[];suggestedTranslation:string|null;
+    correction:{state:string;score:number|null};context:{totalOccurrences:number;complete:boolean;requiresHumanReview:boolean;
+      rows:{id:string;sourceMatch:string;sourceRole:string;targetRole:string;targetForm:string|null;verdict:string;explanation:string}[]}};
+  type ThemeDraftProposal = { aiReview?:ThemeAiReport; key: string; digest: string; contentType?:string; sourceValue?: string; translatedValue?: string;
     itemStatus?: string; validationPassed?: boolean; validationIssues?: unknown; errorMessage?: string; publishedAt?: string; reviewedAt?: string; discardNote?: string; provider?: string; reviewRevision?: string;
     expectedTargetDigest?: string; publicationClaim?: { token: string };
     revisionHistory?: Array<{ value: string; status: string; reviewedAt?: string; publishedAt?: string; reopenedAt: string }> };
   type ThemeGlossaryCheck = { validation: { passed: boolean; guidance?:GuidedPlan; issues: Array<{ code: string; severity: string; message: string }> };
     rules: Array<{ sourceTerm: string; targetTerm: string|null; ruleType: string; targetLocale: string }> };
   const [themeGlossaryCheck, setThemeGlossaryCheck] = useState<{ key: string; value: string; revision: string|null; result: ThemeGlossaryCheck;exceptionSignature:string } | null>(null);
-  type ThemeDraftRecord = { id: string; themeId: string; resourceGid: string; targetLocale: string;
+  type ThemeDraftRecord = { id: string; themeId: string; resourceGid: string; resourceType: string; targetLocale: string;
     status: string; selectedFields: ThemeDraftProposal[]; createdAt: string };
   const [themeDrafts, setThemeDrafts] = useState<ThemeDraftRecord[]>([]);
   const [selectedThemeDraftId, setSelectedThemeDraftId] = useState<string | null>(null);
@@ -1547,7 +1554,7 @@ export default function Index() {
   ).filter(({ draft, field }) => {
     if (reviewOrigin === "STANDARD") return false;
     if (reviewLocale !== "ALL" && draft.targetLocale !== reviewLocale) return false;
-    if (reviewType !== "ALL" && reviewType !== "ONLINE_STORE_THEME_JSON_TEMPLATE") return false;
+    if (reviewType !== "ALL" && reviewType !== draft.resourceType) return false;
     const query = reviewSearch.trim().toLowerCase();
     return !query || [draft.id, draft.resourceGid, draft.themeId, field.key, field.sourceValue, field.translatedValue]
       .some(value => (value ?? "").toLowerCase().includes(query));
@@ -2211,6 +2218,19 @@ export default function Index() {
       setReviewFeedback(language === "it" ? "Decisione salvata. Nessuna pubblicazione." : "Decision saved. Nothing published.");
     });
   };
+  const reviewThemeWithAi=()=>{
+    if(!selectedThemeReview||!themeEditable||editorDirty||guideDraftDirty||busyAction)return;
+    const {draft,field}=selectedThemeReview;
+    setReviewConfirmation({
+      title:language==="it"?"Revisione IA contestuale":"Context-aware AI review",
+      text:language==="it"?"Analizza questo campo con il modello IA configurato, usando il glossario attuale. La richiesta è a consumo. Nessuna approvazione o pubblicazione automatica.":"Review this field with the configured AI model and current glossary. This is a metered request. No automatic approval or publication.",
+      action:language==="it"?"Avvia revisione IA":"Run AI review",
+      confirm:async()=>{await runReviewAction("theme-ai-review",async()=>{
+        await apiCall("/api/shopify/theme-drafts",{method:"POST",body:JSON.stringify({intent:"ai-review",draftId:draft.id,key:field.key,revision:field.reviewRevision??null,confirm:true})});
+        await loadThemeDrafts();
+      },language==="it"?"Revisione IA salvata. Controlla il risultato.":"AI review saved. Check the result.");}
+    });
+  };
   const checkThemeGlossary = (override?:string,nextPacket?:GuidedExceptions|null) => {
     if (busyAction||reviewMutation.current||!selectedThemeReview || !(override??editor.value).trim()) return;
     const {draft,field}=selectedThemeReview;
@@ -2322,7 +2342,7 @@ export default function Index() {
             keys: themeSelectedFieldKeys,
           }),
         }) as { id: string; status: string; themeId: string; targetLocale: string };
-        if (draft.status !== "DRAFT") throw new Error("Unexpected theme draft status.");
+        if (!["DRAFT","PARTIAL_REVIEW"].includes(draft.status)) throw new Error("Unexpected theme draft status.");
         setArchiveFilter("CURRENT"); setJobStatusFilter("ALL"); setJobOriginFilter("ALL"); setJobSearch(""); setJobsPage(1); setSelectedJobId("");
         setThemeDraftResult(draft);
         setSelectedThemeDraftId(draft.id);
@@ -2865,7 +2885,15 @@ export default function Index() {
           />
         ) : null}
 
-        {activeTab === "scanner" ? (
+        {activeTab==="scanner" && <div className="aca-ts-switch" role="group" aria-label={language==="it"?"Tipo di scansione":"Scan type"}>
+          <button type="button" aria-pressed={scannerMode==="STORE"} className={`aca-btn ${scannerMode==="STORE"?"aca-btn-primary":""}`} onClick={()=>setScannerMode("STORE")}>{language==="it"?"Contenuti negozio":"Store content"}</button>
+          <button type="button" aria-pressed={scannerMode==="THEME"} className={`aca-btn ${scannerMode==="THEME"?"aca-btn-primary":""}`} onClick={()=>setScannerMode("THEME")}>{language==="it"?"Temi Shopify":"Shopify themes"}</button>
+        </div>}
+        {activeTab==="scanner" && scannerMode==="THEME" && <ThemeTranslationStudio language={language} themes={shopifyThemes?.themes??[]} locales={scannerLocales??[]} read={apiCall}
+          inventoryBusy={shopifyThemesLoading||scannerLocalesLoading} inventoryError={shopifyThemesError??scannerLocalesError??(shopifyThemes?.access==="SCOPE_REQUIRED"?(language==="it"?"Autorizza read_themes su Shopify.":"Authorize read_themes in Shopify."):null)}
+          onReload={()=>{void loadShopifyThemeInventory();void loadScannerLocales();}}
+          onOpenDraft={id=>{setArchiveFilter("ALL");setJobSearch(id);setJobStatusFilter("ALL");setJobOriginFilter("THEME");setJobsPage(1);setSelectedJobId("");setSelectedThemeDraftId(id);setActiveTab("jobs");void loadThemeDrafts();}}/>}
+        {activeTab === "scanner" && scannerMode==="STORE" ? (
           <div className="aca-scan-journey" aria-label={language === "it" ? "Fasi del lavoro di traduzione" : "Translation workflow stages"}>
             {[
               { n: "1", id: "scanner" as const, it: "Scansione", en: "Scan", detailIt: "Analizza i contenuti", detailEn: "Inspect content" },
@@ -2886,14 +2914,14 @@ export default function Index() {
           </div>
         ) : null}
 
-        {activeTab === "scanner" ? (
+        {activeTab === "scanner" && scannerMode==="STORE" ? (
           <div className="aca-scan-intro"><span className="aca-scan-intro-icon" aria-hidden="true">⌕</span><div>
             <h2>{language === "it" ? "Scansiona i contenuti Shopify" : "Scan Shopify content"}</h2>
             <p>{language === "it" ? "Controlla lo stato delle traduzioni e scegli cosa tradurre, senza pubblicare automaticamente." : "Inspect translation coverage and decide what to translate, without automatic publishing."}</p>
           </div></div>
         ) : null}
 
-        {activeTab === "scanner" ? (
+        {activeTab === "scanner" && scannerMode==="STORE" ? (
           <div className="aca-layout-two aca-scanner-workspace">
             <Card
               title={language === "it" ? "1. Configura la scansione" : "1. Configure the scan"}
@@ -3199,7 +3227,7 @@ export default function Index() {
           </div>
         ) : null}
 
-        {activeTab === "scanner" ? (
+        {activeTab === "scanner" && scannerMode==="STORE" ? (
           <div className="aca-scan-next">
             <strong>{language === "it" ? "Cosa succede dopo?" : "What happens next?"}</strong>
             <span>{language === "it" ? "Apri Lavori per ritrovare i conteggi aggiornati. Solo i campi disponibili entrano in un nuovo lavoro." : "Open Jobs to see updated counts. Only available fields enter a new job."}</span>
@@ -3207,8 +3235,8 @@ export default function Index() {
           </div>
         ) : null}
 
-        {activeTab === "scanner" ? (
-          <Card
+        {activeTab === "scanner" && scannerMode==="THEME" ? (
+          <details className="aca-ts-card"><summary>{language==="it"?"Strumenti avanzati: esplorazione globale (tutti i temi)":"Advanced tools: global explorer (all themes)"}</summary><Card
             title={language === "it" ? "Esplora i temi Shopify · analisi separata" : "Explore Shopify themes · separate audit"}
             subtitle={language === "it"
               ? "Interroga Shopify senza aggiornare il database, generare lavori o pubblicare traduzioni."
@@ -3514,11 +3542,11 @@ export default function Index() {
                 ) : null}
               </div>
             ) : null}
-          </Card>
+          </Card></details>
         ) : null}
 
         {activeTab === "seo" ? (
-          <SeoStudio language={language} read={apiCall} onScan={()=>setActiveTab("scanner")} onReview={openStandardReview}/>
+          <SeoStudio language={language} read={apiCall} onScan={()=>{setScannerMode("STORE");setActiveTab("scanner");}} onReview={openStandardReview}/>
         ) : null}
 
         {activeTab === "operations" ? <OperationsStudio language={language} snapshot={operations} loading={operationsLoading} error={operationsError} refresh={()=>void loadOperations()}
@@ -3714,7 +3742,7 @@ export default function Index() {
             </div>
             <div className="aca-guided-jobs-actions">
               <button type="button" className="aca-btn aca-btn-primary" onClick={() => setShowCreateJob(current => !current)} aria-expanded={showCreateJob}>{language === "it" ? "+ Crea lavoro" : "+ Create job"}</button>
-              <button type="button" className="aca-btn" onClick={() => setActiveTab("scanner")}>{language === "it" ? "Nuova bozza da scansione" : "New draft from scan"}</button>
+              <button type="button" className="aca-btn" onClick={() => {setScannerMode("THEME");setActiveTab("scanner");}}>{language === "it" ? "Nuova bozza da scansione" : "New draft from scan"}</button>
               <button type="button" className="aca-btn" disabled={loadingJobs || themeDraftsLoading} onClick={() => { void loadJobs(true); void loadThemeDrafts(); }}>{language === "it" ? "Aggiorna elenco" : "Refresh list"}</button>
               <span className="aca-guided-jobs-count">{jobs.length + themeDrafts.length} {language === "it" ? "lavori caricati" : "loaded entries"}</span>
               <div className="aca-guided-jobs-tabs" role="group" aria-label={language === "it" ? "Filtra origine" : "Filter by origin"}>
@@ -3735,7 +3763,7 @@ export default function Index() {
               {showCreateJob ? <Card title={uiTranslate("Create Job", language)} subtitle={uiTranslate("Create and enqueue a background translation job.", language)}>
                 <div className="aca-actions">
                   <button type="button" className="aca-btn" onClick={() => setShowCreateJob(false)}>{language === "it" ? "Chiudi creazione" : "Close creation"}</button>
-                  <button type="button" className="aca-btn" onClick={() => setActiveTab("scanner")}>{language === "it" ? "Crea bozza tema dalla scansione" : "Create theme draft from scanner"}</button>
+                  <button type="button" className="aca-btn" onClick={() => {setScannerMode("THEME");setActiveTab("scanner");}}>{language === "it" ? "Crea bozza tema dalla scansione" : "Create theme draft from scanner"}</button>
                 </div>
                 <div className="aca-form-grid-2">
                   <Field label={uiTranslate("Target locale", language)}>
@@ -3762,7 +3790,7 @@ export default function Index() {
                   <div className="aca-availability" role="status">{targetedProductScan
                     ? (language==="it"?"È attiva la scansione di un solo prodotto. Verifica ID e lingua oppure scegli tutti i contenuti in Scansione negozio.":"Single-product mode is active. Check ID and locale or choose all content in Scan.")
                     : (language==="it"?"Scegli una lingua di destinazione.":"Choose a target language.")}
-                    <button className="aca-btn" type="button" onClick={()=>setActiveTab("scanner")}>{language==="it"?"Configura scansione":"Configure scan"}</button>
+                    <button className="aca-btn" type="button" onClick={()=>{setScannerMode("STORE");setActiveTab("scanner");}}>{language==="it"?"Configura scansione":"Configure scan"}</button>
                   </div>}
                 {availableForJob !== undefined && availableForJob > 0 && (
                   <div className="aca-planner-batch">
@@ -3897,7 +3925,7 @@ export default function Index() {
                       const approved = items.filter(f => f.itemStatus === "APPROVED").length;
                       const canTranslate = ["DRAFT", "PARTIAL_REVIEW"].includes(draft.status) && items.some(f => !["NEEDS_REVIEW","APPROVED","PUBLISHED","DISCARDED"].includes(f.itemStatus??""));
                       const isSelected = selectedThemeDraftId === draft.id;
-                      const displayName = draft.resourceGid.split("/").pop()?.split("?")[0] ?? draft.resourceGid;
+                      const displayName = themeResourceName(draft.resourceGid,language==="it");
                       return <div key={`theme-${draft.id}`} className={`aca-unified-theme-job aca-guided-job-row ${isSelected ? "aca-unified-theme-job-active" : ""}`}>
                         <button type="button" className="aca-unified-theme-heading" aria-expanded={isSelected} onClick={() => { setSelectedThemeDraftId(isSelected ? null : draft.id); if (!isSelected) setSelectedJobId(""); }}>
                           <span className="aca-unified-job-origin">{language === "it" ? "Bozza · Tema Shopify" : "Draft · Shopify theme"}</span>
@@ -4074,7 +4102,7 @@ export default function Index() {
                 </>
               ) : selectedThemeJob ? (
                 <div className="aca-guided-theme-detail">
-                  <div className="aca-guided-detail-identity"><span className="aca-unified-job-origin">{language === "it" ? "Bozza tema Shopify" : "Shopify theme draft"}</span><h3>{selectedThemeJob.resourceGid.split("/").pop()?.split("?")[0] ?? selectedThemeJob.resourceGid}</h3><span>{selectedThemeJob.targetLocale.toUpperCase()} · {formatDateTime(selectedThemeJob.createdAt)}</span></div>
+                  <div className="aca-guided-detail-identity"><span className="aca-unified-job-origin">{language === "it" ? "Bozza tema Shopify" : "Shopify theme draft"}</span><h3>{themeResourceName(selectedThemeJob.resourceGid,language==="it")}</h3><span>{selectedThemeJob.targetLocale.toUpperCase()} · {formatDateTime(selectedThemeJob.createdAt)}</span></div>
                   <div className="aca-stat-grid-3"><MiniStat label={language === "it" ? "Stato" : "Status"} value={uiTranslate(selectedThemeJob.status, language)} /><MiniStat label={language === "it" ? "Traduzione" : "Translation"} value="DeepL" /><MiniStat label={language === "it" ? "Campi tradotti" : "Translated fields"} value={`${selectedThemeJob.selectedFields.filter(f => ["NEEDS_REVIEW","APPROVED","PUBLISHED"].includes(f.itemStatus ?? "")).length}/${selectedThemeJob.selectedFields.length}`} /></div>
                   <div className="aca-guided-detail-progress"><div className="aca-guided-job-progress-label">{language === "it" ? "Avanzamento traduzione" : "Translation progress"}</div><div className="aca-unified-theme-progress"><div style={{ width: `${selectedThemeJob.selectedFields.length ? 100 * selectedThemeJob.selectedFields.filter(f => ["NEEDS_REVIEW","APPROVED","PUBLISHED"].includes(f.itemStatus ?? "")).length / selectedThemeJob.selectedFields.length : 0}%` }} /></div></div>
                   <div className="aca-guided-next-action"><strong>{language === "it" ? "Prossima azione" : "Next action"}</strong><p>{selectedThemeJob.selectedFields.some(f => ["NEEDS_REVIEW","FAILED","VALIDATION_FAILED"].includes(f.itemStatus??"")) ? (language === "it" ? "Rivedi e approva i campi tradotti prima della pubblicazione." : "Review and approve translated fields before publishing.") : selectedThemeJob.selectedFields.some(f => !f.itemStatus || f.itemStatus === "PENDING") ? (language === "it" ? "Traduci i campi ancora in attesa con DeepL." : "Translate remaining pending fields with DeepL.") : selectedThemeJob.selectedFields.some(f=>f.itemStatus==="APPROVED") ? (language==="it"?"Apri le approvate per la pubblicazione manuale.":"Open approved fields for manual publishing.") : (language==="it"?"Nessuna proposta in attesa. Consulta lo storico.":"No pending proposals. Inspect history.")}</p>
@@ -4131,7 +4159,7 @@ export default function Index() {
                   </select>
                   <select aria-label={uiTranslate("Review resource type",language)} value={reviewType} onChange={event=>{setReviewType(event.target.value);setReviewPageNumber(1);setSelectedReviewIds([]);selectReview("");}} style={inputStyle}>
                     <option value="ALL">{uiTranslate("All resource types",language)}</option>
-                    {Array.from(new Set([...reviewTypes,...resourceTypes,"ONLINE_STORE_THEME_JSON_TEMPLATE"])).sort().map(type=><option key={type} value={type}>{reviewResourceLabel(type,language)}</option>)}
+                    {Array.from(new Set([...reviewTypes,...resourceTypes,...themeCoverageTypes])).sort().map(type=><option key={type} value={type}>{reviewResourceLabel(type,language)}</option>)}
                   </select>
                   <select aria-label={uiTranslate("Review status",language)} value={reviewStatus} onChange={event=>{setReviewStatus(event.target.value);setReviewPageNumber(1);setSelectedReviewIds([]);selectReview("");}} style={inputStyle}>
                     {[
@@ -4165,7 +4193,7 @@ export default function Index() {
               {workspaceError?<InfoCallout tone="orange">{language==="it"?"Scarto non disponibile: aggiorna la coda.":"Discard unavailable: refresh the queue."}</InfoCallout>:null}
               {reviewReady ? <div className="aca-review-list">
                 {themeReviewEntries.map(({draft,field},index)=><div key={themeKey(draft.id,field.key)}>
-                  {groupReview&&(index===0||themeGroup(themeReviewEntries[index-1])!==themeGroup({draft}))?<div className="aca-workspace-group-title">{draft.resourceGid.split("/").pop()?.split("?")[0]} · {draft.targetLocale.toUpperCase()}</div>:null}
+                  {groupReview&&(index===0||themeGroup(themeReviewEntries[index-1])!==themeGroup({draft}))?<div className="aca-workspace-group-title">{themeResourceName(draft.resourceGid,language==="it")} · {draft.targetLocale.toUpperCase()}</div>:null}
                   <div className="aca-review-choice">
                   <span className="aca-review-selection-spacer" aria-hidden="true"/>
                   <button type="button" className={`aca-review-row ${reviewSelection===themeKey(draft.id,field.key)?"aca-review-row-active":""}`} aria-pressed={reviewSelection===themeKey(draft.id,field.key)} disabled={Boolean(busyAction)||editorDirty}
@@ -4208,15 +4236,28 @@ export default function Index() {
                 </div>
               </div>:null}
               {selectedThemeReview ? <div className="aca-column-stack">
-                <div className="aca-review-identity"><div><span className="aca-unified-job-origin">{language==="it"?"Bozza tema Shopify":"Shopify theme draft"}</span><h3>{selectedThemeReview.draft.resourceGid.split("/").pop()?.split("?")[0]}</h3><span>{reviewFieldTitle(selectedThemeReview.field.key,language)} · IT → {selectedThemeReview.draft.targetLocale.toUpperCase()}</span></div>{statusBadge(selectedThemeReview.field.itemStatus)}</div>
+                <div className="aca-review-identity"><div><span className="aca-unified-job-origin">{language==="it"?"Bozza tema Shopify":"Shopify theme draft"}</span><h3>{themeResourceName(selectedThemeReview.draft.resourceGid,language==="it")}</h3><span>{reviewFieldTitle(selectedThemeReview.field.key,language)} · IT → {selectedThemeReview.draft.targetLocale.toUpperCase()}</span></div>{statusBadge(selectedThemeReview.field.itemStatus)}</div>
                 <ResourceLinks it={language==="it"} read={apiCall} themeId={selectedThemeReview.draft.themeId} locale={selectedThemeReview.draft.targetLocale}/>
                 <details className="aca-review-technical"><summary>{language==="it"?"Identificativi tecnici":"Technical identifiers"}</summary><div>{selectedThemeReview.draft.resourceGid}</div><div>{language==="it"?"Tema":"Theme"}: {selectedThemeReview.draft.themeId}</div><div>{selectedThemeReview.field.key}</div><div>{selectedThemeReview.draft.id}</div></details>
                 <div className="aca-stat-grid-3">
                   <MiniStat label={language==="it"?"Validazione tecnica":"Technical validation"} value={selectedThemeReview.field.validationPassed===true?"PASS":selectedThemeReview.field.validationPassed===false?"FAIL":"—"}/>
-                  <MiniStat label={language==="it"?"Qualità IA":"AI quality"} value={language==="it"?"Non disponibile":"Unavailable"}/>
+                  <MiniStat label={language==="it"?"Qualità IA (stima)":"AI quality (estimate)"} value={selectedThemeReview.field.aiReview&&selectedThemeReview.field.aiReview.revision===(selectedThemeReview.field.reviewRevision??null)?String(selectedThemeReview.field.aiReview.score)+"/100":"—"}/>
                   <MiniStat label={language==="it"?"Pubblicazione":"Publication"} value={selectedThemeReview.draft.status==="PUBLISHING"&&selectedThemeReview.field.publicationClaim?(language==="it"?"Da verificare":"Needs verification"):selectedThemeReview.field.itemStatus==="PUBLISHED"?(language==="it"?"Verificata":"Verified"):selectedThemeReview.field.expectedTargetDigest?(language==="it"?"Versione precedente online":"Previous version online"):(language==="it"?"Non pubblicata":"Not published")}/>
                 </div>
                 <ReviewComparison language={language} source={selectedThemeReview.field.sourceValue??""} target={selectedThemeReview.field.translatedValue??""} sourceLabel={language==="it"?"Originale (IT)":"Source (IT)"} targetLabel={language==="it"?"Traduzione salvata":"Saved translation"}/>
+                <div className="aca-ts-card">
+                  <header className="aca-ts-head"><div><h3>{language==="it"?"Revisione IA contestuale":"Context-aware AI review"}</h3><p>{language==="it"?"Valuta significato, grammatica e regole del glossario sul testo salvato.":"Assess meaning, grammar and glossary rules on the saved text."}</p></div>
+                  {themeEditable?<button type="button" className="aca-btn" disabled={Boolean(busyAction)||editorDirty||guideDraftDirty||!selectedThemeReview.field.translatedValue||!selectedThemeReview.field.sourceValue} onClick={reviewThemeWithAi}>{language==="it"?"Revisiona con IA":"Review with AI"}</button>:null}</header>
+                  {selectedThemeReview.field.aiReview&&selectedThemeReview.field.aiReview.revision===(selectedThemeReview.field.reviewRevision??null)?(()=>{
+                    const report=selectedThemeReview.field.aiReview!;
+                    return <><p><strong>{report.score}/100</strong> · {report.provider} · {report.model} · {formatDateTime(report.reviewedAt)}</p>
+                    {editorDirty||report.rulesChanged?<InfoCallout tone="orange">{language==="it"?"Il risultato riguarda il testo e le regole al momento dell'analisi. Ricontrolla le modifiche.":"The result refers to the text and rules at review time. Recheck changes."}</InfoCallout>:null}
+                    <p>{report.context.rows.length}/{report.context.totalOccurrences} {language==="it"?"occorrenze analizzate":"occurrences analyzed"} · {report.context.complete?(language==="it"?"Analisi completata":"Analysis complete"):(language==="it"?"Analisi parziale":"Partial analysis")}</p>
+                    {report.issues.map((issue,i)=><p key={i}><strong>{issue.severity} · {issue.code}</strong> — {issue.message}</p>)}
+                    {report.context.rows.length>0?<details><summary>{language==="it"?"Dettaglio contesto e glossario":"Context and glossary details"}</summary>{report.context.rows.map(row=><div key={row.id} className="aca-ts-field"><strong>{row.sourceMatch} → {row.targetForm??"—"}</strong><small>{row.sourceRole} → {row.targetRole} · {row.verdict}</small><p>{row.explanation}</p></div>)}</details>:null}
+                    {report.suggestedTranslation&&report.correction.state==="VALIDATED"?<div className="aca-ts-note"><strong>{language==="it"?"Correzione suggerita (validata tecnicamente)":"Suggested correction (technically validated)"}</strong><ReviewPreview value={report.suggestedTranslation} language={language}/>{themeEditable?<button type="button" className="aca-btn" disabled={Boolean(busyAction)||guideDraftDirty||editorDirty} onClick={()=>updateReviewValue(report.suggestedTranslation!)}>{language==="it"?"Usa proposta nell’editor":"Use suggestion in editor"}</button>:null}</div>:report.correction.state==="BLOCKED"?<p>{language==="it"?"Correzione non adottabile: non supera i controlli tecnici.":"Correction not available: technical validation failed."}</p>:null}</>;
+                  })():<p>{language==="it"?"Nessuna analisi salvata per questa versione.":"No analysis saved for this version."}</p>}
+                </div>
                 {selectedThemeReview.field.errorMessage?<InfoCallout tone="orange">{selectedThemeReview.field.errorMessage}</InfoCallout>:null}
                 {selectedThemeReview.field.itemStatus==="VALIDATION_FAILED"?<InfoCallout tone="orange">{language==="it"?"Validazione precedente fallita: correggi il testo e ripeti il controllo.":"Previous validation failed: edit the text and check again."}</InfoCallout>:null}
                 {selectedThemeReview.field.expectedTargetDigest?<InfoCallout tone="blue">{language==="it"?"La versione precedente resta pubblicata su Shopify fino alla nuova pubblicazione esplicita.":"The previous version stays live until explicit publication."}</InfoCallout>:null}
@@ -5818,6 +5859,7 @@ function ContextReviewPanel({ item, language }: {item: JobItem; language: UiLang
 }
 
 function reviewResourceLabel(type: string | undefined, language: UiLanguage) {
+  const category=themeCategoryDetails[type??""];if(category)return language==="it"?category.it:category.en;
   const labels: Record<string,[string,string]> = {PRODUCT:["Prodotto","Product"],COLLECTION:["Collezione","Collection"],PAGE:["Pagina","Page"],BLOG:["Blog","Blog"],ARTICLE:["Articolo","Article"],ONLINE_STORE_THEME_JSON_TEMPLATE:["Tema Shopify","Shopify theme"],METAOBJECT:["Metaoggetto","Metaobject"]};
   return labels[type??""]?.[language==="it"?0:1] ?? type ?? (language==="it"?"Risorsa":"Resource");
 }

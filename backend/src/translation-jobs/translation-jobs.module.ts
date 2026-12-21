@@ -12,6 +12,7 @@ import { TranslationPublicationModule } from '../translation-publication/transla
 
 import { TranslationJobsController } from './translation-jobs.controller.js';
 import { ThemeTranslationDraftsController } from './theme-translation-drafts.controller.js';
+import { ThemeAiReviewService } from './theme-ai-review.service.js';
 import { ThemeDraftTranslationService } from './theme-draft-translation.service.js';
 import { GlossaryModule } from '../glossary/glossary.module.js';
 import { TranslationValidationModule } from '../translation-validation/translation-validation.module.js';
@@ -43,7 +44,7 @@ import { SeoStudioService } from "./seo-studio.service.js";
 
   controllers: [TranslationJobsController, ThemeTranslationDraftsController, WorkspaceLifecycleController, SeoStudioController],
 
-  providers: [TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, AutomationPolicyService, AutomaticApprovalService, ThemeTranslationDraftsService, ThemeDraftTranslationService, WorkspaceLifecycleService, SeoStudioService],
+  providers: [TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, AutomationPolicyService, AutomaticApprovalService, ThemeTranslationDraftsService, ThemeDraftTranslationService, ThemeAiReviewService, WorkspaceLifecycleService, SeoStudioService],
 
   exports: [TranslationJobsService, TranslationQueueService],
 })

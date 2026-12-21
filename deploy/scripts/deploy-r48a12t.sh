@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# R4.8A.12T: application-only release, no data migration or Shopify writes.
+set -Eeuo pipefail
+trap 'echo "[STOP] 12T: errore alla riga $LINENO. Verifica stato container e migrazioni prima di riprendere. Nessun rollback automatico." >&2' ERR
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+test "$(git branch --show-current)" = main
+test -z "$(git status --porcelain)"
+test "$(git rev-parse --short=7 HEAD^1)" = 41575ae
+test "$(git rev-parse HEAD^1^{tree})" = 17485331bf8f1c33bb5dc0c6f082a84d843e7949
+test "$(git log -1 --format=%s)" = 'feat(locale): add theme translation studio (R4.8A.12T)'
+test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+dc() { docker compose --env-file deploy/.env.production -f docker-compose.production.yml "$@"; }
+sql() {
+  docker exec -i aca-locale-postgres sh -ec '
+    export PGPASSWORD="$POSTGRES_PASSWORD"
+    exec psql -X -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1
+  '
+}
+safety() {
+  local result
+  result=$(sql <<'SQL'
+SELECT CASE WHEN
+    EXISTS (SELECT 1 FROM "ShopSettings") AND EXISTS (SELECT 1 FROM "AutomationPolicy")
+    AND NOT EXISTS (SELECT 1 FROM "AutomationPolicy" WHERE enabled OR "autoApprove" OR "autoPublish" OR "nextRunAt" IS NOT NULL OR "lockedUntil" IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM "ShopSettings" WHERE "autoTranslate" OR "autoPublish" OR "enableAiReview" OR NOT "requireHumanReview")
+    AND NOT EXISTS (SELECT 1 FROM "TranslationJob" WHERE status IN ('QUEUED','RUNNING'))
+    AND NOT EXISTS (SELECT 1 FROM "ThemeTranslationDraft" WHERE status IN ('TRANSLATING','PUBLISHING'))
+    AND NOT EXISTS (SELECT 1 FROM "AutomationRun" WHERE status = 'RUNNING')
+    AND NOT EXISTS (SELECT 1 FROM "TranslationJobItem" WHERE "aiReviewErrorMessage" = 'AI_REVIEW_IN_PROGRESS' AND status IN ('VALIDATED','NEEDS_REVIEW'))
+    AND NOT EXISTS (SELECT 1 FROM "AutomationPublicationDecision" WHERE decision = 'IN_PROGRESS')
+THEN 'PASS' ELSE 'FAIL' END;
+SQL
+)
+  if [[ "$result" != PASS ]]; then echo '[STOP] Disattiva automazioni e IA automatica; attendi i lavori in corso e mantieni obbligatoria la revisione umana.' >&2; return 1; fi
+}
+signature() {
+  sql <<'SQL'
+SELECT 'jobs', md5(COALESCE(jsonb_agg(to_jsonb(j) ORDER BY id)::text,'[]')) FROM "TranslationJob" j
+UNION ALL SELECT 'items', md5(COALESCE(jsonb_agg(to_jsonb(t) ORDER BY id)::text,'[]')) FROM "TranslationJobItem" t
+UNION ALL SELECT 'states', md5(COALESCE(jsonb_agg(to_jsonb(t) ORDER BY id)::text,'[]')) FROM "TranslationState" t
+UNION ALL SELECT 'themes', md5(COALESCE(jsonb_agg(to_jsonb(t) ORDER BY id)::text,'[]')) FROM "ThemeTranslationDraft" t
+UNION ALL SELECT 'glossaries', md5(COALESCE(jsonb_agg(to_jsonb(t) ORDER BY id)::text,'[]')) FROM "Glossary" t
+UNION ALL SELECT 'glossary', md5(COALESCE(jsonb_agg(to_jsonb(t) ORDER BY id)::text,'[]')) FROM "GlossaryEntry" t
+UNION ALL SELECT 'usage', md5(COALESCE(jsonb_agg(to_jsonb(t) ORDER BY id)::text,'[]')) FROM "TranslationUsageEvent" t
+UNION ALL SELECT 'workspace', md5(COALESCE(jsonb_agg(to_jsonb(t) ORDER BY id)::text,'[]')) FROM "TranslationWorkspaceEvent" t
+UNION ALL SELECT 'approvals', md5(COALESCE(jsonb_agg(to_jsonb(t) ORDER BY id)::text,'[]')) FROM "AutomationApprovalDecision" t
+UNION ALL SELECT 'publications', md5(COALESCE(jsonb_agg(to_jsonb(t) ORDER BY id)::text,'[]')) FROM "AutomationPublicationDecision" t
+UNION ALL SELECT 'policies', md5(COALESCE(jsonb_agg(to_jsonb(t) ORDER BY id)::text,'[]')) FROM "AutomationPolicy" t
+UNION ALL SELECT 'settings', md5(COALESCE(jsonb_agg(to_jsonb(t) ORDER BY id)::text,'[]')) FROM "ShopSettings" t
+ORDER BY 1;
+SQL
+}
+
+echo '=== 1. PREFLIGHT E BUILD ==='
+dc config --quiet
+safety
+dc build backend web
+# Compare actual compiled files, not the image manifest ID (which differs
+# from the platform-specific image ID reported by Docker on some versions).
+artifact_hash() {
+  local service="$1" directory="$2"
+  docker run --rm --network none --entrypoint sh "aca-locale-$service:latest" -ec     'test -d "$1"; find "$1" -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum' sh "$directory"
+}
+BACKEND_HASH=$(artifact_hash backend dist)
+WEB_HASH=$(artifact_hash web build)
+test -n "$BACKEND_HASH"
+test -n "$WEB_HASH"
+safety
+echo '=== 2. PAUSA E BACKUP VERIFICATO ==='
+dc stop web backend
+safety
+BEFORE=$(signature)
+bash deploy/scripts/backup.sh
+test "$(signature)" = "$BEFORE"
+echo '=== 3. VERIFICA MIGRAZIONI (NESSUNA MIGRAZIONE NUOVA) ==='
+dc run --rm --no-deps backend npx prisma migrate status
+test "$(signature)" = "$BEFORE"
+safety
+echo '=== 4. ATTIVAZIONE 12T ==='
+dc up -d --no-deps --force-recreate --wait --wait-timeout 300 backend web
+for SERVICE in backend web; do
+  test "$(docker inspect "aca-locale-$SERVICE" --format '{{.State.Health.Status}}')" = healthy
+  echo "[PASS] $SERVICE healthy"
+done
+test "$(dc exec -T backend sh -ec 'find dist -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum')" = "$BACKEND_HASH"
+test "$(dc exec -T web sh -ec 'find build -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum')" = "$WEB_HASH"
+dc exec -T backend sh -ec 'test -s dist/translation-jobs/theme-ai-review.service.js; grep -q "async index" dist/translation-jobs/theme-translation-drafts.service.js'
+dc exec -T web sh -ec 'grep -R -l -F "Theme Translation Studio" build/client/assets'
+test "$(signature)" = "$BEFORE"
+safety
+echo '[PASS] Compilati in esecuzione e dati protetti invariati.'
+dc ps -a
+bash deploy/scripts/qa-r48a12t.sh
+git log -1 --oneline
+echo '[PASS] 12T deploy completato. Nessuna chiamata a pagamento o pubblicazione Shopify eseguita.'

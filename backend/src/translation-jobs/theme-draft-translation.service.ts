@@ -61,7 +61,7 @@ export class ThemeDraftTranslationService {
   }
 
   private asFields(value: unknown): DraftField[] {
-    if (!Array.isArray(value) || value.length < 1 || value.length > 50 ||
+    if (!Array.isArray(value) || value.length < 1 || value.length > 1000 ||
       value.some(x => !x || typeof x !== 'object' || typeof x.key !== 'string' || typeof x.digest !== 'string')) {
       throw new ConflictException('Corrupted theme draft fields.');
     }

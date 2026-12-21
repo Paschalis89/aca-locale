@@ -9,7 +9,7 @@ const segment = (a, b) => {
   assert.ok(start >= 0 && end > start);
   return src.slice(start, end);
 };
-const scanner = segment('{activeTab === "scanner" ? (\n          <div className="aca-scan-journey"', '{activeTab === "scanner" ? (\n          <div className="aca-scan-next"');
+const scanner = segment('{activeTab === "scanner" && scannerMode==="STORE" ? (\n          <div className="aca-scan-journey"', '{activeTab === "scanner" && scannerMode==="STORE" ? (\n          <div className="aca-scan-next"');
 
 test("four workflow steps are accessible and navigate, without executing translation", () => {
   assert.match(scanner, /aca-scan-journey/);
