@@ -377,7 +377,7 @@ export async function action({
   }
 
   if (
-    !isShopifyTranslatableResourceType(
+    resourceType === "METAOBJECT" || !isShopifyTranslatableResourceType(
       resourceType,
     )
   ) {

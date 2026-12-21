@@ -134,6 +134,14 @@ export class TranslationJobsController {
     return this.translationJobsService.availability(shop.shopDomain, { locale, type, product, group, page, resource });
   }
 
+  @Get('fields/inspect')
+  @ApiOperation({summary:'Inspect one recorded text field and its associated ACA jobs'})
+  inspectField(@CurrentShop() shop:ShopifyAuthContext,
+    @Query('locale') locale?:string,@Query('type') type?:string,@Query('product') product?:string,
+    @Query('resource') resource?:string,@Query('fieldId') fieldId?:string) {
+    return this.translationJobsService.inspectField(shop.shopDomain,{locale,type,product,resource,fieldId});
+  }
+
   @Get('review/queue')
   @ApiOperation({ summary: 'Paginated translation review queue for the authenticated shop' })
   reviewQueue(

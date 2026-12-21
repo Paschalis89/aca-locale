@@ -13,13 +13,13 @@ const links=read('app/lib/scan-availability.tsx');
 const studio=read('app/lib/theme-studio.tsx');
 function moduleUrl(path,imports={}){
   let js=ts.transpileModule(read(path),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-  js=js.replace(/^import "\.\/theme-studio\.css";\s*$/m,'');
+  js=js.replace(/^import "\.\/(?:theme-studio|scan-loading)\.css";\s*$/gm,'');
   for(const name of ['react','react/jsx-runtime'])js=js.replaceAll('from "'+name+'"','from '+JSON.stringify(import.meta.resolve(name)));
   for(const [name,url] of Object.entries(imports))js=js.replaceAll('from "'+name+'"','from '+JSON.stringify(url));
   return 'data:text/javascript;base64,'+Buffer.from(js).toString('base64');
 }
 const domain=moduleUrl('app/lib/theme-studio-domain.ts',{'./theme-resource-identity':moduleUrl('app/lib/theme-resource-identity.ts')});
-const {ThemeTranslationStudio}=await import(moduleUrl('app/lib/theme-studio.tsx',{'./theme-studio-domain':domain}));
+const {ThemeTranslationStudio}=await import(moduleUrl('app/lib/theme-studio.tsx',{'./theme-studio-domain':domain,'./scan-loading':moduleUrl('app/lib/scan-loading.tsx')}));
 const locales=[{locale:'it',primary:true,name:'Italiano'},{locale:'en',name:'English',published:true}];
 const live={id:'gid://shopify/OnlineStoreTheme/123',name:'ACA main',role:'MAIN'};
 const off={id:'gid://shopify/OnlineStoreTheme/456',name:'ACA draft',role:'UNPUBLISHED'};
@@ -44,7 +44,8 @@ test('12V.2 product-only scope remains explicit and default-safe; results remain
 });
 test('12V.2 three theme panes are mounted but only the selected pane is visible',()=>{
   assert.match(source,/\[themeScannerView,setThemeScannerView\]=useState<"translations"\|"files"\|"advanced">\("translations"\)/);
-  for(const view of ['translations','files','advanced']){
+  assert.match(source,/id="aca-theme-tool-translations"[\s\S]{0,100}hidden=\{activeTab!=="scanner"\|\|scannerMode!=="THEME"\|\|themeScannerView!=="translations"\}/);
+  for(const view of ['files','advanced']){
     assert.match(source,new RegExp('id="aca-theme-tool-'+view+'"[\\s\\S]{0,100}hidden=\\{themeScannerView!=="'+view+'"\\}'));
   }
   assert.match(themeCss,/\.aca-ts-tool-pane\[hidden\]\{display:none!important\}/);

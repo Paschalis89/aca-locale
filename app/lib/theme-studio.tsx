@@ -1,3 +1,4 @@
+import {ScanLoading} from "./scan-loading";
 import { useEffect, useRef, useState } from "react";
 import { THEME_CATEGORIES, emptyCounts, themeResourceName, themeFieldName, type Counts, type StudioField, type ThemeCategory } from "./theme-studio-domain";
 import "./theme-studio.css";
@@ -9,6 +10,7 @@ type Page = {resources:Resource[];nextCursor:string|null;unknown:number;otherThe
 type CategoryReport = {type:ThemeCategory;complete:boolean;unknown:number;otherThemes:number;scanned:number;pages:number;error?:string};
 type Read = (url:string,options?:RequestInit,debug?:boolean)=>Promise<any>;
 type Props = {language:"it"|"en";themes:Theme[];locales:Locale[];read:Read;inventoryBusy:boolean;inventoryError:string|null;onReload:()=>void;onOpenDraft:(id:string)=>void};
+type ScopeSnapshot={rows:Resource[];report:{categories:CategoryReport[];parentFields:number|null};category:ThemeCategory|"ALL";filter:string;page:number;selected:string;search:string};
 const MAX_PAGES_PER_CATEGORY=40;
 const PAGE_SIZE=12;
 function sum(rows:Resource[]):Counts {
@@ -18,6 +20,7 @@ function sum(rows:Resource[]):Counts {
 export function ThemeTranslationStudio(props:Props) {
   const {language,themes,locales}=props;
   const it=language==="it";
+  const cache=useRef(new Map<string,ScopeSnapshot>());
   const [pickedTheme,setTheme]=useState("");
   const [pickedLocale,setLocale]=useState("");
   const availableLocales=locales.filter(l=>!l.primary&&l.locale!=="it");
@@ -32,31 +35,37 @@ export function ThemeTranslationStudio(props:Props) {
         <label>{it?"Lingua di destinazione":"Target language"}<select value={locale} onChange={e=>setLocale(e.target.value)}><option value="">{it?"Seleziona una lingua":"Select a language"}</option>{availableLocales.map(l=><option key={l.locale} value={l.locale}>{l.name??l.locale} ({l.locale}){l.published===false?(it?" · Non pubblicata":" · Unpublished"):""}</option>)}</select></label>
       </div>
       {theme&&theme.role!=="MAIN"&&<div className="aca-ts-note warning">{it?"Stai lavorando su un tema non attivo. Le traduzioni riguarderanno questo tema, non quello pubblicato.":"You selected a non-live theme. Translations will target this theme, not the live one."}</div>}
-      {theme&&locale&&!props.inventoryError?<Scope key={theme.id+"|"+locale} {...props} theme={theme} locale={locale}/>:<div className="aca-ts-note" role="status">{it?"Seleziona un tema e una lingua disponibile in Shopify per iniziare.":"Select a theme and a locale available in Shopify to begin."}</div>}
+      {theme&&locale&&!props.inventoryError?<Scope key={theme.id+"|"+locale} {...props} theme={theme} locale={locale} initial={cache.current.get(theme.id+"|"+locale)} remember={snapshot=>{
+        const key=theme.id+"|"+locale;
+        cache.current.delete(key);cache.current.set(key,snapshot);
+        if(cache.current.size>6)cache.current.delete(cache.current.keys().next().value!);
+      }} invalidate={()=>cache.current.delete(theme.id+"|"+locale)}/>:<div className="aca-ts-note" role="status">{it?"Seleziona un tema e una lingua disponibile in Shopify per iniziare.":"Select a theme and a locale available in Shopify to begin."}</div>}
     </div>
   </section>;
 }
 
-function Scope({language,theme,locale,read,onOpenDraft}:Props&{theme:Theme;locale:string}) {
+function Scope({language,theme,locale,read,onOpenDraft,initial,remember,invalidate}:Props&{theme:Theme;locale:string;initial?:ScopeSnapshot;remember:(s:ScopeSnapshot)=>void;invalidate:()=>void}) {
   const it=language==="it";
-  const [rows,setRows]=useState<Resource[]>([]);
-  const [report,setReport]=useState<{categories:CategoryReport[];parentFields:number|null}|null>(null);
+  const [rows,setRows]=useState<Resource[]>(initial?.rows??[]);
+  const [report,setReport]=useState<{categories:CategoryReport[];parentFields:number|null}|null>(initial?.report??null);
   const [scanProgress,setScanProgress]=useState("");
   const scanController=useRef<AbortController|null>(null);
   useEffect(()=>()=>scanController.current?.abort(),[]);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  const [category,setCategory]=useState<ThemeCategory|"ALL">("ALL");
-  const [filter,setFilter]=useState("ALL");
-  const [page,setPage]=useState(0);
-  const [selected,setSelected]=useState("");
-  const [search,setSearch]=useState("");
+  const [category,setCategory]=useState<ThemeCategory|"ALL">(initial?.category??"ALL");
+  const [filter,setFilter]=useState(initial?.filter??"ALL");
+  const [page,setPage]=useState(initial?.page??0);
+  const [selected,setSelected]=useState(initial?.selected??"");
+  const [search,setSearch]=useState(initial?.search??"");
+  const rememberRef=useRef(remember);rememberRef.current=remember;
+  useEffect(()=>{if(report&&!busy)rememberRef.current({report,rows,category,filter,page,selected,search});},[report,rows,category,filter,page,selected,search,busy]);
   const url=(extra:Record<string,string>={})=>"/api/shopify/theme-studio?"+new URLSearchParams({themeId:theme.id,locale,...extra});
   async function scan() {
     if(scanController.current)return;
     const controller=new AbortController();scanController.current=controller;
     const signal=controller.signal;
-    setBusy(true);setError("");setReport(null);setRows([]);setSelected("");setPage(0);
+    invalidate();setBusy(true);setError("");setReport(null);setRows([]);setSelected("");setPage(0);
     const resources=new Map<string,Resource>();
     const reports:CategoryReport[]=[];
     try {
@@ -112,7 +121,7 @@ function Scope({language,theme,locale,read,onOpenDraft}:Props&{theme:Theme;local
     <div className="aca-ts-scan-results">
       <header className="aca-ts-head aca-ts-scan-action"><div><div className="aca-ts-theme-context"><span className="aca-ts-theme-state" data-live={theme.role==="MAIN"}>{theme.role==="MAIN"?(it?"Tema pubblicato":"Live theme"):(it?"Tema non pubblicato":"Unpublished theme")}</span><strong>IT → {locale.toUpperCase()}</strong></div><p>{it?"La scansione legge Shopify e le bozze esistenti. Non traduce e non pubblica.":"Scanning reads Shopify and existing drafts. It does not translate or publish."}</p></div><button className="aca-btn aca-btn-primary" type="button" disabled={busy} onClick={()=>void scan()}>{busy?(it?"Scansione in corso…":"Scanning…"):report?(it?"Aggiorna scansione":"Refresh scan"):(it?"Scansiona tema":"Scan theme")}</button></header>
       {error&&<div role="alert" className="aca-ts-note warning">{error}</div>}
-      {busy&&<p role="status">{scanProgress} · {rows.length} {it?"risorse del tema rilevate":"selected-theme resources found"}</p>}
+      {busy&&<ScanLoading it={it} title={it?"Scansione tema in corso…":"Scanning theme…"} detail={scanProgress+" · "+rows.length+" "+(it?"risorse del tema rilevate":"selected-theme resources found")}/>}
       {!report&&<section className="aca-ts-before-scan" aria-label={it?"Contenuti del tema":"Theme content"}>
         <header className="aca-ts-head"><h3>{it?"Contenuti del tema":"Theme content"}</h3><span role="status">{busy?(it?"Analisi in corso":"Analyzing"):(it?"Non ancora analizzato":"Not analyzed yet")}</span></header>
         <div className="aca-ts-categories aca-ts-category-preview">{THEME_CATEGORIES.map(c=><div key={c.type} className="aca-ts-category-info"><div className="aca-ts-category-top"><span className="aca-ts-symbol">{c.icon}</span><span>{it?c.it:c.en}</span></div><small>{it?c.descIt:c.descEn}</small></div>)}</div>
@@ -176,7 +185,7 @@ function Detail({row,it,themeId,locale,read,onOpenDraft,url}:{row:Resource;it:bo
     {(live?.draft??row.draft)&&<button type="button" className="aca-btn" onClick={()=>onOpenDraft((live?.draft??row.draft)!.id)}>{it?"Apri lavoro esistente":"Open existing draft"}</button>}
     {archived&&<div className="aca-ts-note warning">{it?"Bozza archiviata: ripristinala in Lavori per aggiungere campi.":"Archived draft: restore it in Jobs to add fields."}</div>}
     {locked&&<div className="aca-ts-note warning">{it?"Bozza in elaborazione. Aggiorna dopo il completamento.":"Draft is processing. Refresh after completion."}</div>}
-    {busy&&<p role="status">{it?"Attendi…":"Please wait…"}</p>}{error&&<div className="aca-ts-note warning" role="alert">{error}</div>}
+    {busy&&<ScanLoading it={it}/>}{error&&<div className="aca-ts-note warning" role="alert">{error}</div>}
     {live&&<>
       <div className="aca-ts-selection"><strong>{picked.length}/50 {it?"selezionati":"selected"}</strong><button type="button" className="aca-btn" disabled={busy||archived||locked||!available.length} onClick={()=>setPicked(available.slice(0,50).map(f=>f.key))}>{it?"Seleziona fino a 50":"Select up to 50"}</button><button type="button" className="aca-btn" disabled={busy||!picked.length} onClick={()=>setPicked([])}>{it?"Deseleziona":"Clear"}</button></div>
       <select aria-label={it?"Stato dei campi":"Field status"} value={status} onChange={e=>{setStatus(e.target.value);setPage(0)}}>{[["AVAILABLE","Da tradurre","Available"],["ALL","Tutti","All"],["ASSIGNED","Già in un lavoro","Assigned"],["TRANSLATED","Tradotti","Translated"],["EXCLUDED","Esclusi","Excluded"]].map(([v,a,b])=><option key={v} value={v}>{it?a:b}</option>)}</select>

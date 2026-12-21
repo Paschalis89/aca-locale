@@ -1,3 +1,4 @@
+import { ScanLoading } from "./scan-loading";
 import { useEffect, useId, useRef, useState } from "react";
 import { useLoaderData } from "react-router";
 import {
@@ -33,7 +34,7 @@ export type Report = {
   page: number;
   pages: number;
   planner: { metrics: Metrics; resources: { total: number; needsWork: number; assignedOnly: number; complete: number; noText: number } };
-  fields: Array<{ id: string; key: string; category: Category; stage: Stage | null; title: string | null; gid: string;
+  fields: Array<{ id: string; key: string; type: string; category: Category; stage: Stage | null; title: string | null; gid: string;
     status: string; claims: ExistingClaim[]; duplicate: boolean }>;
   resources: Array<Metrics & { gid: string; title: string | null; bucket: "needsWork" | "assignedOnly" | "complete" | "noText" }>;
 };
@@ -104,7 +105,7 @@ export function ResourceLinks({
           <div className="aca-sc-preview-controls"><button type="button" className="aca-btn" disabled={loading} onClick={()=>void load()}>{it?"Aggiorna":"Refresh"}</button>
           <button type="button" className="aca-btn" onClick={()=>{setPreviewKey(null);previewButton.current?.focus()}}>{it?"Chiudi":"Close"} ⌃</button></div></div>
         {current?.error?<p role="alert">{it?"Impossibile caricare le anteprime. Premi Aggiorna per riprovare.":"Could not load previews. Press Refresh to retry."}</p>:
-          loading||!current?<p role="status">{it?"Caricamento anteprime…":"Loading previews…"}</p>:
+          loading||!current?<ScanLoading it={it} title={it?"Caricamento anteprime…":"Loading previews…"}/>:
           <>
             {!groups.length&&<p>{it?"Nessuna anteprima pubblica disponibile.":"No public preview available."}</p>}
             <div className="aca-sc-preview-groups">{groups.map(group=><div className="aca-sc-preview-language" key={group.locale}>
@@ -263,7 +264,7 @@ export function Availability({
   if (!r) return <div role="status" className="aca-availability">
     {error ? <>{it ? "Disponibilità non verificata. Controlla la lingua e aggiorna." : "Availability unknown. Check the language and refresh."}
       <button type="button" className="aca-btn" onClick={refresh}>{it ? "Riprova" : "Retry"}</button></>
-      : it ? "Controllo dei campi in corso…" : "Checking fields…"}
+      : <ScanLoading it={it} title={it?"Controllo dei campi in corso…":"Checking fields…"}/>}
   </div>;
   const c = r.counts, m = r.planner.metrics, totals = r.planner.resources;
   const covered = r.textTotal ? Math.floor(100 * r.translatedText / r.textTotal) : 0;

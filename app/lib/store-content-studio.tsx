@@ -1,3 +1,5 @@
+import {FieldInspector} from "./field-inspector";
+import {ScanLoading} from "./scan-loading";
 import { useEffect, useRef, useState } from "react";
 import { ResourceLinks, useAvailability, type ExistingClaim, type Report } from "./scan-availability";
 import { reviewFieldTitle } from "./review-studio";
@@ -9,6 +11,7 @@ type State = ReturnType<typeof useAvailability>;
 type Resource = Report["resources"][number];
 type Props = {it:boolean; scope:string; state:State; read:Read; busy:boolean;
   openClaim:(claim:ExistingClaim)=>void;
+  openJob:(claim:ExistingClaim)=>void;
   create:(ids:string[],maxItems:number)=>Promise<{id:string;totalItems:number}>;
   prepare:()=>void};
 
@@ -23,24 +26,34 @@ function Pager({state,it,busy}:{state:State;it:boolean;busy?:boolean}) {
   return <div className="aca-sc-pagination"><button type="button" className="aca-btn" disabled={busy||r.page<=1} onClick={()=>state.choose(r.group,r.page-1)}>{text(it,"← Precedente","← Previous")}</button>
     <small>{r.page} / {r.pages}</small><button type="button" className="aca-btn" disabled={busy||r.page>=r.pages} onClick={()=>state.choose(r.group,r.page+1)}>{text(it,"Successiva →","Next →")}</button></div>;
 }
-function ResourceFields({scope,resource,it,read,openClaim,busy}:{scope:string;resource:Resource;it:boolean;read:Read;openClaim:Props["openClaim"];busy:boolean}){
+function ResourceFields({scope,resource,it,read,openClaim,openJob,busy}:{scope:string;resource:Resource;it:boolean;read:Read;openClaim:Props["openClaim"];openJob:Props["openJob"];busy:boolean}){
   const params=new URLSearchParams(scope);params.set("resource",resource.gid);
   const state=useAvailability(params.toString(),read,"resource-fields");
   const r=state.report;
+  const [opened,setOpened]=useState<{id:string;view:"compare"|"jobs"}|null>(null);
+  const toggleInspector=(id:string,view:"compare"|"jobs")=>setOpened(old=>old?.id===id&&old.view===view?null:{id,view});
   const labels={available:text(it,"Da tradurre","Available"),assigned:text(it,"Già assegnato","Assigned"),uri:text(it,"URL escluso","Excluded URL"),translated:text(it,"Tradotto","Translated"),empty:text(it,"Sorgente vuota","Empty source")};
+  const technical=(f:Report["fields"][number])=>f.type==="URI"||f.key==="handle"||f.category==="uri"||f.category==="empty";
+  const name=(f:Report["fields"][number])=>f.key==="handle"?"URL":r?.type==="ARTICLE"&&["body","body_html"].includes(f.key)?text(it,"Corpo dell'articolo","Article body"):reviewFieldTitle(f.key,it?"it":"en");
+  const tech=r?.fields.filter(technical)??[];
   return <div className="aca-sc-fields">
-    <strong>{text(it,"Campi del contenuto","Content fields")}</strong>
-    {!r?<div role="status">{state.error? <>{text(it,"Non è stato possibile leggere i campi.","Could not load fields.")} <button type="button" className="aca-btn" onClick={state.refresh}>{text(it,"Riprova","Retry")}</button></>:text(it,"Caricamento…","Loading…")}</div>:
+    <strong>{text(it,"Dettagli delle traduzioni","Translation details")}</strong>
+    {!r?<div>{state.error? <>{text(it,"Non è stato possibile leggere i campi.","Could not load fields.")} <button type="button" className="aca-btn" onClick={state.refresh}>{text(it,"Riprova","Retry")}</button></>:<ScanLoading it={it} title={text(it,"Caricamento campi…","Loading fields…")}/>}</div>:
       !r.fields.length?<small>{text(it,"Nessun campo nei dati registrati.","No fields in recorded data.")}</small>:
-      r.fields.map(f=><div className="aca-sc-field" key={f.id}>
-        <div><b>{f.key==="handle"?"URL":reviewFieldTitle(f.key,it?"it":"en")}</b>
-          <small>{labels[f.category]}{f.status==="OUTDATED"?text(it," · Da aggiornare"," · Outdated"):""}{f.duplicate?text(it," · Più proposte attive"," · Multiple active proposals"):""}</small></div>
-        <div className="aca-resource-links">{f.claims.map((claim,i)=><button type="button" disabled={busy} className="aca-btn" key={claim.id} onClick={()=>openClaim(claim)}>{claimLabel(claim.status,it)}{f.claims.length>1?" #"+(i+1):""} →</button>)}</div>
+      <>{r.fields.filter(f=>!technical(f)).map(f=><div className="aca-sc-field aca-sc-field-detail" key={f.id}>
+        <div className="aca-sc-field-heading"><b>{name(f)}</b><span className="aca-sc-badge" data-bucket={f.category==="translated"?"complete":f.category==="available"?"needsWork":"assignedOnly"}>{labels[f.category]}</span>
+          {f.stage&&<span className="aca-sc-badge" data-bucket="assignedOnly">{f.stage==="review"?text(it,"In revisione","In review"):f.stage==="approved"?text(it,"Approvato","Approved"):text(it,"In elaborazione","Processing")}</span>}
+          {f.status==="OUTDATED"&&<small>{text(it,"Da aggiornare","Outdated")}</small>}{f.duplicate&&<small>{text(it,"Più proposte attive","Multiple active proposals")}</small>}</div>
+        <div className="aca-sc-field-actions"><button type="button" className="aca-btn" aria-expanded={opened?.id===f.id&&opened.view==="compare"} onClick={()=>toggleInspector(f.id,"compare")}>{opened?.id===f.id&&opened.view==="compare"?text(it,"Chiudi confronto","Close comparison"):text(it,"Confronta testo","Compare text")}</button>
+          <button type="button" className="aca-btn" disabled={busy} aria-expanded={opened?.id===f.id&&opened.view==="jobs"} onClick={()=>toggleInspector(f.id,"jobs")}>{opened?.id===f.id&&opened.view==="jobs"?text(it,"Chiudi lavori","Close jobs"):text(it,"Apri lavoro","Open job")} →</button>
+          {f.claims.filter(claim=>["APPROVED","VALIDATED","NEEDS_REVIEW"].includes(claim.status)).map((claim,i)=><button type="button" disabled={busy} className="aca-btn" key={claim.id} onClick={()=>openClaim(claim)}>{claimLabel(claim.status,it)}{f.claims.length>1?" #"+(i+1):""} →</button>)}</div>
+        {opened?.id===f.id&&<FieldInspector key={f.id+"|"+opened.view} view={opened.view} scope={scope} gid={resource.gid} fieldId={f.id} source={r.source} it={it} read={read} openJob={openJob} busy={busy}/>}
       </div>)}
+      {tech.length>0&&<details className="aca-sc-tech"><summary>{text(it,"Campi tecnici o vuoti in questa pagina","Technical or empty fields on this page")} · {tech.length}</summary>{tech.map(f=><div key={f.id} className="aca-sc-field"><b>{name(f)}</b><small>{f.category==="empty"?labels.empty:text(it,"URL tecnico · non incluso nei lavori","Technical URL · excluded from jobs")}</small></div>)}</details>}</>}
     <Pager state={state} it={it} busy={busy}/>
   </div>;
 }
-export function StoreContentResults({it,scope,state,read,busy,openClaim,create,prepare}:Props) {
+export function StoreContentResults({it,scope,state,read,busy,openClaim,openJob,create,prepare}:Props) {
   const [picked,setPicked]=useState<Selection>({});
   const [expanded,setExpanded]=useState<string|null>(null);
   const [confirm,setConfirm]=useState(false);
@@ -76,7 +89,7 @@ export function StoreContentResults({it,scope,state,read,busy,openClaim,create,p
     {created&&<div className="aca-sc-notice success" role="status"><div><b>{text(it,"Lavoro creato","Job created")} · {created.totalItems} {text(it,"campi accodati","fields queued")}</b><small>{text(it,"Le traduzioni seguono le impostazioni del negozio. Nessuna pubblicazione avviata dalla scansione.","Translations follow shop settings. No publication started by scanning.")}</small></div>
       <button type="button" className="aca-btn" disabled={locked} onClick={()=>openClaim({id:"",jobId:created.id,status:"PENDING"})}>{text(it,"Apri lavoro →","Open job →")}</button></div>}
     {error&&<div role="alert" className="aca-sc-notice warning">{error}</div>}
-    {!r?<p role="status">{state.error?text(it,"Disponibilità non verificata. Premi Aggiorna disponibilità.","Availability not verified. Refresh availability."):text(it,"Caricamento risultati…","Loading results…")}</p>:(()=>{
+    {!r?<>{state.error?<p role="alert">{text(it,"Disponibilità non verificata. Premi Aggiorna disponibilità.","Availability not verified. Refresh availability.")}</p>:<ScanLoading it={it} title={text(it,"Caricamento risultati…","Loading results…")}/>}</>:(()=>{
       const c=r.counts,m=r.planner.metrics,t=r.planner.resources;
       const covered=r.textTotal?Math.round(r.translatedText*100/r.textTotal):null;
       const tabs=[
@@ -133,11 +146,11 @@ export function StoreContentResults({it,scope,state,read,busy,openClaim,create,p
                 {resource.textTotal>0&&<div className="aca-sc-track mini"><span style={{width:100*resource.translatedText/resource.textTotal+"%"}}/><span style={{width:100*resource.assigned/resource.textTotal+"%"}}/><span style={{width:100*resource.available/resource.textTotal+"%"}}/></div>}
               </div>
               <span className="aca-sc-badge" data-bucket={resource.bucket}>{badge}</span>
-              <button type="button" className="aca-btn" aria-expanded={open} disabled={locked} onClick={()=>setExpanded(open?null:resource.gid)}>{text(it,open?"Chiudi campi":"Visualizza campi",open?"Close fields":"View fields")} {open?"⌃":"⌄"}</button>
+              <button type="button" className="aca-btn" aria-expanded={open} disabled={locked} onClick={()=>setExpanded(open?null:resource.gid)}>{text(it,open?"Chiudi dettagli":"Dettagli traduzione",open?"Close details":"Translation details")} {open?"⌃":"⌄"}</button>
             </div>
             <div className="aca-sc-row-meta"><span>{resource.review} {text(it,"da revisionare","to review")} · {resource.approved} {text(it,"approvati","approved")} · {resource.processing} {text(it,"in elaborazione","processing")} · {resource.uri} {text(it,"URL esclusi","excluded URLs")}</span>
               <ResourceLinks gid={resource.gid} it={it} locale={r.locale} read={read} compact/></div>
-            {open&&<ResourceFields key={resource.gid} scope={scope} resource={resource} it={it} read={read} openClaim={openClaim} busy={locked}/>}
+            {open&&<ResourceFields key={resource.gid} scope={scope} resource={resource} it={it} read={read} openClaim={openClaim} openJob={openJob} busy={locked}/>}
           </article>;}):r.fields.map(f=><article className="aca-sc-row" key={f.id}><strong>{f.title||"#"+f.gid.split("/").pop()}</strong><small>{f.key==="handle"?"URL":reviewFieldTitle(f.key,it?"it":"en")} · {f.status}</small><div className="aca-resource-links">{f.claims.map(claim=><button key={claim.id} disabled={locked} className="aca-btn" type="button" onClick={()=>openClaim(claim)}>{claimLabel(claim.status,it)} →</button>)}</div><ResourceLinks gid={f.gid} it={it} locale={r.locale} read={read} compact/></article>)}
           {!(byContent?r.resources.length:r.fields.length)&&<p className="aca-sc-empty">{text(it,"Nessun risultato per questo filtro.","No results for this filter.")}</p>}</div>
         <Pager state={state} it={it} busy={locked}/>

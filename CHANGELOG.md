@@ -1,5 +1,12 @@
 ## R4.8A.12V.2 – Scanner Workspace Refinement
 
+## R4.8A.12V.3 — Scanner Usability & Translation Inspector
+- Keep the theme translation workspace mounted during app navigation; cache up to six completed theme/locale scans in memory.
+- Use localized, indeterminate loading inside the scan, detail and preview panels.
+- Add readable field details, safe original/recorded Shopify comparison and exact current/historical ACA job links; focus the job item without creating another proposal.
+- Clarify store content labels; exclude metaobjects from new manual scans and translation jobs without deleting historical or technical records.
+- No migration, automatic approval or publication changes.
+
 - Store preview disclosure spans the entire resource row; language groups use responsive columns and keep existing links and actions intact.
 - Compact single-page store scan configuration with explicit product-only scope cards, conditional ID field, and existing matching-scan results and safeguards.
 - Theme scanner has three separate tools (theme translations, file inventory, global explorer). Mounted tool state persists when switching between them; scoped scan controls, six categories and results follow a full-width vertical flow. Distinguish not-yet-scanned from empty or partial results.

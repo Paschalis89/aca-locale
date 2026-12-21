@@ -107,6 +107,43 @@ export class TranslationJobsService {
     }, { isolationLevel: 'RepeatableRead', timeout: 15000 });
   }
 
+  // Read only: one exact tenant/resource/locale field, with bounded recorded text
+  // and explicit current-source versus historical job associations.
+  async inspectField(shopifyDomain: string, query: {
+    locale?: string; type?: string; product?: string; resource?: string; fieldId?: string;
+  }) {
+    const {locale,type,product,resource,fieldId}=query;
+    if (typeof locale !== 'string' || !/^[a-zA-Z0-9_-]{2,35}$/.test(locale) ||
+        typeof type !== 'string' || !['PRODUCT','COLLECTION','ARTICLE','BLOG','PAGE'].includes(type) ||
+        !isStoreResourceId(type,resource) || typeof fieldId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(fieldId) ||
+        (product !== undefined && (type !== 'PRODUCT' || product !== resource))) {
+      throw new BadRequestException('Invalid field inspector scope.');
+    }
+    const shop=await this.prisma.shop.findUnique({where:{shopifyDomain},select:{id:true,sourceLocale:true,
+      languages:{select:{language:{select:{locale:true}}}}}});
+    if(!shop)throw new NotFoundException('Shop is not registered.');
+    const source=shop.sourceLocale;
+    if(!source || source===locale || !shop.languages.some(row=>row.language.locale===locale))
+      throw new BadRequestException('Invalid field inspector locale.');
+    return this.prisma.$transaction(async tx=>{
+      const state=await tx.translationState.findFirst({where:{targetLocale:locale,field:{
+        ...this.fieldScope(shop.id,source,[type],product,[resource]),id:fieldId}},
+        select:{status:true,translatedValue:true,scannedAt:true,field:{select:{id:true,key:true,type:true,sourceValue:true,sourceDigest:true}}}});
+      if(!state || state.field.type==='URI' || state.field.key==='handle' || state.status==='EMPTY_SOURCE')
+        throw new NotFoundException('Inspectable text field not found.');
+      const where={fieldId:state.field.id,job:{shopId:shop.id,targetLocale:locale,sourceLocale:source}};
+      const select={id:true,jobId:true,status:true,updatedAt:true} as const;
+      const orderBy=[{updatedAt:'desc' as const},{id:'desc' as const}];
+      const current=await tx.translationJobItem.findMany({where:{...where,sourceDigest:state.field.sourceDigest},select,orderBy,take:5});
+      const previous=await tx.translationJobItem.findMany({where:{...where,sourceDigest:{not:state.field.sourceDigest}},select,orderBy,take:5});
+      const limit=4000;
+      return {fieldId,resource,locale,source,status:state.status,scannedAt:state.scannedAt,
+        sourceValue:state.field.sourceValue.slice(0,limit),sourceTruncated:state.field.sourceValue.length>limit,
+        translatedValue:state.translatedValue?.slice(0,limit)??null,translatedTruncated:(state.translatedValue?.length??0)>limit,
+        jobs:[...current.map(row=>({...row,currentSnapshot:true})),...previous.map(row=>({...row,currentSnapshot:false}))]};
+    },{isolationLevel:'RepeatableRead',timeout:15000});
+  }
+
   async create(
     shopifyDomain: string,
 
@@ -165,6 +202,10 @@ export class TranslationJobsService {
         ),
       ),
     );
+
+    if (!internalAutomation && resourceTypes.includes('METAOBJECT')) {
+      throw new BadRequestException('Metaobjects are excluded from new manual translation jobs.');
+    }
 
     // A targeted job must be restricted to one canonical Shopify Product GID.
     // Validate before acquiring a DB transaction/lock to prevent a malformed

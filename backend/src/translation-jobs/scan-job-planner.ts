@@ -57,7 +57,7 @@ export function buildScanPlanner(states: PlannerState[], claims: PlannerClaim[],
       if (stage) m[stage]++;
       if (text && active.length > 1) m.duplicates++;
     }
-    return { id: field.id, gid, key: field.key, status, category, stage,
+    return { id: field.id, gid, key: field.key, type:field.type, status, category, stage,
       claims: text ? active.map(c => ({ id: c.id, jobId: c.jobId, status: c.status })) : [],
       duplicate: text && active.length > 1 };
   });

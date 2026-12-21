@@ -1,3 +1,4 @@
+import {ScanLoading} from "../lib/scan-loading";
 import { StoreContentResults } from "../lib/store-content-studio";
 import { WorkspaceNavigation, WorkspaceHeading, type ContextAction } from "../lib/workspace-navigation";
 import { currentWorkspacePage, matchesJobStatus, type WorkspacePage } from "../lib/workspace-navigation-domain";
@@ -437,6 +438,11 @@ const resourceTypes = [
   "BLOG",
   "METAOBJECT",
 ];
+const standardResourceTypes=resourceTypes.filter(type=>type!=="METAOBJECT");
+function scannerContentLabel(type:string,language:UiLanguage){
+  const labels:Record<string,[string,string]>={PRODUCT:["Prodotti","Products"],COLLECTION:["Collezioni","Collections"],PAGE:["Pagine","Pages"],ARTICLE:["Articoli del blog","Blog articles"],BLOG:["Blog (contenitori)","Blogs (containers)"]};
+  return labels[type]?.[language==="it"?0:1]??reviewResourceLabel(type,language);
+}
 
 // Localize operational errors at the UI boundary; backend safety checks remain authoritative.
 function localizeAutomationError(error: unknown, language: UiLanguage): string {
@@ -551,7 +557,9 @@ export default function Index() {
   const [automationSimulationHistory, setAutomationSimulationHistory] = useState<Array<{id:string;createdAt:string;matchingEvents:number;inspectedEvents:number;truncated:boolean}>>([]);
 
   const [selectedJobId, setSelectedJobId] = useState("");
+  const selectedJobIdRef=useRef(selectedJobId);selectedJobIdRef.current=selectedJobId;
   const [selectedItemId, setSelectedItemId] = useState("");
+  const [inspectorJobFocus,setInspectorJobFocus]=useState<{jobId:string;itemId:string}|null>(null);
   const [providerQuota, setProviderQuota] = useState<ProviderQuotaSnapshot | null>(null);
   const [quotaLoading, setQuotaLoading] = useState(false);
   const [quotaError, setQuotaError] = useState(false);
@@ -815,7 +823,7 @@ export default function Index() {
   }).toString();
   const scanKey = availabilityKey(scannerResourceType,scannerLocale);
   const showingScan = scannerResult?.scopeKey===scanKey;
-  const jobKey = !targetLocale || (targetedProductScan && (!singleGid || resourceType!=="PRODUCT" || targetLocale!==scannerLocale))
+  const jobKey = !standardResourceTypes.includes(resourceType) || !targetLocale || (targetedProductScan && (!singleGid || resourceType!=="PRODUCT" || targetLocale!==scannerLocale))
     ? null : availabilityKey(resourceType,targetLocale);
   const scanAvailability = useAvailability(activeTab==="scanner" && scannerMode==="STORE" && showingScan ? scanKey : null,apiCall);
   const jobAvailability = useAvailability(activeTab==="jobs" && showCreateJob ? jobKey : null,apiCall);
@@ -1056,8 +1064,11 @@ export default function Index() {
       const data = await apiCall("/api/backend/translation-jobs", {}, false);
       const summaries: TranslationJob[] = Array.isArray(data) ? data : [];
 
+      const detailTargets=summaries.slice(0,15);
+      const selected=summaries.find(job=>job.id===selectedJobIdRef.current);
+      if(selected&&!detailTargets.some(job=>job.id===selected.id))detailTargets.push(selected);
       const detailed = await Promise.all(
-        summaries.slice(0, 15).map(async (job) => {
+        detailTargets.map(async (job) => {
           try {
             return (await apiCall(
               `/api/backend/translation-jobs/${job.id}`,
@@ -1070,17 +1081,15 @@ export default function Index() {
         }),
       );
 
-      const nextJobs = [...detailed, ...summaries.slice(15)];
-      setJobs(nextJobs);
-
-      const nextSelectedJobId =
-        preserveSelection &&
-        selectedJobId &&
-        nextJobs.some((job) => job.id === selectedJobId)
-          ? selectedJobId
-          : nextJobs[0]?.id ?? "";
-
-      setSelectedJobId(nextSelectedJobId);
+      const byId=new Map(detailed.map(job=>[job.id,job]));
+      const nextJobs=summaries.map(job=>byId.get(job.id)??job);
+      // A polling response must not erase a field detail opened while the list was loading.
+      setJobs(current=>nextJobs.map(job=>{
+        if(job.items||job.id!==selectedJobIdRef.current)return job;
+        const previous=current.find(row=>row.id===job.id);
+        return previous?.items?{...job,items:previous.items}:job;
+      }));
+      setSelectedJobId(current=>preserveSelection&&nextJobs.some(job=>job.id===current)?current:nextJobs[0]?.id??"");
     } catch (error) {
       console.error(error);
       setJobsError(
@@ -1092,6 +1101,7 @@ export default function Index() {
   };
 
   const loadJobDetail = async (jobId: string) => {
+    setInspectorJobFocus(null);
     const data = (await apiCall(
       `/api/backend/translation-jobs/${jobId}`,
       {},
@@ -1628,6 +1638,16 @@ export default function Index() {
     setSelectedJobId(claim.jobId); setActiveTab("jobs");
     void runAction("open-planner-job",async()=>{await loadJobDetail(claim.jobId);});
   };
+  const openInspectorJob=(claim:ExistingClaim)=>{
+    setShowCreateJob(false);setArchiveFilter("ALL");setJobSearch(claim.jobId);
+    setJobStatusFilter("ALL");setJobOriginFilter("ALL");setJobsPage(1);setSelectedThemeDraftId(null);
+    setSelectedJobId(claim.jobId);setActiveTab("jobs");
+    void runAction("open-inspector-job",async()=>{
+      const job=await loadJobDetail(claim.jobId);
+      if(job.id!==claim.jobId||!job.items?.some(item=>item.id===claim.id))throw new Error(language==="it"?"Campo non più disponibile nel lavoro.":"Field no longer available in the job.");
+      setSelectedItemId(claim.id);setInspectorJobFocus({jobId:job.id,itemId:claim.id});
+    });
+  };
   const openThemeReview = (draftId: string, status = "ALL") => {
     resetReviewFilters(); setReviewOrigin("THEME"); setReviewStatus(status);
     setReviewSearch(draftId); setActiveTab("review");
@@ -1863,6 +1883,7 @@ export default function Index() {
   };
 
   const createJob = async () => {
+    if(!standardResourceTypes.includes(resourceType))return;
     const productId = targetedProductScan ? normalizeProductId(scannerProductId, shop) : null;
     if (targetedProductScan && !productId) {
       shopify.toast.show("Enter the Shopify Product ID before creating a targeted job.", { isError: true });
@@ -1930,7 +1951,7 @@ export default function Index() {
   };
 
   const createSelectedScanJob = async (ids:string[],maxItems:number):Promise<{id:string;totalItems:number}> => {
-    if(storeMutation.current||busyAction||!showingScan||!ids.length||ids.length>100||!Number.isInteger(maxItems)||maxItems<1||maxItems>500||
+    if(!standardResourceTypes.includes(scannerResourceType)||storeMutation.current||busyAction||!showingScan||!ids.length||ids.length>100||!Number.isInteger(maxItems)||maxItems<1||maxItems>500||
       (targetedProductScan&&(!singleGid||ids.length!==1||ids[0]!==singleGid)))throw new Error("Invalid scan job scope.");
     storeMutation.current=true;setBusyAction("create-scoped-store-job");
     try {
@@ -2483,7 +2504,7 @@ export default function Index() {
   };
 
   const scanStore = async () => {
-    if(busyAction||storeMutation.current||!scannerLocales?.some(item=>!item.primary&&item.locale===scannerLocale))return;
+    if(!standardResourceTypes.includes(scannerResourceType)||busyAction||storeMutation.current||!scannerLocales?.some(item=>!item.primary&&item.locale===scannerLocale))return;
     const productId = targetedProductScan ? normalizeProductId(scannerProductId, shop) : null;
     if (targetedProductScan && (!productId || scannerResourceType !== "PRODUCT")) {
       shopify.toast.show(uiTranslate("Enter a valid Product ID and select PRODUCT.", language), { isError: true });
@@ -2917,10 +2938,10 @@ export default function Index() {
           {([["translations","Traduzioni del tema","Theme translations"],["files","Inventario file","File inventory"],["advanced","Esplorazione avanzata","Advanced explorer"]] as const).map(([view,itLabel,enLabel])=>
             <button type="button" className="aca-btn" key={view} aria-pressed={themeScannerView===view} aria-controls={"aca-theme-tool-"+view} disabled={!!busyAction} onClick={()=>setThemeScannerView(view)}>{language==="it"?itLabel:enLabel}</button>)}
         </div>}
-        {activeTab==="scanner" && scannerMode==="THEME" && <div id="aca-theme-tool-translations" className="aca-ts-tool-pane" hidden={themeScannerView!=="translations"}><ThemeTranslationStudio language={language} themes={shopifyThemes?.themes??[]} locales={scannerLocales??[]} read={apiCall}
+        <div id="aca-theme-tool-translations" className="aca-ts-tool-pane" hidden={activeTab!=="scanner"||scannerMode!=="THEME"||themeScannerView!=="translations"}><ThemeTranslationStudio key={shop} language={language} themes={shopifyThemes?.themes??[]} locales={scannerLocales??[]} read={apiCall}
           inventoryBusy={shopifyThemesLoading||scannerLocalesLoading} inventoryError={shopifyThemesError??scannerLocalesError??(shopifyThemes?.access==="SCOPE_REQUIRED"?(language==="it"?"Autorizza read_themes su Shopify.":"Authorize read_themes in Shopify."):null)}
           onReload={()=>{void loadShopifyThemeInventory();void loadScannerLocales();}}
-          onOpenDraft={id=>{setArchiveFilter("ALL");setJobSearch(id);setJobStatusFilter("ALL");setJobOriginFilter("THEME");setJobsPage(1);setSelectedJobId("");setSelectedThemeDraftId(id);setActiveTab("jobs");void loadThemeDrafts();}}/></div>}
+          onOpenDraft={id=>{setArchiveFilter("ALL");setJobSearch(id);setJobStatusFilter("ALL");setJobOriginFilter("THEME");setJobsPage(1);setSelectedJobId("");setSelectedThemeDraftId(id);setActiveTab("jobs");void loadThemeDrafts();}}/></div>
         {activeTab === "scanner" && scannerMode==="STORE" ? (
           <section className="aca-store-content-studio">
             <div className="aca-sc-config">
@@ -2937,7 +2958,7 @@ export default function Index() {
                 <Field label={language==="it"?"Tipo contenuto Shopify":"Shopify content type"}>
                   <select value={scannerResourceType} disabled={!!busyAction} style={inputStyle}
                     onChange={event=>{setScannerResult(null);setStoreScanError(null);setScannerResourceType(event.target.value);setTargetedProductScan(event.target.value==="PRODUCT")}}>
-                    {resourceTypes.map(value=><option key={value} value={value}>{reviewResourceLabel(value,language)}</option>)}
+                    {standardResourceTypes.map(value=><option key={value} value={value}>{scannerContentLabel(value,language)}</option>)}
                   </select>
                 </Field>
               </div>
@@ -2961,11 +2982,11 @@ export default function Index() {
                   disabled={scannerLocalesLoading||!scannerLocales?.some(item=>!item.primary&&item.locale===scannerLocale)||(targetedProductScan&&(!singleGid||scannerResourceType!=="PRODUCT"))} onClick={scanStore} primary/>
               </div>
               {storeScanError&&<div role="alert" className="aca-sc-notice warning">{storeScanError}</div>}
-              {busyAction==="scan-store"&&<p role="status">{language==="it"?"Lettura e aggiornamento dei contenuti Shopify in corso…":"Reading and updating Shopify content…"}</p>}
+              {busyAction==="scan-store"&&<ScanLoading it={language==="it"} title={language==="it"?"Scansione negozio in corso…":"Scanning store…"} detail={language==="it"?"Lettura e aggiornamento dei contenuti Shopify.":"Reading and updating Shopify content."}/>}
             </div>
             {showingScan&&scannerResult?.summary&&<>
               <StoreContentResults key={scanKey} it={language==="it"} scope={scanKey} state={scanAvailability} read={apiCall}
-                busy={!!busyAction} openClaim={openPlannerClaim} create={createSelectedScanJob} prepare={prepareScannedJob}/>
+                busy={!!busyAction} openClaim={openPlannerClaim} openJob={openInspectorJob} create={createSelectedScanJob} prepare={prepareScannedJob}/>
               <details className="aca-sc-tech"><summary>{language==="it"?"Dettagli scansione originale · inclusi URL":"Original scan details · includes URLs"}</summary>
                 <div className="aca-stat-grid-4">
                   <MiniStat label={uiTranslate("Resources",language)} value={String(scannerResult.summary.resources??"—")}/>
@@ -2995,6 +3016,7 @@ export default function Index() {
           </div>
           {shopifyThemesError||shopifyThemes?.access === "SCOPE_REQUIRED"?<InfoCallout tone="orange">{shopifyThemesError||"read_themes"} <button type="button" className="aca-btn" onClick={()=>void loadShopifyThemeInventory()}>{language==="it"?"Ricarica temi":"Reload themes"}</button></InfoCallout>:null}
           <ActionButton label={language==="it"?"Analizza tema Shopify":"Scan Shopify theme"} actionKey="scan-theme-files" busyAction={themeLiveScanLoading?"scan-theme-files":busyAction} disabled={!scannerSelectedThemeId||themeTranslationAuditLoading} onClick={scanSelectedTheme}/>
+              {themeLiveScanLoading&&<ScanLoading it={language==="it"}/>}
               {scannerEnvironment === "THEME" && themeLiveScanError ? <InfoCallout tone="orange">{themeLiveScanError}</InfoCallout> : null}
               {scannerEnvironment === "THEME" && themeLiveScan ? (
                 <div style={{ border: "1px solid #cfd7e5", borderRadius: 12, padding: 12, marginTop: 12, display: "grid", gap: 8 }}>
@@ -3028,6 +3050,7 @@ export default function Index() {
                       actionKey="theme-translation-audit" busyAction={themeTranslationAuditLoading ? "theme-translation-audit" : null}
                       onClick={() => auditSelectedThemeTranslations(false)} />
                   </div>
+                  {themeTranslationAuditLoading&&<ScanLoading it={language==="it"}/>}
                   {themeTranslationAuditError ? <InfoCallout tone="orange">{themeTranslationAuditError}</InfoCallout> : null}
                   {themeTranslationAudit && themeTranslationAudit.themeId === scannerSelectedThemeId && themeTranslationAudit.locale === scannerLocale.trim() ? (
                     <>
@@ -3143,6 +3166,7 @@ export default function Index() {
             <p style={{ margin: "9px 0 0", color: ACA.textSoft, fontSize: 12 }}>
               {language === "it" ? themeCategoryDetails[themeCoverageType]?.descriptionIt : themeCategoryDetails[themeCoverageType]?.descriptionEn}
             </p>
+            {themeCoverageLoading&&<ScanLoading it={language==="it"}/>}
             {themeCoverageError ? <InfoCallout tone="orange">{themeCoverageError}</InfoCallout> : null}
             {themeCoverage ? (
               <div style={{ marginTop: 16 }}>
@@ -3247,7 +3271,7 @@ export default function Index() {
                         onClick={() => void loadThemeResourcePreview(themeResourceId, 1)}
                       />
                     </div>
-                    {themeResourceLoading ? <p>{language === "it" ? "Lettura da Shopify..." : "Loading from Shopify..."}</p> : null}
+                    {themeResourceLoading ? <ScanLoading it={language==="it"}/> : null}
                     {themeResourceError ? <InfoCallout tone="orange">{themeResourceError}</InfoCallout> : null}
                     {themeResourcePreview ? (
                       <>
@@ -3607,9 +3631,9 @@ export default function Index() {
                       onChange={(event) => setResourceType(event.target.value)}
                       style={inputStyle}
                     >
-                      {resourceTypes.map((value) => (
+                      {standardResourceTypes.map((value) => (
                         <option key={value} value={value}>
-                          {reviewResourceLabel(value,language)}
+                          {scannerContentLabel(value,language)}
                         </option>
                       ))}
                     </select>
@@ -3881,6 +3905,7 @@ export default function Index() {
                   {["COMPLETED", "PARTIAL"].includes(selectedJob.status) && (!selectedJob.reviewProvider || !selectedJob.reviewModel) ? <InfoCallout tone="orange">{language === "it" ? "Questo lavoro non ha un modello di revisione IA registrato. Configura il modello per i nuovi lavori." : "This job has no saved AI review model. Configure a model for new jobs."}</InfoCallout> : null}
                   <div style={{ marginTop: 24 }}>
                     <h3 style={sectionHeadingStyle}><UiText value="Items" /></h3>
+                    {inspectorJobFocus?.jobId===selectedJob.id&&<div className="aca-sc-notice"><b>{language==="it"?"Campo selezionato dalla scansione":"Field selected from scan"}</b><button type="button" className="aca-btn" onClick={()=>setInspectorJobFocus(null)}>{language==="it"?"Mostra tutti i campi":"Show all fields"}</button></div>}
                     <div className="aca-item-table-wrap">
                       <table style={tableStyle}>
                         <thead>
@@ -3893,7 +3918,7 @@ export default function Index() {
                           </tr>
                         </thead>
                         <tbody>
-                          {(selectedJob.items ?? []).map((item) => (
+                          {(selectedJob.items ?? []).filter(item=>inspectorJobFocus?.jobId!==selectedJob.id||item.id===inspectorJobFocus.itemId).map((item) => (
                             <tr
                               key={item.id}
                               onClick={() => {
