@@ -27,6 +27,9 @@ import { AutomaticApprovalService } from './automatic-approval.service.js';
 import { WorkspaceLifecycleController } from './workspace-lifecycle.controller.js';
 import { WorkspaceLifecycleService } from './workspace-lifecycle.service.js';
 
+import { SeoStudioController } from "./seo-studio.controller.js";
+import { SeoStudioService } from "./seo-studio.service.js";
+
 @Module({
   imports: [
     DatabaseModule,
@@ -38,9 +41,9 @@ import { WorkspaceLifecycleService } from './workspace-lifecycle.service.js';
     TranslationPublicationModule,
   ],
 
-  controllers: [TranslationJobsController, ThemeTranslationDraftsController, WorkspaceLifecycleController],
+  controllers: [TranslationJobsController, ThemeTranslationDraftsController, WorkspaceLifecycleController, SeoStudioController],
 
-  providers: [TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, AutomationPolicyService, AutomaticApprovalService, ThemeTranslationDraftsService, ThemeDraftTranslationService, WorkspaceLifecycleService],
+  providers: [TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, AutomationPolicyService, AutomaticApprovalService, ThemeTranslationDraftsService, ThemeDraftTranslationService, WorkspaceLifecycleService, SeoStudioService],
 
   exports: [TranslationJobsService, TranslationQueueService],
 })

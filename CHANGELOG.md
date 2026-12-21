@@ -1,3 +1,10 @@
+## R4.8A.12M — International SEO Studio
+
+- Analisi editoriale dei campi SEO salvati dall'ultima scansione, per lingua, con copertura, filtri e priorità.
+- Dettaglio del contenuto e collegamenti Shopify; confronto originale, traduzione registrata e proposta disponibile, con accesso alla revisione esatta.
+- Simulazione locale di titolo e descrizione e anteprima indicativa del risultato di ricerca, senza scritture, costi IA o pubblicazione.
+- Limite esplicito di 2.000 campi per lingua; non è un audit di indicizzazione, hreflang o ranking. Nessuna migrazione o nuova dipendenza.
+
 ## R4.8A.12L — Jobs & Review Lifecycle Management
 
 - Archivio reversibile per lavori standard conclusi e bozze tema non in elaborazione. Le traduzioni e le code restano inalterate.

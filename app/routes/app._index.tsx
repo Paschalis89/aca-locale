@@ -15,7 +15,7 @@ import { authenticate } from "../shopify.server";
 import { formatUsageUsd, formatKnownUsageCost, usageHasUnpricedCosts } from "../lib/usage-analytics";
 import { pricingRowsFromRules, rulesFromPricingRows, type PricingEditorRow } from "../lib/usage-pricing-editor";
 import { qualitySnapshot } from "../lib/translation-quality";
-import { auditSeoField, summarizeSeoAudit } from "../lib/international-seo";
+import { SeoStudio } from "../lib/seo-studio";
 import { summarizeLocalization, type ShopifyMarketSnapshot, type ShopifyLocaleSnapshot } from "../lib/market-localization";
 import { normalizeProductId } from "../lib/product-scan-scope";
 import { isSelectableThemeText, themeSelectionSummary } from "../lib/theme-field-selection";
@@ -666,11 +666,6 @@ export default function Index() {
   const [shopifyThemes, setShopifyThemes] = useState<ShopifyThemeInventory | null>(null);
   const [shopifyThemesLoading, setShopifyThemesLoading] = useState(false);
   const [shopifyThemesError, setShopifyThemesError] = useState<string | null>(null);
-
-  const [seoLocale, setSeoLocale] = useState("en");
-  const [seoField, setSeoField] = useState("meta_title");
-  const [seoValue, setSeoValue] = useState("");
-  const [seoFilter, setSeoFilter] = useState("ALL");
 
   const [syncResult, setSyncResult] = useState<any>(null);
   const [shopifySyncAt, setShopifySyncAt] = useState<string | null>(null);
@@ -1478,21 +1473,6 @@ export default function Index() {
 
     return { totalJobs, activeJobs, reviewItems, publishedItems };
   }, [jobs]);
-
-  // Only the first 15 jobs are loaded with item details by the current Jobs API.
-  // This local SEO audit must never be presented as a complete Shopify store crawl.
-  const seoLoadedRows = useMemo(() => jobs.flatMap(job => (job.items ?? []).map(item => ({
-    jobId: job.id,
-    itemId: item.id,
-    key: item.field?.key ?? "",
-    locale: job.targetLocale,
-    resourceType: item.field?.resource?.resourceType ?? "UNKNOWN",
-    value: item.approvedValue ?? item.translatedValue ?? "",
-    status: item.status,
-  }))), [jobs]);
-  const seoAudit = useMemo(() => summarizeSeoAudit(seoLoadedRows.filter(row => seoLocale === "ALL" || row.locale === seoLocale)), [seoLoadedRows, seoLocale]);
-  const seoDraft = useMemo(() => auditSeoField({ key: seoField, locale: seoLocale, value: seoValue }), [seoField, seoLocale, seoValue]);
-  const seoVisibleRows = seoAudit.rows.filter(row => seoFilter === "ALL" || row.audit.status === seoFilter).slice(0, 50);
 
   const reviewQueue = useMemo(
     () =>
@@ -3332,79 +3312,7 @@ export default function Index() {
         ) : null}
 
         {activeTab === "seo" ? (
-          <div className="aca-layout-two">
-            <Card title={uiTranslate("International SEO — Existing Translations", language)} subtitle="Read-only inspection of translated SEO fields present in currently loaded job details. No Shopify writes.">
-              <InfoCallout tone="orange"><UiText value="Partial audit: the Jobs API loads details for up to 15 jobs. Counts below do not cover the full store, Shopify Markets configuration, hreflang, live URLs, or images not represented as translation fields." /></InfoCallout>
-              <div className="aca-form-grid-3" style={{ marginTop: 14 }}>
-                <Field label={uiTranslate("Target locale", language)}>
-                  <select value={seoLocale} onChange={event => setSeoLocale(event.target.value)} style={inputStyle}>
-                    <option value="ALL">{uiTranslate("All loaded locales", language)}</option>
-                    {Array.from(new Set(jobs.map(job => job.targetLocale))).sort().map(locale => <option key={locale} value={locale}>{locale}</option>)}
-                  </select>
-                </Field>
-                <Field label={uiTranslate("Issue filter", language)}>
-                  <select value={seoFilter} onChange={event => setSeoFilter(event.target.value)} style={inputStyle}>
-                    <option value="ALL">{uiTranslate("All results", language)}</option>
-                    <option value="ERROR">{uiTranslate("Errors", language)}</option>
-                    <option value="REVIEW">{uiTranslate("Needs review", language)}</option>
-                    <option value="PASS">{uiTranslate("Pass", language)}</option>
-                  </select>
-                </Field>
-                <div className="aca-field-action"><button type="button" className="aca-btn" onClick={() => void loadJobs(true)} disabled={loadingJobs}>{loadingJobs ? "Refreshing..." : "Refresh loaded jobs"}</button></div>
-              </div>
-              <div className="aca-stat-grid-4" style={{ marginTop: 14 }}>
-                <MiniStat label={uiTranslate("SEO fields evaluated", language)} value={String(seoAudit.evaluated)} />
-                <MiniStat label={uiTranslate("Pass", language)} value={String(seoAudit.passing)} />
-                <MiniStat label={uiTranslate("Needs review", language)} value={String(seoAudit.review)} />
-                <MiniStat label={uiTranslate("Errors", language)} value={String(seoAudit.errors)} />
-              </div>
-              {jobsError ? <InfoCallout tone="orange">{jobsError}</InfoCallout> : null}
-              {seoVisibleRows.length ? (
-                <div className="aca-seo-table-wrap" role="region" aria-label="SEO translation audit results" tabIndex={0}>
-                  <table className="aca-seo-table">
-                    <thead>
-                      <tr><th scope="col"><UiText value="Locale" /></th><th scope="col"><UiText value="Resource" /></th><th scope="col"><UiText value="Field" /></th><th scope="col"><UiText value="Status" /></th><th scope="col"><UiText value="Length" /></th><th scope="col"><UiText value="Notes" /></th></tr>
-                    </thead>
-                    <tbody>
-                      {seoVisibleRows.map((row, index) => (
-                        <tr key={`${row.locale}:${row.resourceType ?? ""}:${row.key}:${index}`}>
-                          <td><span className="aca-seo-locale">{row.locale}</span></td>
-                          <td><span className="aca-seo-resource">{row.resourceType}</span></td>
-                          <td><span className="aca-seo-field">{row.key}</span></td>
-                          <td><span className={`aca-seo-status aca-seo-status--${row.audit.status === "PASS" ? "pass" : row.audit.status === "ERROR" ? "error" : "review"}`}>{row.audit.status}</span></td>
-                          <td className="aca-seo-length">{row.audit.length}</td>
-                          <td className="aca-seo-notes">{row.audit.findings.map(issue => issue.message).join(" ") || "No heuristic issues"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : <p className="aca-muted-small" style={{ marginTop: 14 }}><UiText value="No matching SEO translation fields in the currently loaded jobs." /></p>}
-              {seoAudit.rows.length > 50 ? <p className="aca-muted-small"><UiText value="Showing the first 50 matching fields only." /></p> : null}
-            </Card>
-            <Card title={uiTranslate("SEO Draft Checker", language)} subtitle="Evaluate a proposed translation before approval. Nothing is saved or published.">
-              <div className="aca-form-grid-3">
-                <Field label={uiTranslate("Field", language)}>
-                  <select value={seoField} onChange={event => setSeoField(event.target.value)} style={inputStyle}>
-                    <option value="meta_title">{uiTranslate("SEO title", language)}</option>
-                    <option value="meta_description">{uiTranslate("Meta description", language)}</option>
-                    <option value="handle">{uiTranslate("Localized slug / handle", language)}</option>
-                    <option value="image_alt">{uiTranslate("Image ALT text", language)}</option>
-                  </select>
-                </Field>
-              </div>
-              <Field label={uiTranslate("Proposed translation", language)}>
-                <textarea value={seoValue} onChange={event => setSeoValue(event.target.value)} rows={5} style={{ ...inputStyle, width: "100%" }} placeholder={uiTranslate("Paste a proposed localized SEO text...", language)} />
-              </Field>
-              <div className="aca-stat-grid-3" style={{ marginTop: 14 }}>
-                <MiniStat label={uiTranslate("Characters", language)} value={String(seoDraft.length)} />
-                <MiniStat label={uiTranslate("Heuristic status", language)} value={seoDraft.status} />
-                <MiniStat label={uiTranslate("Findings", language)} value={String(seoDraft.findings.length)} />
-              </div>
-              {seoDraft.findings.map((issue, index) => <InfoCallout key={`${issue.code}-${index}`} tone={issue.severity === "ERROR" ? "orange" : "blue"}>{issue.message}</InfoCallout>)}
-              <p className="aca-muted-small" style={{ marginTop: 14 }}><UiText value="Length ranges are editorial heuristics, not Shopify or Google ranking guarantees. This checker does not validate live hreflang tags, canonical URLs, search indexation, Shopify Markets routing, or actual image accessibility." /></p>
-            </Card>
-          </div>
+          <SeoStudio language={language} read={apiCall} onScan={()=>setActiveTab("scanner")} onReview={openStandardReview}/>
         ) : null}
 
         {activeTab === "operations" ? (
