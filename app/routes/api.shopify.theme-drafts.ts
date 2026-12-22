@@ -364,8 +364,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
   await authenticate.admin(request);
   const authorization = request.headers.get("authorization");
   if (!authorization?.startsWith("Bearer ")) return Response.json({ message: "Missing Shopify ID token." }, { status: 401 });
+  const id = new URL(request.url).searchParams.get("id");
+  if (id !== null && !/^c[a-z0-9]{10,40}$/.test(id)) return Response.json({ message: "Invalid theme draft ID." }, { status: 400, headers: { "Cache-Control": "no-store" } });
   try {
-    const response = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts`, {
+    const response = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts${id !== null ? "/" + encodeURIComponent(id) : ""}`, {
       headers: { Authorization: authorization }, signal: AbortSignal.timeout(15000),
     });
     return new Response(await response.text(), {
@@ -373,6 +375,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
       headers: { "Content-Type": response.headers.get("content-type") ?? "application/json", "Cache-Control": "no-store" },
     });
   } catch {
-    return Response.json({ message: "Unable to list theme drafts." }, { status: 502 });
+    return Response.json({ message: "Unable to read theme drafts." }, { status: 502 });
   }
 }

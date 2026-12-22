@@ -676,6 +676,10 @@ export default function Index() {
     status: string; selectedFields: ThemeDraftProposal[]; createdAt: string };
   const [themeDrafts, setThemeDrafts] = useState<ThemeDraftRecord[]>([]);
   const [selectedThemeDraftId, setSelectedThemeDraftId] = useState<string | null>(null);
+  const [themeJobFocus,setThemeJobFocus]=useState<{draftId:string;key:string}|null>(null);
+  const selectedThemeDraftRef=useRef<string|null>(null);selectedThemeDraftRef.current=selectedThemeDraftId;
+  const themeDraftRequest=useRef(0);
+  useEffect(()=>{setThemeJobFocus(current=>current&&current.draftId!==selectedThemeDraftId?null:current);},[selectedThemeDraftId]);
   const [themeDraftsLoading, setThemeDraftsLoading] = useState(false);
   const [themeDraftsError, setThemeDraftsError] = useState<string | null>(null);
   const [shopifyThemes, setShopifyThemes] = useState<ShopifyThemeInventory | null>(null);
@@ -1756,10 +1760,11 @@ export default function Index() {
       if (jobOriginFilter === "STANDARD" || !matchesArchive(archiveFilter, archivedKeys.has(workKey("THEME",draft.id)))) return false;
       if (!matchesJobStatus("THEME",draft.status,jobStatusFilter)) return false;
       if (!search) return true;
+      if(jobOriginFilter==="THEME"&&search===selectedThemeDraftId?.toLowerCase())return draft.id===selectedThemeDraftId;
       return [draft.id, draft.resourceGid, draft.themeId, draft.targetLocale, draft.status, "theme", "bozza", "deepl"]
         .join(" ").toLowerCase().includes(search);
     });
-  }, [themeDrafts, jobOriginFilter, jobStatusFilter, jobSearch, archiveFilter, archivedKeys]);
+  }, [themeDrafts, jobOriginFilter, jobStatusFilter, jobSearch, archiveFilter, archivedKeys, selectedThemeDraftId]);
 
   const unifiedJobs = useMemo(() => {
     const standard = jobOriginFilter === "THEME" ? [] : filteredJobs.map(job => ({ kind: "STANDARD" as const, id: job.id, createdAt: job.createdAt, job }));
@@ -2203,17 +2208,31 @@ export default function Index() {
   };
 
   const loadThemeDrafts = async () => {
+    const requestId=++themeDraftRequest.current;
     setThemeDraftsLoading(true);
     setThemeDraftsError(null);
     try {
       const records = await apiCall("/api/shopify/theme-drafts", {}, false) as ThemeDraftRecord[];
       if (!Array.isArray(records)) throw new Error("Invalid theme draft list.");
+      if(requestId!==themeDraftRequest.current)return;
+      const requested=selectedThemeDraftRef.current;
+      if(requested&&!records.some(d=>d.id===requested)){
+        const exact=await apiCall("/api/shopify/theme-drafts?"+new URLSearchParams({id:requested}),{},false) as ThemeDraftRecord;
+        if(!exact||exact.id!==requested||!Array.isArray(exact.selectedFields))throw new Error(language==="it"?"Lavoro tema non disponibile.":"Theme job unavailable.");
+        if(requestId!==themeDraftRequest.current)return;
+        if(selectedThemeDraftRef.current===requested)records.push(exact);
+      }
       setThemeDrafts(records);
     } catch (error) {
-      setThemeDraftsError(error instanceof Error ? error.message : "Unable to read theme drafts.");
+      if(requestId===themeDraftRequest.current)setThemeDraftsError(error instanceof Error ? error.message : "Unable to read theme drafts.");
     } finally {
-      setThemeDraftsLoading(false);
+      if(requestId===themeDraftRequest.current)setThemeDraftsLoading(false);
     }
+  };
+  const openThemeWork=(id:string,key?:string)=>{
+    setArchiveFilter("ALL");setJobSearch(id);setJobStatusFilter("ALL");setJobOriginFilter("THEME");setJobsPage(1);setSelectedJobId("");
+    setThemeJobFocus(key===undefined?null:{draftId:id,key});
+    selectedThemeDraftRef.current=id;setSelectedThemeDraftId(id);setActiveTab("jobs");void loadThemeDrafts();
   };
 
   const translateThemeDraftNext = async (id: string) => {
@@ -2375,6 +2394,7 @@ export default function Index() {
         }) as { id: string; status: string; themeId: string; targetLocale: string };
         if (!["DRAFT","PARTIAL_REVIEW"].includes(draft.status)) throw new Error("Unexpected theme draft status.");
         setArchiveFilter("CURRENT"); setJobStatusFilter("ALL"); setJobOriginFilter("ALL"); setJobSearch(""); setJobsPage(1); setSelectedJobId("");
+        setThemeJobFocus(null);selectedThemeDraftRef.current=draft.id;
         setThemeDraftResult(draft);
         setSelectedThemeDraftId(draft.id);
         await loadThemeDrafts();
@@ -2941,7 +2961,7 @@ export default function Index() {
         <div id="aca-theme-tool-translations" className="aca-ts-tool-pane" hidden={activeTab!=="scanner"||scannerMode!=="THEME"||themeScannerView!=="translations"}><ThemeTranslationStudio key={shop} language={language} themes={shopifyThemes?.themes??[]} locales={scannerLocales??[]} read={apiCall}
           inventoryBusy={shopifyThemesLoading||scannerLocalesLoading} inventoryError={shopifyThemesError??scannerLocalesError??(shopifyThemes?.access==="SCOPE_REQUIRED"?(language==="it"?"Autorizza read_themes su Shopify.":"Authorize read_themes in Shopify."):null)}
           onReload={()=>{void loadShopifyThemeInventory();void loadScannerLocales();}}
-          onOpenDraft={id=>{setArchiveFilter("ALL");setJobSearch(id);setJobStatusFilter("ALL");setJobOriginFilter("THEME");setJobsPage(1);setSelectedJobId("");setSelectedThemeDraftId(id);setActiveTab("jobs");void loadThemeDrafts();}}/></div>
+          onOpenDraft={(id,key)=>openThemeWork(id,key)}/></div>
         {activeTab === "scanner" && scannerMode==="STORE" ? (
           <section className="aca-store-content-studio">
             <div className="aca-sc-config">
@@ -3782,8 +3802,8 @@ export default function Index() {
                       const isSelected = selectedThemeDraftId === draft.id;
                       const displayName = themeResourceName(draft.resourceGid,language==="it");
                       return <div key={`theme-${draft.id}`} className={`aca-unified-theme-job aca-guided-job-row ${isSelected ? "aca-unified-theme-job-active" : ""}`}>
-                        <button type="button" className="aca-unified-theme-heading" aria-expanded={isSelected} onClick={() => { setSelectedThemeDraftId(isSelected ? null : draft.id); if (!isSelected) setSelectedJobId(""); }}>
-                          <span className="aca-unified-job-origin">{language === "it" ? "Bozza · Tema Shopify" : "Draft · Shopify theme"}</span>
+                        <button type="button" className="aca-unified-theme-heading" aria-expanded={isSelected} onClick={() => { setThemeJobFocus(null); setSelectedThemeDraftId(isSelected ? null : draft.id); if (!isSelected) setSelectedJobId(""); }}>
+                          <span className="aca-unified-job-origin">{language === "it" ? "Lavoro · Tema Shopify" : "Job · Shopify theme"}</span>
                           <strong>{displayName}</strong>
                           <span className="aca-unified-theme-status">{draft.status === "DRAFT" ? (language === "it" ? "Bozza" : "Draft") : draft.status === "PARTIAL_REVIEW" ? (language === "it" ? "In revisione" : "In review") : draft.status==="PUBLISHING"?(language==="it"?"Pubblicazione da verificare":"Publication needs verification"):draft.status}</span>
                         </button>
@@ -3798,7 +3818,7 @@ export default function Index() {
                           {isArchived("THEME",draft.id)?<span className="aca-workspace-tag">{language==="it"?"Archiviata":"Archived"}</span>:null}
                           {jobReviewActions("THEME",draft.id,themeCounts(draft))}
                           {archiveButton("THEME",draft.id,draft.status)}
-                          <button type="button" className="aca-btn" onClick={() => { setSelectedThemeDraftId(isSelected ? null : draft.id); if (!isSelected) setSelectedJobId(""); }}>
+                          <button type="button" className="aca-btn" onClick={() => { setThemeJobFocus(null); setSelectedThemeDraftId(isSelected ? null : draft.id); if (!isSelected) setSelectedJobId(""); }}>
                             {isSelected ? (language === "it" ? "Nascondi dettagli" : "Hide details") : (language === "it" ? "Dettagli" : "Details")}
                           </button>
                         </div>
@@ -3806,7 +3826,7 @@ export default function Index() {
                           <div><strong>Shopify GID:</strong> {draft.resourceGid}</div>
                           <div><strong>Theme ID:</strong> {draft.themeId}</div>
                           <div><strong>ID:</strong> {draft.id}</div>
-                          {items.map(item => <div key={item.key} className="aca-unified-theme-field">{item.key} · <strong>{item.itemStatus ?? "PENDING"}</strong>{item.errorMessage ? <InfoCallout tone="orange">{item.errorMessage}</InfoCallout> : null}</div>)}
+                          {items.filter(item=>themeJobFocus?.draftId!==draft.id||themeJobFocus.key===item.key).map(item => <div key={item.key} className="aca-unified-theme-field">{item.key} · <strong>{item.itemStatus ?? "PENDING"}</strong>{item.errorMessage ? <InfoCallout tone="orange">{item.errorMessage}</InfoCallout> : null}</div>)}
                         </div> : null}
                         <p style={mutedTextStyle}>{language === "it" ? "DeepL a consumo. Nessuna pubblicazione automatica; approvazione esclusivamente in Revisione." : "Metered DeepL. No automatic publishing; approvals only in Review."}</p>
                       </div>;
@@ -3827,7 +3847,7 @@ export default function Index() {
             </div>
 
             <Card
-              title={selectedThemeJob ? (language === "it" ? "Dettagli bozza tema" : "Theme draft details") : uiTranslate("Job Detail", language)}
+              title={selectedThemeJob ? (language === "it" ? "Dettagli lavoro tema" : "Theme job details") : uiTranslate("Job Detail", language)}
               subtitle={uiTranslate("Lifecycle, progress, providers and item-level status.", language)}
             >
               {selectedJob ? (
@@ -3964,7 +3984,14 @@ export default function Index() {
                   <div className="aca-guided-next-action"><strong>{language === "it" ? "Prossima azione" : "Next action"}</strong><p>{selectedThemeJob.selectedFields.some(f => ["NEEDS_REVIEW","FAILED","VALIDATION_FAILED"].includes(f.itemStatus??"")) ? (language === "it" ? "Rivedi e approva i campi tradotti prima della pubblicazione." : "Review and approve translated fields before publishing.") : selectedThemeJob.selectedFields.some(f => !f.itemStatus || f.itemStatus === "PENDING") ? (language === "it" ? "Traduci i campi ancora in attesa con DeepL." : "Translate remaining pending fields with DeepL.") : selectedThemeJob.selectedFields.some(f=>f.itemStatus==="APPROVED") ? (language==="it"?"Apri le approvate per la pubblicazione manuale.":"Open approved fields for manual publishing.") : (language==="it"?"Nessuna proposta in attesa. Consulta lo storico.":"No pending proposals. Inspect history.")}</p>
                     <div className="aca-actions">{jobReviewActions("THEME",selectedThemeJob.id,themeCounts(selectedThemeJob))}</div>
                   </div>
-                  <div className="aca-item-table-wrap"><table style={tableStyle}><thead><tr><th style={tableHeadCellStyle}>{language === "it" ? "Campo" : "Field"}</th><th style={tableHeadCellStyle}>{language === "it" ? "Stato" : "Status"}</th><th style={tableHeadCellStyle}>{language === "it" ? "Validazione" : "Validation"}</th></tr></thead><tbody>{selectedThemeJob.selectedFields.map(field => <tr key={field.key}><td style={{...tableBodyCellStyle, overflowWrap: "anywhere"}}>{field.key}</td><td style={tableBodyCellStyle}>{statusBadge(field.itemStatus ?? "PENDING")}</td><td style={tableBodyCellStyle}>{field.validationPassed === true ? "PASS" : field.validationPassed === false ? "FAIL" : "—"}</td></tr>)}</tbody></table></div>
+                  {themeJobFocus?.draftId===selectedThemeJob.id&&<div className="aca-theme-job-focus">
+                    <strong>{language==="it"?"Campo selezionato dalla scansione":"Field selected from scan"}</strong>
+                    <span>{themeJobFocus.key}</span>
+                    {!selectedThemeJob.selectedFields.some(f=>f.key===themeJobFocus.key)&&<p role="alert">{language==="it"?"Il campo non è più presente nel lavoro. Controlla la scansione.":"The field is no longer in the job. Check the scan."}</p>}
+                    <small>{language==="it"?"Filtro dei dettagli: le azioni del lavoro, incluso Traduci prossimo campo, riguardano il lavoro intero.":"Detail filter: job actions, including Translate next field, apply to the entire job."}</small>
+                    <button className="aca-btn" type="button" onClick={()=>setThemeJobFocus(null)}>{language==="it"?"Mostra tutti i campi":"Show all fields"}</button>
+                  </div>}
+                  <div className="aca-item-table-wrap"><table style={tableStyle}><thead><tr><th style={tableHeadCellStyle}>{language === "it" ? "Campo" : "Field"}</th><th style={tableHeadCellStyle}>{language === "it" ? "Stato" : "Status"}</th><th style={tableHeadCellStyle}>{language === "it" ? "Validazione" : "Validation"}</th></tr></thead><tbody>{selectedThemeJob.selectedFields.filter(field=>themeJobFocus?.draftId!==selectedThemeJob.id||themeJobFocus.key===field.key).map(field => <tr key={field.key}><td style={{...tableBodyCellStyle, overflowWrap: "anywhere"}}>{field.key}</td><td style={tableBodyCellStyle}>{statusBadge(field.itemStatus ?? "PENDING")}</td><td style={tableBodyCellStyle}>{field.validationPassed === true ? "PASS" : field.validationPassed === false ? "FAIL" : "—"}</td></tr>)}</tbody></table></div>
                 <ResourceLinks it={language==="it"} read={apiCall} themeId={selectedThemeJob.themeId} locale={selectedThemeJob.targetLocale}/>
                   <details className="aca-guided-technical"><summary>{language === "it" ? "Dettagli tecnici" : "Technical details"}</summary><div>GID: {selectedThemeJob.resourceGid}<br/>Theme ID: {selectedThemeJob.themeId}<br/>Draft ID: {selectedThemeJob.id}</div></details>
                 </div>

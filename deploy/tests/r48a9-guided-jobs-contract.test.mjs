@@ -32,7 +32,7 @@ test('theme drafts show their own detail in right pane with next action',()=>{
  assert.match(src,/const selectedThemeJob = useMemo/);
  assert.match(jobs,/selectedThemeJob \?/);
  assert.match(jobs,/aca-guided-next-action/);
- assert.match(jobs,/selectedThemeJob.selectedFields.map/);
+ assert.match(jobs,/selectedThemeJob.selectedFields.filter\(field=>themeJobFocus\?\.draftId!==selectedThemeJob.id\|\|themeJobFocus.key===field.key\).map/);
  assert.match(jobs,/setSelectedThemeDraftId\(isSelected \? null : draft.id\)/);
 });
 test('automation monitor moved from Jobs to the dedicated System workspace',()=>{

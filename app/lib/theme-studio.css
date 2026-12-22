@@ -16,8 +16,8 @@
 .aca-ts-cover{display:flex;justify-content:space-between;margin-top:18px;font-size:13px}
 .aca-ts progress{width:100%;accent-color:#249b83;height:10px;margin:6px 0 16px}
 .aca-ts-categories{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.aca-ts-categories button,.aca-ts-list button{display:grid;text-align:left;background:#fff;border:1px solid #dddfe2;border-radius:12px;gap:8px;padding:14px;color:#20324a;cursor:pointer;font:inherit}
-.aca-ts-categories button.active,.aca-ts-list button.active{border-color:#163e83;box-shadow:0 0 0 1px #163e83;background:#edf3ff}
+.aca-ts-categories button,.aca-ts-list>button{display:grid;text-align:left;background:#fff;border:1px solid #dddfe2;border-radius:12px;gap:8px;padding:14px;color:#20324a;cursor:pointer;font:inherit}
+.aca-ts-categories button.active,.aca-ts-list>button.active{border-color:#163e83;box-shadow:0 0 0 1px #163e83;background:#edf3ff}
 .aca-ts-category-top{display:flex;align-items:center;gap:10px;font-weight:700;font-size:14px}
 .aca-ts-symbol{background:#edf3ff;color:#163e83;border-radius:9px;min-width:34px;height:34px;display:grid;place-items:center}
 .aca-ts small{font-size:12px;line-height:1.4;color:#59677c;overflow-wrap:anywhere}
@@ -25,7 +25,7 @@
 .aca-ts-category-metrics b{color:#16876b}.aca-ts-category-metrics span:last-child{grid-column:1/-1;color:#59677c}
 .aca-ts-split{display:grid;grid-template-columns:minmax(0,0.8fr) minmax(0,1.2fr);gap:16px;align-items:start}
 .aca-ts-list{display:grid;gap:8px;margin:12px 0}
-.aca-ts-list button{gap:4px}
+.aca-ts-list>button{gap:4px}
 .aca-ts-pagination,.aca-ts-selection{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:12px 0}
 .aca-ts-field-list{display:grid;gap:8px;margin:12px 0;max-height:680px;overflow:auto}
 .aca-ts-field{display:grid;gap:6px;border:1px solid #dddfe2;border-radius:12px;padding:12px;overflow-wrap:anywhere}
@@ -44,7 +44,7 @@
 .aca-ts progress{accent-color:#28B58D}
 .aca-ts-categories{display:grid;grid-template-columns:1fr;gap:6px}
 .aca-ts-categories button{padding:10px;border-color:transparent;border-radius:8px;gap:5px}
-.aca-ts-categories button.active,.aca-ts-list button.active{border-color:#133C99;background:#EEF3FF;box-shadow:none}
+.aca-ts-categories button.active,.aca-ts-list>button.active{border-color:#133C99;background:#EEF3FF;box-shadow:none}
 .aca-ts-category-top{font-size:13px}
 .aca-ts-symbol{background:#EEF3FF;color:#133C99;min-width:28px;height:28px;border-radius:6px}
 .aca-ts-workspace{display:grid;grid-template-columns:minmax(230px,0.65fr) minmax(0,1.35fr);gap:12px;align-items:start}
@@ -52,14 +52,14 @@
 .aca-ts-diagnostics{margin-top:12px;font-size:12px;color:#667085}
 .aca-ts-diagnostics summary{cursor:pointer;color:#133C99;font-weight:650}
 .aca-ts-category-metrics b{color:#18845F}
-.aca-ts-list button{border-color:#DDD8CC;border-radius:8px;padding:10px}
+.aca-ts-list>button{border-color:#DDD8CC;border-radius:8px;padding:10px}
 .aca-ts-preview{background:#F5F3E9}
 .aca-ts-preview.target{background:#EAF8F3}
 .aca-ts-field-list{max-height:unset;overflow:visible}
 @media(max-width:1000px){.aca-ts-workspace{grid-template-columns:1fr}.aca-ts-categories{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:580px){.aca-ts-categories{grid-template-columns:1fr}.aca-ts-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .aca-ts-content-panel>.aca-ts-list{max-height:300px;overflow:auto;overscroll-behavior:contain}
-.aca-ts-content-panel .aca-ts-list button{min-width:0}
+.aca-ts-content-panel .aca-ts-list>button{min-width:0}
 
 /* R4.8A.12V.2 — one selected tool at a time, keeping mounted scan state. */
 .aca-ts-tool-nav{display:flex;flex-wrap:wrap;gap:6px;min-width:0;background:#F5F3E9;border:1px solid #DDD8CC;border-radius:12px;padding:6px}
@@ -101,3 +101,38 @@
 @media(max-width:650px){.aca-ts-scan-config{padding:14px}.aca-ts .aca-ts-categories,.aca-ts-controls{grid-template-columns:minmax(0,1fr)}.aca-ts-scan-action>.aca-btn,.aca-ts-file-tool>.aca-btn{width:100%}.aca-ts-tool-nav .aca-btn{flex-basis:100%}.aca-ts-detail{padding:10px}}
 
 .aca-ts .aca-ts-all-categories[aria-pressed=true]{background:#EEF3FF;color:#133C99;border-color:#acbfe5}
+
+/* R4.8A.12W — resource-first theme workspace, same ACA comparison styling as store content. */
+.aca-ts-category-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.aca-ts-category-summary>div{display:grid;gap:6px;align-content:start;padding:12px;border:1px solid #DDD8CC;border-radius:10px;background:#F5F3E9}
+.aca-ts-category-summary strong{font-size:21px;color:#133C99}
+.aca-ts-category-summary progress{margin:0;height:6px}
+.aca-ts-resource-row{border:1px solid #DDD8CC;border-radius:12px;background:white;padding:14px;min-width:0}
+.aca-ts-resource-row[data-expanded=true]{border-color:#b8c8e8}
+.aca-ts-resource-main,.aca-ts-field-main,.aca-ts-job-footer{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;min-width:0;flex-wrap:wrap}
+.aca-ts-resource-info,.aca-ts-field-info{display:grid;gap:6px;flex:1 1 270px;min-width:0;overflow-wrap:anywhere}
+.aca-ts-resource-info progress{max-width:400px;height:7px;margin:3px 0}
+.aca-ts-resource-actions,.aca-ts-field-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.aca-ts-resource-actions .aca-btn,.aca-ts-field-actions .aca-btn{min-height:40px;min-width:132px;justify-content:center;text-align:center}
+.aca-ts-badge{display:inline-flex;align-items:center;width:fit-content;border-radius:20px;padding:4px 9px;background:#F1F2F4;color:#59677c;font-size:12px;font-weight:650;line-height:1.4}
+.aca-ts-badge[data-tone=green]{background:#EAF8F3;color:#16785D}
+.aca-ts-badge[data-tone=orange]{background:#FFF1E3;color:#87501B}
+.aca-ts-badge[data-tone=blue]{background:#EEF3FF;color:#133C99}
+.aca-ts-field-filters{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:10px}
+.aca-ts-selection{padding:10px 12px;border:1px solid #DDD8CC;border-radius:10px;background:white}
+.aca-ts-selection>div:first-child,.aca-ts-job-footer>div{display:grid;gap:4px}
+.aca-ts-field-group{display:grid;gap:8px;min-width:0}
+.aca-ts-field-group>header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;background:#F5F3E9;border-radius:8px}
+.aca-ts-field-group h4{margin:0;font-size:14px;color:#133C99}
+.aca-ts-field{background:white}
+.aca-ts-field-statuses{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.aca-ts-field-snippet{white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-size:13px;font-weight:400;color:#20324a}
+.aca-ts-comparison{display:grid;gap:8px;background:#fff;border:1px solid #DDD8CC;border-radius:10px;padding:12px;min-width:0}
+.aca-ts-field details{padding-top:4px;overflow-wrap:anywhere}
+.aca-ts-field details summary{cursor:pointer}
+.aca-ts-job-footer{border-top:1px solid #DDD8CC;padding-top:14px;align-items:center}
+.aca-ts-job-footer .aca-btn{min-height:44px}
+.aca-theme-job-focus{padding:12px;border:1px solid #c3d2ee;background:#EEF3FF;border-radius:10px;display:grid;gap:8px;overflow-wrap:anywhere;margin:12px 0}
+.aca-theme-job-focus .aca-btn{justify-self:start}
+@media(max-width:850px){.aca-ts-category-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.aca-ts-field-filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.aca-ts-field-filters>label:first-child{grid-column:1/-1}}
+@media(max-width:550px){.aca-ts-field-filters{grid-template-columns:minmax(0,1fr)}.aca-ts-resource-actions,.aca-ts-field-actions{width:100%}.aca-ts-resource-actions .aca-btn,.aca-ts-field-actions .aca-btn,.aca-ts-job-footer .aca-btn{flex:1 1 132px}.aca-ts-job-footer .aca-btn{width:100%}}

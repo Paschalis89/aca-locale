@@ -19,7 +19,8 @@ function moduleUrl(path,imports={}){
   return 'data:text/javascript;base64,'+Buffer.from(js).toString('base64');
 }
 const domain=moduleUrl('app/lib/theme-studio-domain.ts',{'./theme-resource-identity':moduleUrl('app/lib/theme-resource-identity.ts')});
-const {ThemeTranslationStudio}=await import(moduleUrl('app/lib/theme-studio.tsx',{'./theme-studio-domain':domain,'./scan-loading':moduleUrl('app/lib/scan-loading.tsx')}));
+const fieldInspector=moduleUrl('app/lib/field-inspector.tsx',{'./review-studio':moduleUrl('app/lib/review-studio.ts'),'./resource-destinations':moduleUrl('app/lib/resource-destinations.ts'),'./scan-loading':moduleUrl('app/lib/scan-loading.tsx')});
+const {ThemeTranslationStudio}=await import(moduleUrl('app/lib/theme-studio.tsx',{'./theme-studio-domain':domain,'./scan-loading':moduleUrl('app/lib/scan-loading.tsx'),'./theme-workspace-domain':moduleUrl('app/lib/theme-workspace-domain.ts'),'./field-inspector':fieldInspector}));
 const locales=[{locale:'it',primary:true,name:'Italiano'},{locale:'en',name:'English',published:true}];
 const live={id:'gid://shopify/OnlineStoreTheme/123',name:'ACA main',role:'MAIN'};
 const off={id:'gid://shopify/OnlineStoreTheme/456',name:'ACA draft',role:'UNPUBLISHED'};
@@ -51,7 +52,7 @@ test('12V.2 three theme panes are mounted but only the selected pane is visible'
   assert.match(themeCss,/\.aca-ts-tool-pane\[hidden\]\{display:none!important\}/);
   assert.match(source,/onClick=\{scanSelectedTheme\}/);
   assert.match(source,/onClick=\{auditThemeCoverage\}/);
-  assert.match(source,/onOpenDraft=\{id=>/);
+  assert.match(source,/onOpenDraft=\{\(id,key\)=>openThemeWork\(id,key\)\}/);
 });
 test('12V.2 initial render has six informative category cards but no invented coverage counts',()=>{
   const html=render();
@@ -72,7 +73,7 @@ test('12V.2 after a scan content and detail flow vertically; partial coverage gu
   assert.match(themeCss,/\.aca-ts-workspace\{grid-template-columns:minmax\(0,1fr\)/);
   assert.match(themeCss,/\.aca-ts-content-panel>\.aca-ts-list\{max-height:none;overflow:visible\}/);
   assert.match(studio,/\{report&&<div className="aca-ts-workspace">/);
-  assert.match(studio,/\{selectedRow&&<div className="aca-ts-detail"><Detail/);
+  assert.match(studio,/\{expanded&&<div className="aca-ts-detail"><Detail/);
   assert.match(studio,/const verified=!!report&&complete&&rows.length>0/);
   assert.match(studio,/Copertura del tema da verificare/);
 });

@@ -1,3 +1,11 @@
+## R4.8A.12W — Theme Translation Workspace
+
+- Resource-first full-width theme details with six scoped categories, category coverage, localized field groups and filtered text search.
+- Compare bounded Shopify source and recorded translation using the existing safe white/green language cards; keep Shopify and ACA statuses separate, display grammatical variants and source placeholders without rewriting them.
+- Explicit create or append to the existing canonical theme draft: 50 eligible fields per request, existing server validation and 1000-field cap unchanged. No translation or publication is triggered.
+- Open the exact associated theme job and optionally focus its exact field key; authenticated single-draft read fallback outside the recent list. Job actions still apply to the entire draft.
+- Existing in-memory scan cache, safety rules, theme identity, review, archive and published translations preserved. No new dependencies or database migrations.
+
 ## R4.8A.12V.4 — Translation Comparison Polish
 
 - Distinct bordered original and recorded-translation panels with localized language labels and flags.

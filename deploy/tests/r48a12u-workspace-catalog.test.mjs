@@ -109,7 +109,7 @@ test('12U: parent field count is diagnostic only and never added to scoped cover
  assert.match(ui,/non sommati ai conteggi/);
  assert.match(ui,/const verified=!!report&&complete&&rows.length>0/);
  assert.match(ui,/Copertura del tema da verificare/);
- assert.match(ui,/verified&&denominator\?Math.round/);
+ assert.match(ui,/verified&&denominator\?\(Math\.round\(totals\.translated\*1000\/denominator\)\/10\)/);
  assert.match(ui,/MAX_PAGES_PER_CATEGORY=40/);
 });
 

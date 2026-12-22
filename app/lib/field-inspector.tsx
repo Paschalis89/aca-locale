@@ -32,7 +32,7 @@ function Preview({value,truncated,code,it,tree,markup}:{value:string;truncated:b
   return <div className="aca-sc-compare-preview">{tree.map(node)}{truncated?"…":""}</div>;
 }
 
-export function FieldComparison({data,it}:{data:Pick<Inspection,"source"|"locale"|"sourceValue"|"translatedValue"|"sourceTruncated"|"translatedTruncated"|"status"|"scannedAt">;it:boolean}){
+export function FieldComparison({data,it,context="store"}:{context?:"store"|"theme";data:Pick<Inspection,"source"|"locale"|"sourceValue"|"translatedValue"|"sourceTruncated"|"translatedTruncated"|"status"|"scannedAt">;it:boolean}){
   const [code,setCode]=useState(false);
   const target=data.translatedValue??"";
   const original=previewState(data.sourceValue,data.sourceTruncated);
@@ -47,7 +47,7 @@ export function FieldComparison({data,it}:{data:Pick<Inspection,"source"|"locale
           <button type="button" className="aca-btn" aria-pressed={!showCode} onClick={()=>setCode(false)}>{it?"Anteprima":"Preview"}</button>
           <button type="button" className="aca-btn" aria-pressed={showCode} onClick={()=>setCode(true)}>{it?"Codice":"Code"}</button>
         </div>}
-        <small>{it?"Ultima rilevazione Shopify":"Last Shopify scan"} · {new Date(data.scannedAt).toLocaleString(it?"it-IT":"en-US")}</small>
+        <small>{context==="theme"?(it?"Lettura Shopify":"Shopify read"):(it?"Ultima rilevazione Shopify":"Last Shopify scan")} · {new Date(data.scannedAt).toLocaleString(it?"it-IT":"en-US")}</small>
       </div>
     </div>
     {data.status==="OUTDATED"&&<p role="status">{it?"La traduzione rilevata è da aggiornare.":"The recorded translation is outdated."}</p>}
@@ -61,7 +61,7 @@ export function FieldComparison({data,it}:{data:Pick<Inspection,"source"|"locale
         {target?<div lang={data.locale}><Preview value={target} truncated={data.translatedTruncated} it={it} code={showCode} {...translated}/></div>:<small className="aca-sc-compare-empty">{it?"Nessuna traduzione rilevata":"No recorded translation"}</small>}
       </div>
     </div>
-    <small>{it?"Originale e traduzione rilevata su Shopify in sola lettura (max 4.000 caratteri per lato). Non è un'anteprima live né una proposta ACA.":"Read-only original and recorded Shopify translation (max 4,000 characters per side). Not a live preview or ACA proposal."}</small>
+    <small>{context==="theme"?(it?"Testi letti da Shopify, in sola lettura (max 800 caratteri per lato). Non è la pagina renderizzata né una proposta ACA.":"Read-only text read from Shopify (max 800 characters per side). Not a rendered page or ACA proposal."):(it?"Originale e traduzione rilevata su Shopify in sola lettura (max 4.000 caratteri per lato). Non è un'anteprima live né una proposta ACA.":"Read-only original and recorded Shopify translation (max 4,000 characters per side). Not a live preview or ACA proposal.")}</small>
   </>;
 }
 export function FieldInspector({scope,gid,fieldId,source,it,read,openJob,busy,view}:{view:"compare"|"jobs";scope:string;gid:string;fieldId:string;source:string;it:boolean;read:Read;openJob:(claim:ExistingClaim)=>void;busy:boolean}){
