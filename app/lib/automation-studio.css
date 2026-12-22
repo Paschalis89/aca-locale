@@ -22,3 +22,11 @@
 .aca-origin-automatic{background:#e8effb;color:#153a80}.aca-origin-manual{background:#f2f1e9;color:#34455b}.aca-origin-reconciled{background:#fff3dd;color:#8b5813}.aca-origin-unknown{background:#f2f1e9;color:#626c77}
 .aca-a13-provenance{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:12px}
 .aca-a13-diagnostics{background:#fff;border:1px solid #ddd8cc;border-radius:12px;padding:14px}.aca-a13-diagnostics>summary{cursor:pointer;color:#143d91;font-weight:650}
+
+.aca-a13-theme-automation{border:1px solid #d9e1eb;border-radius:12px;padding:16px;display:grid;gap:12px;background:#fff;margin:16px 0}
+.aca-a13-theme-select{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+.aca-a13-theme-select label{flex:1;min-width:220px;display:grid;gap:6px;font-weight:600}
+.aca-a13-theme-select select{width:100%;border:1px solid #d7d9d4;border-radius:9px;padding:11px;background:white;color:#1f2937}
+.aca-origin-mixed{color:#284b81;background:#e8eefb}
+.aca-a13-theme-run{display:grid;gap:8px;padding:12px;background:#f4f3e8;border-radius:10px}
+.aca-a13-theme-run button{justify-self:start}

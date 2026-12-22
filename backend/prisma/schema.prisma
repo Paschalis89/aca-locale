@@ -125,6 +125,7 @@ model Shop {
   automationPolicy AutomationPolicy?
   automationSimulations AutomationSimulation[]
   automationRuns AutomationRun[]
+  themeAutomationAttempts ThemeAutomationAttempt[]
   approvalDecisions AutomationApprovalDecision[]
   publicationDecisions AutomationPublicationDecision[]
   workspaceEvents TranslationWorkspaceEvent[]
@@ -663,6 +664,7 @@ model AutomationPolicy {
   shopId String @unique
   scope String @default("SELECTED")
   resourceTypes Json
+  themeAutomationThemeId String?
   mode String @default("DETECT")
   deeplDailyCharacterLimit Int @default(10000)
   deeplPerRunCharacterLimit Int @default(2000)
@@ -727,6 +729,9 @@ model AutomationRun {
   startedAt DateTime @default(now())
   finishedAt DateTime?
   scannedResources Int @default(0)
+  themeId String?
+  themeSummary Json?
+  themeAttempts ThemeAutomationAttempt[]
   deeplJobId String?
   deeplResult String?
   deeplItems Int @default(0)
@@ -775,4 +780,23 @@ model TranslationWorkspaceEvent {
 
   @@index([shopId, kind, workId, id])
   @@index([shopId, id])
+}
+
+model ThemeAutomationAttempt {
+  id String @id @default(cuid())
+  shopId String
+  runId String
+  draftId String
+  resourceGid String
+  fieldKey String
+  sourceDigest String
+  targetLocale String
+  characters Int
+  status String @default("RESERVED")
+  createdAt DateTime @default(now())
+  finishedAt DateTime?
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  run AutomationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  @@unique([runId, resourceGid, fieldKey])
+  @@index([shopId, targetLocale, createdAt])
 }

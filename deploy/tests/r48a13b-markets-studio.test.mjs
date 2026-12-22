@@ -31,10 +31,10 @@ test('13B live reads and sync stay distinct; failed reads clear stale snapshot',
  assert.match(ui,/reconciles metaobject webhook subscriptions/);
  assert.match(ui,/aria-busy=\{loading\|\|syncing\}/);
 });
-test('13B merchant labels omit release codes; schedule still excludes themes',()=>{
+test('13B merchant labels omit release codes; themes require separate consent',()=>{
  const jsx=route.slice(route.indexOf('export default function Index'));
  assert.doesNotMatch(jsx,/\b11[FG]\b/);
- assert.match(jsx,/I temi Shopify non sono inclusi nella pianificazione automatica/);
+ assert.match(jsx,/Consenso separato per il tema pubblicato selezionato/);
  assert.match(jsx,/automationTypes\.includes\('THEME'\)/);
  assert.match(jsx,/autoApprove:automationAutoApprove, autoApproveStrict:true, autoPublish:automationAutoPublish/);
 });

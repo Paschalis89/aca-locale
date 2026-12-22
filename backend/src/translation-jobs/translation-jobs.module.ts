@@ -22,6 +22,7 @@ import { TranslationJobsService } from './translation-jobs.service.js';
 
 import { TranslationQueueService } from './translation-queue.service.js';
 import { TranslationAutomationMonitorService } from './translation-automation-monitor.service.js';
+import { ThemeAutomationService } from './theme-automation.service.js';
 import { AutomationPolicyService } from './automation-policy.service.js';
 import { AutomaticApprovalService } from './automatic-approval.service.js';
 
@@ -44,7 +45,7 @@ import { SeoStudioService } from "./seo-studio.service.js";
 
   controllers: [TranslationJobsController, ThemeTranslationDraftsController, WorkspaceLifecycleController, SeoStudioController],
 
-  providers: [TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, AutomationPolicyService, AutomaticApprovalService, ThemeTranslationDraftsService, ThemeDraftTranslationService, ThemeAiReviewService, WorkspaceLifecycleService, SeoStudioService],
+  providers: [TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, AutomationPolicyService, ThemeAutomationService, AutomaticApprovalService, ThemeTranslationDraftsService, ThemeDraftTranslationService, ThemeAiReviewService, WorkspaceLifecycleService, SeoStudioService],
 
   exports: [TranslationJobsService, TranslationQueueService],
 })

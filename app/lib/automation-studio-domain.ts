@@ -1,4 +1,4 @@
-export type Actor = "MANUAL"|"AUTOMATIC"|"RECONCILED"|"UNKNOWN";
+export type Actor = "MANUAL"|"AUTOMATIC"|"RECONCILED"|"UNKNOWN"|"MIXED";
 export type ItemProvenance={approvedAt?:string|null;publishedAt?:string|null;humanReviewedAt?:string|null;publicationActor?:string|null;approvalDecision?:{decision:string;reason:string;createdAt:string}|null;publicationDecision?:{decision:string;updatedAt:string}|null};
 export function approvalActor(item:ItemProvenance):Actor|null {
   if(!item.approvedAt)return null;
@@ -24,4 +24,12 @@ export function dayBoundary(day:string,exclusiveEnd=false):string{
   if(date.getFullYear()!==Number(match[1])||date.getMonth()!==Number(match[2])-1||date.getDate()!==Number(match[3]))throw new Error('Invalid date');
   if(exclusiveEnd)date.setDate(date.getDate()+1);
   return date.toISOString();
+}
+
+export function themeFieldOrigin(field:{creationOrigin?:string}):'MANUAL'|'AUTOMATIC' {
+  return field.creationOrigin==='AUTOMATIC'?'AUTOMATIC':'MANUAL';
+}
+export function themeDraftOrigin(fields:{creationOrigin?:string}[]):'MANUAL'|'AUTOMATIC'|'MIXED' {
+  const count=fields.filter(f=>themeFieldOrigin(f)==='AUTOMATIC').length;
+  return count===0?'MANUAL':count===fields.length?'AUTOMATIC':'MIXED';
 }

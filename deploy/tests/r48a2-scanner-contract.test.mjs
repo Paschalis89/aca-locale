@@ -7,8 +7,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const source = readFileSync(resolve(root, 'app/routes/app._index.tsx'), 'utf8');
 const scanner = source.slice(source.indexOf('{activeTab === "scanner" && scannerMode==="STORE" ? ('), source.indexOf('{activeTab === "jobs" ? ('));
 
-test('Theme list is fetched on entering Scanner or Settings without changing a permission', () => {
-  assert.match(source, /\(activeTab === "settings" \|\| activeTab === "scanner"\)[^}]*loadShopifyThemeInventory/s);
+test('Theme list is fetched on entering Scanner, Settings or Automations without changing a permission', () => {
+  assert.match(source, /\(activeTab === "settings" \|\| activeTab === "scanner" \|\| activeTab === "automations"\)[^}]*loadShopifyThemeInventory/s);
   assert.match(scanner, /shopifyThemes\?\.access === "AVAILABLE" \? shopifyThemes\.themes\.map/);
   assert.match(scanner, /shopifyThemes\?\.access === "SCOPE_REQUIRED"/);
   assert.match(scanner, /read_themes/);

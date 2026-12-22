@@ -307,7 +307,11 @@ export class TranslationJobsService {
             createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } } },
           select: { sourceValue: true },
         });
-        const reserved = previous.reduce((total, item) => total + item.sourceValue.length, 0);
+        const themeReserved = await tx.themeAutomationAttempt.aggregate({
+          where:{shopId:shop.id,targetLocale,createdAt:{gte:new Date(Date.now()-24*60*60*1000)}},
+          _sum:{characters:true},
+        });
+        const reserved = previous.reduce((total, item) => total + item.sourceValue.length, 0) + (themeReserved._sum.characters??0);
         const available = Math.min(internalAutomation.perRunCharacterLimit,
           Math.max(0, internalAutomation.dailyCharacterLimit - reserved));
         let admitted = 0;

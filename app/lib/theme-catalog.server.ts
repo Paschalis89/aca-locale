@@ -1,6 +1,6 @@
 import {createHash} from "node:crypto";
 import {MAX_THEME_EVIDENCE} from "./theme-coverage-evidence";
-import { belongsToTheme, classifyThemeField, countFields, type DraftIndex, type ThemeOriginal, type ThemeTarget, type ThemeCategory } from "./theme-studio-domain";
+import { belongsToTheme, classifyThemeField, excludedReason, countFields, type DraftIndex, type ThemeOriginal, type ThemeTarget, type ThemeCategory } from "./theme-studio-domain";
 import { parseThemeResourceId } from "./theme-resource-identity";
 
 export const THEME_CATALOG_PAGE_SIZE = 25;
@@ -42,7 +42,11 @@ function validatedContent(node:any){
 function sourceSignature(f:ThemeOriginal){
   return createHash("sha256").update(JSON.stringify([f.key,f.type,f.locale,f.value])).digest("hex");
 }
-function summarize(node: any, themeNumericId: string, drafts: Map<string, DraftIndex>, detail: boolean, evidence?:string[]) {
+export function automationCandidate(field:ThemeOriginal, targets:ThemeTarget[]){
+  return !excludedReason(field)&&field.value!.length<=2000&&!targets.some(t=>t.key===field.key)
+    ? {key:field.key,digest:field.digest,characters:field.value!.length}:null;
+}
+function summarize(node: any, themeNumericId: string, drafts: Map<string, DraftIndex>, detail: boolean, evidence?:string[], automation=false) {
   const category = belongsToTheme(node?.resourceId ?? "", themeNumericId);
   if (!category) throw new Error("Incomplete or out-of-scope theme resource.");
   const {originals,targets}=validatedContent(node);
@@ -51,7 +55,8 @@ function summarize(node: any, themeNumericId: string, drafts: Map<string, DraftI
   if(evidence)for(const [i,field] of fields.entries())if(field.status!=="EXCLUDED"&&evidence.length<=MAX_THEME_EVIDENCE)evidence.push(sourceSignature(originals[i]!));
   return { resourceId: node.resourceId as string, category, counts: countFields(fields),
     draft: draft ? { id: draft.id, status: draft.status, archived: draft.archived } : null,
-    ...(detail ? { fields } : {}) };
+    ...(detail ? { fields } : {}),
+    ...(automation ? { candidates: originals.flatMap(f=>{const candidate=automationCandidate(f,targets);return candidate?[candidate]:[];}) } : {}) };
 }
 
 /** Discover by category, then load full text ONLY for verified IDs of the selected theme.
@@ -60,7 +65,7 @@ function summarize(node: any, themeNumericId: string, drafts: Map<string, DraftI
  */
 export async function scanThemeCatalogPage(admin: any, input: {
   themeId: string; numericId: string; locale: string; category: ThemeCategory; after: string|null;
-  drafts: Map<string, DraftIndex>; includeEvidence?:boolean;
+  drafts: Map<string, DraftIndex>; includeEvidence?:boolean; automation?:boolean;
 }) {
   const { themeId, numericId, locale, category, after, drafts } = input;
   const data = await query(admin, `#graphql
@@ -103,7 +108,7 @@ export async function scanThemeCatalogPage(admin: any, input: {
     for (const node of result.nodes) {
       if (!ids.includes(node?.resourceId) || returned.has(node.resourceId)) throw new Error("Unexpected scoped detail result.");
       returned.add(node.resourceId);
-      resources.push(summarize(node,numericId,drafts,false,evidence));
+      resources.push(summarize(node,numericId,drafts,false,evidence,input.automation));
     }
     if (result.nextCursor || returned.size !== ids.length) throw new Error("Missing scoped theme details.");
   }
@@ -159,4 +164,34 @@ export async function readThemeParentEvidence(admin:any,themeId:string,locale:st
     if(eligible<=MAX_THEME_EVIDENCE)signatures.push(sourceSignature(field));
   }
   return {parentFields:originals.length,eligible,excluded:originals.length-eligible,signatures:eligible<=MAX_THEME_EVIDENCE?signatures:null};
+}
+
+
+// Internal, fresh attestation: full source never comes from browser previews.
+export async function assertAutomationTheme(admin:any,themeId:string){
+  const gid='gid://shopify/OnlineStoreTheme/'+themeId;
+  const data=await query(admin,`#graphql
+    query AcaThemeAutomationIdentity($id:ID!){theme(id:$id){id role} shopLocales{locale primary published}}
+  `,{id:gid});
+  if(data.theme?.id!==gid||data.theme.role!=='MAIN'||!Array.isArray(data.shopLocales)||
+    !data.shopLocales.some((l:any)=>l.locale==='it'&&l.primary===true)||
+    !data.shopLocales.some((l:any)=>l.locale==='en'&&l.published===true))
+      throw new Error('Configured published theme or IT → EN locale unavailable.');
+  return gid;
+}
+export async function verifyAutomationField(admin:any,themeId:string,resourceGid:string,key:string,digest:string){
+  if(!belongsToTheme(resourceGid,themeId))throw new Error('Resource outside theme.');
+  const gid=await assertAutomationTheme(admin,themeId);
+  const data=await query(admin,`#graphql
+    query AcaThemeAutomationVerify($id:ID!,$resourceId:ID!){
+      theme(id:$id){id role}
+      translatableResource(resourceId:$resourceId){resourceId translatableContent{key value type locale digest}
+        translations(locale:"en"){key value outdated market{id}}}
+    }
+  `,{id:gid,resourceId:resourceGid});
+  if(data.theme?.id!==gid||data.theme.role!=='MAIN'||data.translatableResource?.resourceId!==resourceGid)throw new Error('Theme identity changed.');
+  const {originals,targets}=validatedContent(data.translatableResource);
+  const field=originals.find(f=>f.key===key&&f.digest===digest);
+  if(!field||!automationCandidate(field,targets))return null;
+  return {key,digest,sourceValue:field.value!,contentType:/<\/?[a-z][^>]*>/i.test(field.value!)?'HTML':'TEXT'};
 }

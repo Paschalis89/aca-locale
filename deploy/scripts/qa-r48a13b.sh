@@ -8,7 +8,7 @@ docker exec aca-locale-web sh -ec '
     grep -R -l -F "$marker" build/client/assets
   done
   grep -R -l -F "Sincronizza ACA" build/client/assets
-  grep -R -l -F "I temi Shopify non sono inclusi nella pianificazione automatica" build/client/assets
+  grep -R -l -F "Consenso separato per il tema pubblicato selezionato" build/client/assets
 '
 bash deploy/scripts/qa-r48a13a.sh
 echo '[PASS] 13B QA tecnica in sola lettura. Verificare Mercati, Lingue e Regole in Shopify Admin.'
