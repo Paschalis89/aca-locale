@@ -102,7 +102,7 @@ test('12W route uses exact field navigation and keeps canonical draft POST separ
   assert.match(index,/new URLSearchParams\(\{id:requested\}\)/);
   assert.match(index,/exact.id!==requested/);
   assert.match(index,/requestId!==themeDraftRequest.current/);
-  assert.match(index,/selectedThemeJob.selectedFields.filter\(field=>themeJobFocus\?\.draftId!==selectedThemeJob.id\|\|themeJobFocus.key===field.key\)/);
+  assert.match(index,/draft.selectedFields.filter\(field=>themeJobFocus\?\.draftId!==draft.id\|\|themeJobFocus.key===field.key\)/);
   assert.match(index,/Mostra tutti i campi/);
   assert.match(css,/\.aca-ts-resource-row\{/);assert.match(css,/\.aca-ts-field-group\{/);
 });

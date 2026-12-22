@@ -1,3 +1,11 @@
+## R4.8A.12X — Unified Jobs Workspace
+
+- Full-width shared list for store and theme jobs, a separate detail view, common filters by type, locale, creation origin and editorial state, and a single new-work entry point.
+- Read-only shop-scoped resource title summaries for all standard jobs (not just recently hydrated details); group detail fields by exact resource identity, show Shopify links once per resource, preserve explicit field focus from Scan.
+- Distinguish processing from editorial lifecycle: translated/processed fields, review, approved, published, rejected/discarded, failed and pending. Do not mark a work concluded just because translation execution completed.
+- Keep existing creation, QA product scope, DeepL next-field, retry/resume/cancel, contextual AI review, archive/restore and manual approval/publication paths. No change to payment, automation, provider or Shopify write behavior.
+- Add lifecycle, resource summarization and navigation contract coverage; no new dependencies or database migrations.
+
 ## R4.8A.12W.1 — Theme Studio Refinement
 
 - Keep theme translations directly under the store scanner; move file inventory, parent/nested audit and the global explorer into Settings → Developer diagnostics (read-only). Diagnostic filters are independent of operational store scans.

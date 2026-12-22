@@ -21,11 +21,11 @@ test('standard and theme discard use guarded state transitions and never affect 
   assert.match(read('app/routes/api.shopify.theme-drafts.ts'),/"PUBLISHED", "DISCARDED"/);
   assert.match(read('backend/src/translation-human-review/translation-human-review.service.ts'),/status: item.status,\s*updatedAt: item.updatedAt,\s*approvedAt: null,\s*publishedAt: null/);
 });
-test('job selections follow current filters and explicit review destinations',()=>{
-  assert.match(ui,/filteredJobs.find\(job=>job.id===selectedJobId\)/);
-  assert.match(ui,/filteredThemeDrafts.find\(draft => draft.id === selectedThemeDraftId\)/);
+test('job detail uses exact identity independent of filters and preserves explicit review destinations',()=>{
+  assert.match(ui,/jobs.find\(job=>job.id===selectedJobId\)/);
+  assert.match(ui,/themeDrafts.find\(draft=>draft.id===selectedThemeDraftId\)/);
   assert.match(ui,/openStandardReview\(id,undefined,status\):openThemeReview\(id,status\)/);
-  assert.match(ui,/isArchived\("STANDARD",entry.id\)/);
+  assert.match(ui,/isArchived\(entry.kind,entry.id\)/);
   assert.match(ui,/kind==="THEME"\)\.map\(\(\{status,count\}\)/);
   assert.match(ui,/reviewStatus === "REJECTED" && field.itemStatus === "DISCARDED"/);
   assert.match(ui,/Raggruppa per contenuto \(pagina corrente\)/);

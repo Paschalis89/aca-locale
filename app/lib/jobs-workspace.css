@@ -1,0 +1,71 @@
+.aca-jx {display:grid;gap:16px;min-width:0;color:#20324a}
+.aca-jx-list,.aca-jx-detail{display:grid;gap:16px;min-width:0}
+.aca-jx-panel{border:1px solid #ddd8cc;border-radius:14px;background:#fff;padding:22px;min-width:0}
+.aca-jx-toolbar,.aca-jx-detail-heading,.aca-jx-resource-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.aca-jx-toolbar h2,.aca-jx-toolbar h3,.aca-jx-detail-heading h2{color:#133c99;margin:0;font-size:20px}
+.aca-jx-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.aca-jx-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.aca-jx-kpis button{display:grid;text-align:left;gap:8px;border:1px solid #ddd8cc;border-top:4px solid #133c99;border-radius:12px;background:#fff;padding:16px;color:#20324a;cursor:pointer;font:inherit}
+.aca-jx-kpis button:nth-child(2){border-top-color:#f99f46}
+.aca-jx-kpis button:nth-child(3),.aca-jx-kpis button:nth-child(4){border-top-color:#28b58d}
+.aca-jx-kpis button:disabled{cursor:default}
+.aca-jx-kpis button span{font-size:13px;font-weight:600}
+.aca-jx-kpis button strong{font-size:25px;color:#133c99;line-height:1.15}
+.aca-jx-filters{display:grid;grid-template-columns:minmax(200px,2fr) repeat(4,minmax(116px,1fr));align-items:end;gap:12px;margin:20px 0 12px}
+.aca-jx-count{font-size:12px;color:#667085;margin:12px 0}
+.aca-jx-rows{display:grid;gap:10px}
+.aca-jx-row{display:grid;grid-template-columns:minmax(220px,1.3fr) minmax(210px,1fr) minmax(140px,auto);align-items:center;gap:24px;padding:17px;border:1px solid #ddd8cc;border-radius:11px;background:#fff}
+.aca-jx-row:hover{border-color:#9bafd6}
+.aca-jx-kind{color:#133c99;background:#eef3ff;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700;display:inline-block}
+.aca-jx-identity h3{margin:8px 0 5px;font-size:15px;line-height:1.35;overflow-wrap:anywhere}
+.aca-jx-identity>span:last-child,.aca-jx-detail-heading p{color:#667085;font-size:12px;margin:5px 0 0}
+.aca-jx-row-actions{display:flex;flex-direction:column;align-items:flex-end;gap:9px}
+.aca-jx-row-actions .aca-btn{min-width:132px}
+.aca-jx-badge{font-size:12px;font-weight:700;display:inline-block;white-space:nowrap;border-radius:999px;padding:6px 10px;background:#f5f3e9;color:#20324a}
+.aca-jx-badge-active,.aca-jx-badge-publish{background:#eef3ff;color:#133c99}
+.aca-jx-badge-review,.aca-jx-badge-pending{background:#fff1e3;color:#93500d}
+.aca-jx-badge-done{background:#eaf8f3;color:#18845f}
+.aca-jx-badge-attention{background:#fceeed;color:#b44242}
+.aca-jx-progress{min-width:0;display:grid;gap:8px}
+.aca-jx-progress-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}
+.aca-jx-progress-head>span{font-variant-numeric:tabular-nums;color:#667085}
+.aca-jx-track{display:flex;height:8px;background:#e6e1d6;border-radius:10px;overflow:hidden}
+.aca-jx-track span{height:100%;display:block}
+.aca-jx-segment-pending{background:#dcd8cb}
+.aca-jx-segment-review{background:#f99f46}
+.aca-jx-segment-approved{background:#133c99}
+.aca-jx-segment-published{background:#28b58d}
+.aca-jx-segment-discarded{background:#97a0ad}
+.aca-jx-segment-failed{background:#b44242}
+.aca-jx-progress-labels{display:flex;gap:5px 11px;flex-wrap:wrap;color:#667085;font-size:11px}
+.aca-jx-progress-labels span{display:inline-flex;align-items:center;gap:4px}
+.aca-jx-progress-labels i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.aca-jx-pagination{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:12px;font-size:12px;margin:14px 0}
+.aca-jx-pagination>span:first-child{margin-right:auto;color:#667085}
+.aca-jx-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px}
+.aca-jx-choices button{border:1px solid #ddd8cc;background:#f5f3e9;border-radius:12px;padding:24px;text-align:left;display:grid;gap:12px;color:#20324a;font:inherit;cursor:pointer}
+.aca-jx-choices button:hover,.aca-jx-kpis button:not(:disabled):hover{border-color:#133c99}
+.aca-jx-choices button strong,.aca-jx-choices button b{color:#133c99}
+.aca-jx-choices button span{font-size:13px}
+.aca-jx-detail-heading h2{margin-top:9px;overflow-wrap:anywhere}
+.aca-jx-detail .aca-jx-panel>.aca-jx-progress{margin:20px 0}
+.aca-jx-detail-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.aca-jx-detail .aca-jx-toolbar select{max-width:245px}
+.aca-jx-resource{border:1px solid #ddd8cc;border-radius:12px;overflow:hidden;margin-top:14px}
+.aca-jx-resource-head{padding:14px 16px;background:#f5f3e9}
+.aca-jx-resource-head span{font-size:11px;color:#667085}
+.aca-jx-resource-head h4{margin:4px 0;font-size:15px;overflow-wrap:anywhere}
+.aca-jx-field{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,auto) minmax(140px,auto);align-items:center;gap:9px 16px;border-top:1px solid #e8e4da;padding:14px 16px}
+.aca-jx-field-main{display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
+.aca-jx-field-main small{display:flex;flex-wrap:wrap;align-items:center;gap:5px;color:#667085}
+.aca-jx-field-action{text-align:right}
+.aca-jx-field .aca-jx-error,.aca-jx-field .aca-jx-technical{grid-column:1/-1}
+.aca-jx-error{margin:0;color:#b44242;font-size:12px;overflow-wrap:anywhere}
+.aca-jx-technical{font-size:12px;color:#667085;margin:12px 0 0;overflow-wrap:anywhere}
+.aca-jx-technical summary{color:#133c99;cursor:pointer;font-weight:600}
+.aca-jx-technical[open]>*:not(summary){margin-top:6px}
+.aca-jx-field .aca-jx-technical{margin:0}
+@media(max-width:1100px){.aca-jx-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.aca-jx-filters>:first-child{grid-column:1/-1}.aca-jx-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}.aca-jx-row-actions{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:flex-end}}
+@media(max-width:720px){.aca-jx-panel{padding:14px}.aca-jx-kpis,.aca-jx-detail-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.aca-jx-row,.aca-jx-choices{grid-template-columns:1fr}.aca-jx-row-actions{justify-content:space-between;flex-wrap:wrap}.aca-jx-field{grid-template-columns:minmax(0,1fr) auto}.aca-jx-field-action{grid-column:1/-1}.aca-jx-filters{grid-template-columns:1fr}.aca-jx-toolbar select{max-width:100%}}
+
+.aca-jx-resource-names{font-size:12px;color:#667085;margin:0 0 6px;overflow-wrap:anywhere;line-height:1.35}

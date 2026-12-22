@@ -780,14 +780,26 @@ export class TranslationJobsService {
       throw new NotFoundException('Shop is not registered.');
     }
 
-    return this.prisma.translationJob.findMany({
-      where: {
-        shopId: shop.id,
-      },
-
-      orderBy: {
-        createdAt: 'desc',
-      },
+    // Lightweight identity for every job, not just the first page of detailed jobs.
+    // Read only the title of each resource; never return its body/translation here.
+    const jobs = await this.prisma.translationJob.findMany({
+      where: { shopId: shop.id },
+      orderBy: { createdAt: 'desc' },
+      include: { items: { where: { field: { resource: { shopId: shop.id } } }, select: { field: { select: { resource: { select: {
+        resourceType: true, shopifyResourceId: true,
+        fields: { where: { key: 'title', deletedAt: null }, select: { sourceValue: true }, take: 1 },
+      } } } } } } },
+    });
+    return jobs.map(({ items, ...job }) => {
+      const resourceSummary = new Map<string, { resourceId: string; resourceType: string; title: string | null }>();
+      for (const item of items) {
+        const resource = item.field.resource;
+        if (!resourceSummary.has(resource.shopifyResourceId)) resourceSummary.set(resource.shopifyResourceId, {
+          resourceId: resource.shopifyResourceId, resourceType: resource.resourceType,
+          title: resource.fields[0]?.sourceValue?.trim().slice(0, 300) || null,
+        });
+      }
+      return { ...job, resourceSummary: [...resourceSummary.values()] };
     });
   }
 

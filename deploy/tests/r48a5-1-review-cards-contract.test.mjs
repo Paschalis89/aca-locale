@@ -21,7 +21,7 @@ test('Long keys and GIDs wrap without forcing horizontal scrolling', () => {
 test('Theme rows expose separate validation and DeepL metadata', () => {
   assert.match(src, /field.validationPassed===true\?"PASS"/);
   assert.match(src, /Bozza tema Shopify/);
-  assert.match(src, /field.itemStatus \?\? "PENDING"/);
+  assert.match(src, /field.itemStatus\s*\?\?\s*"PENDING"/);
 });
 test('Theme review approval and publication remain separate', () => {
   assert.match(src, /reviewThemeDraftField\(selectedThemeReview.draft.id/);
