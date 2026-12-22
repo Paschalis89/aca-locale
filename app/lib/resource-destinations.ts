@@ -85,57 +85,93 @@ function segment(item: Handle | undefined, translated: boolean) {
     : null;
 }
 
+export type PreviewUnavailableReason =
+  | "RESOURCE_UNAVAILABLE"
+  | "PRODUCT_NO_ONLINE_STORE_URL"
+  | "RESOURCE_NOT_PUBLISHED"
+  | "LOCALE_UNAVAILABLE"
+  | "LOCALE_UNPUBLISHED"
+  | "MARKET_DATA_UNAVAILABLE"
+  | "MARKET_URL_UNAVAILABLE"
+  | "HANDLE_UNAVAILABLE"
+  | "LOCALE_URL_AMBIGUOUS";
+export type StorefrontPreview = { links: Destination[]; reason: PreviewUnavailableReason | null };
+
 // Resolve only from authenticated Shopify data. Never invent locale prefixes or use a draft value.
-export function storefrontDestinations(
+// A reason describes why we could not construct a verified TARGET-language link, even when
+// the original-language link remains available. It is not proof of the resource's live HTTP status.
+export function resolveStorefrontPreview(
   data: ResourceData,
   gid: string,
   target: string,
-): Destination[] {
+): StorefrontPreview {
   const identity = resourceIdentity(gid);
   const node = data.node;
-  if (
-    !identity ||
-    identity.theme ||
-    !node ||
-    node.id !== gid ||
-    node.__typename !== identity.kind
-  )
-    return [];
+  const unavailable = (reason: PreviewUnavailableReason): StorefrontPreview => ({ links: [], reason });
+  if (!identity || identity.theme || !node || node.id !== gid || node.__typename !== identity.kind)
+    return unavailable("RESOURCE_UNAVAILABLE");
   const kind = identity.kind;
   if (kind === "Product" && !safeRoot(node.onlineStoreUrl ?? undefined))
-    return [];
+    return unavailable("PRODUCT_NO_ONLINE_STORE_URL");
   if ((kind === "Article" || kind === "Page") && node.isPublished !== true)
-    return [];
+    return unavailable("RESOURCE_NOT_PUBLISHED");
+
   const output = new Map<string, Destination>();
+  const targetLanguage = data.shopLocales?.find(language => language.locale === target);
+  let reason: PreviewUnavailableReason | null = targetLanguage
+    ? targetLanguage.published ? "MARKET_URL_UNAVAILABLE" : "LOCALE_UNPUBLISHED"
+    : "LOCALE_UNAVAILABLE";
   for (const language of data.shopLocales ?? []) {
-    if (
-      !language.published ||
-      (!language.primary && language.locale !== target)
-    )
-      continue;
+    if (!language.published || (!language.primary && language.locale !== target)) continue;
+    const isTarget = language.locale === target;
     const slug = segment(node, !language.primary);
     const blog = segment(node.blog, !language.primary);
-    if (!slug || (kind === "Article" && !blog)) continue;
-    const path =
-      kind === "Article"
-        ? "blogs/" + blog + "/" + slug
-        : kind === "Blog"
-          ? "blogs/" + slug
-          : routes[kind] + "/" + slug;
+    if (!slug || (kind === "Article" && !blog)) {
+      if (isTarget) reason = "HANDLE_UNAVAILABLE";
+      continue;
+    }
+    const path = kind === "Article" ? "blogs/" + blog + "/" + slug
+      : kind === "Blog" ? "blogs/" + slug : routes[kind] + "/" + slug;
     const roots = (data.markets?.nodes ?? [])
-      .filter((m) => m.status === "ACTIVE")
-      .flatMap((m) => m.webPresences.nodes.flatMap((p) => p.rootUrls))
-      .filter((root) => root.locale === language.locale)
-      .map((r) => safeRoot(r.url));
+      .filter(m => m.status === "ACTIVE")
+      .flatMap(m => m.webPresences.nodes.flatMap(p => p.rootUrls))
+      .filter(root => root.locale === language.locale)
+      .map(r => safeRoot(r.url));
     if (language.primary && !roots.some(Boolean))
       roots.push(safeRoot(data.shop?.primaryDomain.url));
+    if (isTarget && !roots.some(Boolean))
+      reason = data.markets ? "MARKET_URL_UNAVAILABLE" : "MARKET_DATA_UNAVAILABLE";
     for (const root of roots) {
       if (!root) continue;
       const url = root + "/" + path;
       if (!output.has(url)) output.set(url, { locale: language.locale, url });
+      else if (isTarget && output.get(url)?.locale !== target) reason = "LOCALE_URL_AMBIGUOUS";
     }
   }
-  return [...output.values()];
+  const links = [...output.values()];
+  return { links, reason: links.some(link => link.locale === target) ? null : reason };
+}
+
+/** Backward-compatible URL-only helper used by existing callers/tests. */
+export function storefrontDestinations(data: ResourceData, gid: string, target: string): Destination[] {
+  return resolveStorefrontPreview(data, gid, target).links;
+}
+
+export function previewUnavailableMessage(reason: string | null | undefined, it: boolean): string {
+  const messages: Record<PreviewUnavailableReason, [string,string]> = {
+    RESOURCE_UNAVAILABLE: ["Shopify non ha restituito la risorsa richiesta. Verifica che esista ancora e sia accessibile.", "Shopify did not return the requested resource. Check that it still exists and is accessible."],
+    PRODUCT_NO_ONLINE_STORE_URL: ["Shopify non restituisce un URL pubblico per questo prodotto. Verifica la sua disponibilità sul canale Negozio online.", "Shopify did not return a public URL for this product. Check its availability on the Online Store channel."],
+    RESOURCE_NOT_PUBLISHED: ["La risorsa non risulta pubblicata sul negozio online.", "The resource is not reported as published to the online store."],
+    LOCALE_UNAVAILABLE: ["La lingua selezionata non compare tra quelle restituite da Shopify.", "The selected language was not returned by Shopify."],
+    LOCALE_UNPUBLISHED: ["La lingua selezionata non risulta pubblicata su Shopify.", "The selected language is not reported as published on Shopify."],
+    MARKET_DATA_UNAVAILABLE: ["Shopify non ha restituito i dati dei mercati necessari per verificare l'indirizzo di questa lingua.", "Shopify did not return the market data needed to verify the URL for this language."],
+    MARKET_URL_UNAVAILABLE: ["Nessun indirizzo pubblico verificabile per questa lingua nei mercati attivi restituiti da Shopify.", "No verifiable public URL for this language in the active markets returned by Shopify."],
+    HANDLE_UNAVAILABLE: ["Shopify non ha restituito un percorso valido per questa risorsa nella lingua selezionata.", "Shopify did not return a valid path for this resource in the selected language."],
+    LOCALE_URL_AMBIGUOUS: ["Lo stesso indirizzo risulta associato a più lingue. Non è possibile verificare un'anteprima distinta per la lingua selezionata.", "The same URL is associated with multiple languages. A distinct preview for the selected language could not be verified."],
+  };
+  const entry = reason && Object.prototype.hasOwnProperty.call(messages,reason)
+    ? messages[reason as PreviewUnavailableReason] : undefined;
+  return entry?.[it ? 0 : 1] ?? (it ? "Anteprima pubblica non disponibile per la lingua selezionata." : "No public preview for the selected language.");
 }
 
 export type PreviewGroup = { locale: string; links: Array<Destination & { label: string }> };

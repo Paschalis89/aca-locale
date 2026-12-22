@@ -5,6 +5,8 @@ import {
   storefrontDestinations,
   groupStorePreviews,
   previewLanguageName,
+  resolveStorefrontPreview,
+  previewUnavailableMessage,
 } from "./resource-destinations.ts";
 const gid = "gid://shopify/Article/123";
 const handle = (handle, en) => ({
@@ -154,4 +156,61 @@ test("12V.1 ignores invalid unsafe preview entries and does not manufacture alte
     {locale:"en",url:"https://example.test/blogs/a/b?secret=1"},null,
   ],gid),[]);
   assert.deepEqual(groupStorePreviews([],gid),[]);
+});
+
+test("12X.1 diagnoses a product without a public URL and never invents previews",()=>{
+  const s=sample();
+  const id="gid://shopify/Product/123";
+  Object.assign(s.node,{id,__typename:"Product",onlineStoreUrl:null});
+  assert.deepEqual(resolveStorefrontPreview(s,id,"en"),{links:[],reason:"PRODUCT_NO_ONLINE_STORE_URL"});
+  s.node.onlineStoreUrl="https://shop.example/products/ceramica";
+  const result=resolveStorefrontPreview(s,id,"en");
+  assert.deepEqual(result,{links:[
+    {locale:"it",url:"https://shop.example/products/ceramica"},
+    {locale:"en",url:"https://us.example/en-us/products/ceramics"}
+  ],reason:null});
+  s.node.onlineStoreUrl="javascript:alert(1)";
+  assert.deepEqual(resolveStorefrontPreview(s,id,"en"),{links:[],reason:"PRODUCT_NO_ONLINE_STORE_URL"});
+});
+
+test("12X.1 distinguishes missing resources and unpublished content",()=>{
+  for(const [mutate,reason] of [
+    [s=>s.node=null,"RESOURCE_UNAVAILABLE"],
+    [s=>s.node.id+="4","RESOURCE_UNAVAILABLE"],
+    [s=>s.node.isPublished=false,"RESOURCE_NOT_PUBLISHED"],
+  ]){
+    const s=sample();mutate(s);
+    assert.deepEqual(resolveStorefrontPreview(s,gid,"en"),{links:[],reason});
+  }
+});
+
+test("12X.1 explains unavailable target language without suppressing original links",()=>{
+  for(const [mutate,reason] of [
+    [s=>s.shopLocales.pop(),"LOCALE_UNAVAILABLE"],
+    [s=>s.shopLocales[1].published=false,"LOCALE_UNPUBLISHED"],
+    [s=>s.markets=undefined,"MARKET_DATA_UNAVAILABLE"],
+    [s=>s.markets.nodes[0].status="DRAFT","MARKET_URL_UNAVAILABLE"],
+    [s=>s.markets.nodes[0].webPresences.nodes[0].rootUrls[0].url="javascript:void(0)","MARKET_URL_UNAVAILABLE"],
+    [s=>s.node.translations[0].value="../escape","HANDLE_UNAVAILABLE"],
+  ]){
+    const s=sample();mutate(s);
+    assert.deepEqual(resolveStorefrontPreview(s,gid,"en"),{
+      links:[{locale:"it",url:"https://shop.example/blogs/storie/ceramica"}],reason
+    });
+  }
+});
+test("12X.1 detects duplicate public URL when it cannot identify a distinct target preview",()=>{
+  const s=sample();
+  s.node.translations=[];s.node.blog.translations=[];
+  s.markets.nodes[0].webPresences.nodes[0].rootUrls[0].url="https://shop.example/";
+  assert.deepEqual(resolveStorefrontPreview(s,gid,"en"),{
+    links:[{locale:"it",url:"https://shop.example/blogs/storie/ceramica"}],reason:"LOCALE_URL_AMBIGUOUS"
+  });
+});
+test("12X.1 localized diagnostics never display unknown reason payloads",()=>{
+  assert.match(previewUnavailableMessage("PRODUCT_NO_ONLINE_STORE_URL",true),/Negozio online/);
+  assert.match(previewUnavailableMessage("PRODUCT_NO_ONLINE_STORE_URL",false),/Online Store/);
+  assert.match(previewUnavailableMessage("LOCALE_UNPUBLISHED",true),/lingua selezionata/);
+  assert.equal(previewUnavailableMessage("constructor",false),"No public preview for the selected language.");
+  assert.equal(previewUnavailableMessage(null,true),"Anteprima pubblica non disponibile per la lingua selezionata.");
 });

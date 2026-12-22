@@ -6,6 +6,7 @@ import {
   resourceIdentity,
   groupStorePreviews,
   previewLanguageName,
+  previewUnavailableMessage,
   type Destination,
 } from "./resource-destinations";
 import { reviewFieldTitle } from "./review-studio";
@@ -54,6 +55,7 @@ export function ResourceLinks({
   const [results, setResults] = useState<{
     key: string;
     links?: Destination[];
+    reason?: string | null;
     error?: boolean;
   } | null>(null);
   const key = JSON.stringify([shop, id, locale]);
@@ -78,12 +80,12 @@ export function ResourceLinks({
         false,
       );
       if (!Array.isArray(data.links)) throw new Error();
-      if (seq === sequence.current) setResults({ key, links: data.links });
+      if (seq === sequence.current) setResults({ key, links: data.links, reason: typeof data.reason === "string" ? data.reason : null });
     } catch {
       if (seq === sequence.current) setResults({ key, error: true });
     }
   }
-  // The new store results keep the two actions in place. Only their disclosure
+  // Store results and job details keep the two actions in place. Only their disclosure
   // opens below; fresh links still come from the same authenticated read endpoint.
   if(compact&&!theme){
     const groups=groupStorePreviews(current?.links??[],id);
@@ -107,13 +109,12 @@ export function ResourceLinks({
         {current?.error?<p role="alert">{it?"Impossibile caricare le anteprime. Premi Aggiorna per riprovare.":"Could not load previews. Press Refresh to retry."}</p>:
           loading||!current?<ScanLoading it={it} title={it?"Caricamento anteprime…":"Loading previews…"}/>:
           <>
-            {!groups.length&&<p>{it?"Nessuna anteprima pubblica disponibile.":"No public preview available."}</p>}
-            <div className="aca-sc-preview-groups">{groups.map(group=><div className="aca-sc-preview-language" key={group.locale}>
+            {groups.length>0&&<div className="aca-sc-preview-groups">{groups.map(group=><div className="aca-sc-preview-language" key={group.locale}>
               <div><b>{previewLanguageName(group.locale,it)}</b><small>{group.locale===locale?(it?"Lingua selezionata":"Selected language"):(it?"Lingua originale":"Original language")}</small></div>
               {group.links.map(link=><a className="aca-sc-preview-link" key={link.url} href={link.url} title={link.url} target="_blank" rel="noopener noreferrer">
                 <span>{link.label}</span><span aria-hidden="true">↗</span></a>)}
-            </div>)}</div>
-            {!groups.some(group=>group.locale===locale)&&<p>{it?"Anteprima pubblica non disponibile per la lingua selezionata.":"No public preview for the selected language."}</p>}
+            </div>)}</div>}
+            {!groups.some(group=>group.locale===locale)&&<p role="status" className="aca-sc-preview-unavailable">{previewUnavailableMessage(current.reason,it)}</p>}
             <small>{it?"I diversi indirizzi possono appartenere a mercati differenti. I link mostrano il negozio pubblico, non le bozze ACA.":"Different addresses may belong to different markets. Links open the public store, not ACA drafts."}</small>
           </>}
       </div>}
@@ -164,10 +165,9 @@ export function ResourceLinks({
                 ? it
                   ? "Sito pubblico · Le bozze restano in ACA. La visibilità dipende dal mercato."
                   : "Public store · Drafts stay in ACA. Visibility depends on the market."
-                : it
-                  ? "Anteprima pubblica non disponibile per la lingua selezionata."
-                  : "No public preview for the selected language."}
+                : previewUnavailableMessage(current.reason,it)}
             </small>
+            <button type="button" className="aca-btn" onClick={()=>void load()}>{it?"Aggiorna anteprima":"Refresh preview"}</button>
           </>
         ) : (
           <button

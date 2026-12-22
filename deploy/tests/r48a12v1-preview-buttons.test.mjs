@@ -19,5 +19,6 @@ test('12V.1 preview disclosure is scoped to the store studio and keeps actions s
   assert.match(ui,/setPreviewKey\(null\)/);
   assert.match(ui,/href=\{link.url\}/);
   assert.match(studio,/<ResourceLinks gid=\{resource.gid\}[^>]* compact\/>/);
-  assert.match(ui,/public preview for the selected language/);
+  assert.match(ui,/previewUnavailableMessage\(current.reason,it\)/);
+  assert.match(read("app/lib/resource-destinations.ts"),/public preview for the selected language/);
 });

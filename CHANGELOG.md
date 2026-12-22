@@ -1,3 +1,9 @@
+## R4.8A.12X.1 — Storefront Preview in Jobs and Archive
+
+- Reuse the full-width store preview disclosure in the unified Jobs workspace and Archive; preserve equal-size actions and support refresh even when no public URL is returned.
+- Return a localized, read-only explanation when Shopify does not provide a verifiable selected-language URL. Keep any available original-language link; never create a guessed URL or publish a resource.
+- No changes to data, jobs, archive status, Shopify publication, automation, paid provider calls, dependencies or migrations.
+
 ## R4.8A.12X — Unified Jobs Workspace
 
 - Full-width shared list for store and theme jobs, a separate detail view, common filters by type, locale, creation origin and editorial state, and a single new-work entry point.

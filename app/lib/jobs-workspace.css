@@ -53,7 +53,7 @@
 .aca-jx-detail .aca-jx-toolbar select{max-width:245px}
 .aca-jx-resource{border:1px solid #ddd8cc;border-radius:12px;overflow:hidden;margin-top:14px}
 .aca-jx-resource-head{padding:14px 16px;background:#f5f3e9}
-.aca-jx-resource-head span{font-size:11px;color:#667085}
+.aca-jx-resource-head>div:first-child>span{font-size:11px;color:#667085}
 .aca-jx-resource-head h4{margin:4px 0;font-size:15px;overflow-wrap:anywhere}
 .aca-jx-field{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,auto) minmax(140px,auto);align-items:center;gap:9px 16px;border-top:1px solid #e8e4da;padding:14px 16px}
 .aca-jx-field-main{display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
@@ -69,3 +69,23 @@
 @media(max-width:720px){.aca-jx-panel{padding:14px}.aca-jx-kpis,.aca-jx-detail-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.aca-jx-row,.aca-jx-choices{grid-template-columns:1fr}.aca-jx-row-actions{justify-content:space-between;flex-wrap:wrap}.aca-jx-field{grid-template-columns:minmax(0,1fr) auto}.aca-jx-field-action{grid-column:1/-1}.aca-jx-filters{grid-template-columns:1fr}.aca-jx-toolbar select{max-width:100%}}
 
 .aca-jx-resource-names{font-size:12px;color:#667085;margin:0 0 6px;overflow-wrap:anywhere;line-height:1.35}
+
+/* 12X.1: same full-width preview disclosure for all store jobs, including archive. */
+.aca-jx-resource-head-store{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.aca-jx-resource-head-store>.aca-sc-resource-links{display:contents}
+.aca-jx-resource-head-store .aca-sc-resource-actions{grid-column:2;justify-self:end}
+.aca-jx-resource-head-store .aca-sc-preview-panel{grid-column:1/-1;width:100%;justify-self:stretch}
+.aca-jx-resource-head-store .aca-sc-resource-actions>.aca-btn{
+  box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  height:40px;min-height:40px;width:152px;min-width:152px;flex:none;
+  padding:0 10px;font:inherit;font-size:12px;font-weight:700;line-height:1.2;
+  text-align:center;text-decoration:none;white-space:nowrap;border-radius:10px;
+}
+@media(max-width:720px){
+  .aca-jx-resource-head-store{grid-template-columns:minmax(0,1fr)}
+  .aca-jx-resource-head-store .aca-sc-resource-actions{grid-column:1;justify-self:start}
+}
+@media(max-width:400px){
+  .aca-jx-resource-head-store .aca-sc-resource-actions{justify-self:stretch}
+  .aca-jx-resource-head-store .aca-sc-resource-actions>.aca-btn{width:100%;min-width:0}
+}

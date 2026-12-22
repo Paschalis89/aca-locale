@@ -3707,7 +3707,7 @@ export default function Index() {
                     const items=group.items.filter(item=>(inspectorJobFocus?.jobId!==selectedJob.id||item.id===inspectorJobFocus.itemId)&&statusMatch(item.status));
                     if(!items.length)return null;
                     return <section className="aca-jx-resource" key={group.key}>
-                      <div className="aca-jx-resource-head"><div><span>{reviewResourceLabel(group.resourceType,language)}</span><h4>{group.title?reviewExcerpt(group.title,150):reviewResourceLabel(group.resourceType,language)} · {items.length}/{group.items.length} {text("campi","fields")}</h4></div><ResourceLinks it={language==="it"} read={apiCall} gid={group.resourceId} locale={selectedJob.targetLocale}/></div>
+                      <div className="aca-jx-resource-head aca-jx-resource-head-store"><div><span>{reviewResourceLabel(group.resourceType,language)}</span><h4>{group.title?reviewExcerpt(group.title,150):reviewResourceLabel(group.resourceType,language)} · {items.length}/{group.items.length} {text("campi","fields")}</h4></div><ResourceLinks it={language==="it"} read={apiCall} gid={group.resourceId} locale={selectedJob.targetLocale} compact/></div>
                       {items.map(item=><div key={item.id} className="aca-jx-field">
                         <div className="aca-jx-field-main"><strong>{reviewFieldTitle(item.field?.key,language)}</strong><small>{item.provider??"—"} · {text("IA","AI")}: {item.aiReviewScore==null?"—":`${item.aiReviewScore}/100`} <ContextReviewBadge item={item} language={language}/></small></div>
                         <div>{statusBadge(item.status)}</div>

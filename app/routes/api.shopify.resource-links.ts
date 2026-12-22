@@ -2,7 +2,8 @@ import type { LoaderFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
 import {
   resourceIdentity,
-  storefrontDestinations,
+  resolveStorefrontPreview,
+  type StorefrontPreview,
 } from "../lib/resource-destinations";
 
 const query = `#graphql
@@ -28,25 +29,25 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const id = params.get("gid") ?? "";
   const locale = params.get("locale") ?? "";
   const identity = resourceIdentity(id);
-  const send = (links: unknown[], status = 200) =>
+  const send = (preview: StorefrontPreview, status = 200) =>
     Response.json(
-      { links },
+      preview,
       { status, headers: { "Cache-Control": "private, no-store" } },
     );
   if (!identity || identity.theme || !/^[a-zA-Z0-9_-]{2,35}$/.test(locale))
-    return send([], 400);
+    return send({ links: [], reason: null }, 400);
   const withMarkets = !!session.scope
     ?.split(",")
-    .some((s) => s.trim() === "read_markets" || s.trim() === "write_markets");
+    .some((s: string) => s.trim() === "read_markets" || s.trim() === "write_markets");
   try {
     const response = await admin.graphql(query, {
       variables: { id, locale, withMarkets },
     });
     const result = await response.json();
     if (("errors" in result && result.errors) || !result.data)
-      return send([], 502);
-    return send(storefrontDestinations(result.data, id, locale));
+      return send({ links: [], reason: null }, 502);
+    return send(resolveStorefrontPreview(result.data, id, locale));
   } catch {
-    return send([], 502);
+    return send({ links: [], reason: null }, 502);
   }
 }
