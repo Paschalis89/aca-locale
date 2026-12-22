@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import ts from 'typescript';
+const route=readFileSync('app/routes/app._index.tsx','utf8');
+const ui=readFileSync('app/lib/markets-localization-studio.tsx','utf8');
+const css=readFileSync('app/lib/markets-localization-studio.css','utf8');
+test('13B keeps the two views and binds live data and explicit controls',()=>{
+ assert.match(route,/data-market-view=\{marketView\}/);
+ assert.match(route,/refresh=\{\(\)=>void loadMarketSnapshot\(\)\}/);
+ assert.match(ui,/view==="markets"\?/);
+ assert.match(ui,/aca-m13b-locale-filter/);
+ assert.match(ui,/row\.rootUrls\.map\(url/);
+ assert.match(ui,/row\.regionsTruncated/);
+ assert.match(ui,/row\.unpublishedLocales\.includes\(code\)/);
+ assert.match(css,/grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+ assert.match(css,/@media\(max-width:580px\)/);
+});
+test('13B live reads and sync stay distinct; failed reads clear stale snapshot',()=>{
+ const read=route.slice(route.indexOf('const loadMarketSnapshot ='),route.indexOf('const loadOperations ='));
+ assert.match(read,/apiCall\("\/api\/shopify\/markets", \{\}, false\)/);
+ assert.match(read,/apiCall\("\/api\/shopify\/locales", \{\}, false\)/);
+ assert.doesNotMatch(read,/POST|\/api\/shopify\/sync/);
+ assert.match(read,/request !== marketReadRequest\.current/);
+ for(const clear of ['setLiveMarkets(null)','setLiveLocales(null)','setMarketSnapshotAt(null)']) assert.ok(read.includes(clear));
+ const sync=route.slice(route.indexOf('const syncShopifyConfiguration ='),route.indexOf('const saveAiConfiguration ='));
+ assert.match(sync,/window\.confirm/);
+ assert.match(sync,/marketSyncRef\.current/);
+ assert.match(sync,/await apiCall\("\/api\/shopify\/sync", \{ method: "POST" \}\)/);
+ assert.match(sync,/await loadMarketSnapshot\(\)/);
+ assert.match(ui,/reconciles metaobject webhook subscriptions/);
+ assert.match(ui,/aria-busy=\{loading\|\|syncing\}/);
+});
+test('13B merchant labels omit release codes; schedule still excludes themes',()=>{
+ const jsx=route.slice(route.indexOf('export default function Index'));
+ assert.doesNotMatch(jsx,/\b11[FG]\b/);
+ assert.match(jsx,/I temi Shopify non sono inclusi nella pianificazione automatica/);
+ assert.match(jsx,/automationTypes\.includes\('THEME'\)/);
+ assert.match(jsx,/autoApprove:automationAutoApprove, autoApproveStrict:true, autoPublish:automationAutoPublish/);
+});
+test('13B backend publication errors have actionable bilingual copy, not release codes',()=>{
+ const fn=route.slice(route.indexOf('function localizeAutomationError('),route.indexOf('function publicationReasonLabel('));
+ const {outputText}=ts.transpileModule(fn,{compilerOptions:{target:ts.ScriptTarget.ES2022}});
+ const localize=new Function(outputText+'\nreturn localizeAutomationError;')();
+ for (const suffix of ['REQUIRES_SELECTED_STRICT_DEEPL','SAVE_WHILE_STOPPED','DISARM_BEFORE_SCOPE_CHANGE','REVIEW_GUARD','ACTIVE_WORK','UNKNOWN_ERROR']) {
+  const raw='11G_PUBLICATION_'+suffix;
+  const it=localize(new Error(raw),'it'),en=localize(raw,'en');
+  assert.doesNotMatch(it,/11[FG]/);
+  assert.doesNotMatch(en,/11[FG]/);
+  assert.notEqual(it,en);
+ }
+});
+test('13B renders real market and language views, correct controls and loading/error states',async()=>{
+ const React=(await import('react')).default;
+ const {renderToStaticMarkup}=await import('react-dom/server');
+ const domain=await import('../../app/lib/markets-studio-domain.ts');
+ const {summarizeLocalization}=await import('../../app/lib/market-localization.ts');
+ const source=ts.transpileModule(ui,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const runtime=await import('react/jsx-runtime');
+ const module={exports:{}};
+ const require=id=>{
+   if(id==='react')return React;
+   if(id==='react/jsx-runtime')return runtime;
+   if(id==='./markets-studio-domain')return domain;
+   if(id.endsWith('.css'))return {};
+   throw new Error('Unexpected import '+id);
+ };
+ new Function('module','exports','require',source)(module,module.exports,require);
+ const {MarketsLocalizationStudio,MarketActions}=module.exports;
+ const locales=[{locale:'it',primary:true,published:true},{locale:'fr',published:true,primary:false},{locale:'de',published:false,primary:false},{locale:'ja'}];
+ const markets=[{id:'m1',name:'International',status:'ACTIVE',webPresences:{nodes:[{defaultLocale:{locale:'it'},alternateLocales:[{locale:'de'},{locale:'xx'}],rootUrls:[{locale:'it',url:'https://example.test/it'}]}]},conditions:{regionsCondition:{regions:{nodes:[{__typename:'MarketRegionCountry',code:'IT'}],pageInfo:{hasNextPage:true}}}}},{id:'m2',name:'Domestic'}];
+ const snapshot=summarizeLocalization(markets,locales,[]);
+ const props={language:'it',view:'markets',snapshot,locales,snapshotAt:'2026-12-22T12:00:00Z',syncAt:null,loading:false,error:null,syncing:false,syncError:null};
+ const render=(Component,props)=>renderToStaticMarkup(React.createElement(Component,props));
+ const market=render(MarketsLocalizationStudio,props);
+ assert.match(market,/International/);
+ assert.match(market,/https:\/\/example\.test\/it/);
+ assert.match(market,/Elenco parziale/);
+ assert.match(market,/Stato non rilevato/);
+ assert.match(market,/Nessuna presenza web dedicata/);
+ assert.doesNotMatch(market,/aca-m13b-locale-filter/);
+ const lang=render(MarketsLocalizationStudio,{...props,view:'languages'});
+ assert.match(lang,/aca-m13b-locale-filter/);
+ assert.match(lang,/2 \/ 4/);
+ assert.ok(lang.indexOf('Italiano')<lang.indexOf('Francese'));
+ assert.match(lang,/Non pubblicata/);
+ assert.match(lang,/Non rilevato/);
+ assert.doesNotMatch(lang,/International/);
+ const loading=render(MarketsLocalizationStudio,{...props,loading:true});
+ assert.match(loading,/Lettura mercati e lingue/);
+ assert.doesNotMatch(loading,/aca-m13b-metrics/);
+ const error=render(MarketsLocalizationStudio,{...props,snapshot:null,locales:null,snapshotAt:null,error:'error'});
+ assert.match(error,/Lettura Shopify non riuscita/);
+ assert.doesNotMatch(error,/aca-m13b-metrics/);
+ const actions=render(MarketActions,{language:'en',loading:false,syncing:true,disabled:false,refresh:()=>{},sync:()=>{}});
+ assert.equal((actions.match(/disabled=""/g)||[]).length,2);
+ assert.match(actions,/Syncing/);
+});

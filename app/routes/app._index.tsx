@@ -1,3 +1,4 @@
+import { MarketActions, MarketsLocalizationStudio } from "../lib/markets-localization-studio";
 import { AutomationHistory, OriginBadge } from "../lib/automation-studio";
 import { approvalActor, publicationActor, intervalHours, type Actor } from "../lib/automation-studio-domain";
 import "../lib/publication-studio.css";
@@ -456,17 +457,18 @@ function scannerContentLabel(type:string,language:UiLanguage){
 // Localize operational errors at the UI boundary; backend safety checks remain authoritative.
 function localizeAutomationError(error: unknown, language: UiLanguage): string {
   const raw = error instanceof Error ? error.message : String(error ?? '');
+  if (/11G_PUBLICATION_REQUIRES_SELECTED_STRICT_DEEPL/.test(raw)) return language === 'it' ? 'La pubblicazione automatica richiede DeepL, approvazione rigorosa e solo risorse selezionate (temi esclusi).' : 'Automatic publishing requires DeepL, strict approval and selected content types only (themes excluded).';
+  if (/11G_PUBLICATION_SAVE_WHILE_STOPPED/.test(raw)) return language === 'it' ? 'Disattiva lo scheduler, salva prima l’approvazione rigorosa e poi il consenso alla pubblicazione. Riattiva lo scheduler con un salvataggio separato.' : 'Disable scheduling, save strict approval first, then publication consent. Re-enable scheduling in a separate save.';
+  if (/11G_PUBLICATION_DISARM_BEFORE_SCOPE_CHANGE/.test(raw)) return language === 'it' ? 'Disattiva e salva la pubblicazione automatica prima di modificare le risorse.' : 'Disable and save automatic publishing before changing resource types.';
+  if (/11G_PUBLICATION_REVIEW_GUARD/.test(raw)) return language === 'it' ? 'Verifica Sicurezza traduzioni: revisione umana non obbligatoria e automazioni globali disattivate.' : 'Check Translation safety: mandatory human review must be off and global automation switches disabled.';
+  if (/11G_PUBLICATION_ACTIVE_WORK/.test(raw)) return language === 'it' ? 'Attendi il completamento delle scansioni e dei lavori prima di attivare la pubblicazione.' : 'Wait for scans and jobs to finish before enabling automatic publishing.';
+  if (/\b11[FG]\b|11[FG]_/.test(raw)) return language === 'it' ? 'Operazione non completata. Verifica le regole e consulta la risposta sviluppatore.' : 'Operation not completed. Check the rules and developer response.';
   if (language !== 'it') return raw || 'Automation request failed.';
   if (/Disable the scheduler, save DeepL mode/i.test(raw)) {
     return 'Per salvare la modalità DeepL, disattiva prima lo scheduler dalla scheda Pianificazione e salva. Torna poi in Regole e salva DeepL. Potrai riattivare lo scheduler con un terzo salvataggio, dopo la verifica.';
   }
   if (/Disable the scheduler, save strict auto approval/i.test(raw)) return 'Disattiva lo scheduler, salva l’approvazione automatica rigorosa e riattivalo soltanto con un secondo salvataggio.';
   if (/Approval requires explicit DeepL mode/i.test(raw)) return 'L’approvazione automatica richiede DeepL e i controlli di qualità rigorosi.';
-  if (/11G_PUBLICATION_REQUIRES_SELECTED_STRICT_DEEPL/.test(raw)) return 'La pubblicazione 11G richiede DeepL, approvazione rigorosa e solo risorse selezionate (temi esclusi).';
-  if (/11G_PUBLICATION_SAVE_WHILE_STOPPED/.test(raw)) return 'Disattiva lo scheduler, salva prima l’approvazione rigorosa e poi il consenso alla pubblicazione. Riattiva lo scheduler con un salvataggio separato.';
-  if (/11G_PUBLICATION_DISARM_BEFORE_SCOPE_CHANGE/.test(raw)) return 'Disattiva e salva la pubblicazione automatica prima di modificare le risorse.';
-  if (/11G_PUBLICATION_REVIEW_GUARD/.test(raw)) return 'Verifica Sicurezza traduzioni: revisione umana non obbligatoria e automazioni globali disattivate.';
-  if (/11G_PUBLICATION_ACTIVE_WORK/.test(raw)) return 'Attendi il completamento delle scansioni e dei lavori prima di attivare la pubblicazione.';
   if (/already running|already queued|concurrent|in progress/i.test(raw)) {
     return 'È già presente una scansione in corso o in coda. Controlla Eventi e log prima di avviarne un’altra.';
   }
@@ -710,7 +712,9 @@ export default function Index() {
   const [shopifyThemesLoading, setShopifyThemesLoading] = useState(false);
   const [shopifyThemesError, setShopifyThemesError] = useState<string | null>(null);
 
-  const [syncResult, setSyncResult] = useState<any>(null);
+  const [marketSyncError, setMarketSyncError] = useState<string | null>(null);
+  const marketSyncRef = useRef(false);
+  const marketReadRequest = useRef(0);
   const [shopifySyncAt, setShopifySyncAt] = useState<string | null>(null);
   const [liveMarkets, setLiveMarkets] = useState<ShopifyMarketSnapshot[] | null>(null);
   const [liveLocales, setLiveLocales] = useState<ShopifyLocaleSnapshot[] | null>(null);
@@ -911,6 +915,7 @@ export default function Index() {
   };
 
   const loadMarketSnapshot = async () => {
+    const request = ++marketReadRequest.current;
     setMarketsLoading(true);
     setMarketsError(null);
     try {
@@ -922,17 +927,19 @@ export default function Index() {
       if (!Array.isArray(marketData?.markets) || !Array.isArray(localeData?.locales)) {
         throw new Error("Unexpected Shopify Markets/Locales API response.");
       }
+      if (request !== marketReadRequest.current) return;
       setLiveMarkets(marketData.markets);
       setLiveLocales(localeData.locales);
       setMarketSnapshotAt(new Date().toISOString());
     } catch (error) {
+      if (request !== marketReadRequest.current) return;
       setMarketsError(error instanceof Error ? error.message : "Unable to load Shopify market snapshot.");
       // Never keep presenting stale market data as a successful fresh snapshot.
       setLiveMarkets(null);
       setLiveLocales(null);
       setMarketSnapshotAt(null);
     } finally {
-      setMarketsLoading(false);
+      if (request === marketReadRequest.current) setMarketsLoading(false);
     }
   };
 
@@ -1015,8 +1022,8 @@ export default function Index() {
       setAutomationQueuedRunId(null);
       void loadAutomationMonitor();
       setAutomationPolicyMessage(language === 'it'
-        ? `Regole salvate. Approvazione rigorosa ${saved.autoApprove ? 'abilitata' : 'disattivata'}. Pubblicazione 11G ${saved.autoPublish ? 'abilitata per i nuovi lavori idonei' : 'disattivata'}.`
-        : `Rules saved. Strict approval ${saved.autoApprove ? 'enabled' : 'disabled'}. 11G publishing ${saved.autoPublish ? 'enabled for new eligible jobs' : 'disabled'}.`);
+        ? `Regole salvate. Approvazione rigorosa ${saved.autoApprove ? 'abilitata' : 'disattivata'}. Pubblicazione automatica ${saved.autoPublish ? 'abilitata per i nuovi lavori idonei' : 'disattivata'}.`
+        : `Rules saved. Strict approval ${saved.autoApprove ? 'enabled' : 'disabled'}. Automatic publishing ${saved.autoPublish ? 'enabled for new eligible jobs' : 'disabled'}.`);
     } catch (error) { setAutomationPolicyError(localizeAutomationError(error, language)); }
     finally { setAutomationBusy(false); }
   };
@@ -2590,16 +2597,25 @@ export default function Index() {
   };
 
   const syncShopifyConfiguration = async () => {
-    await runAction(
-      "sync-shopify",
-      async () => {
-        const data = await apiCall("/api/shopify/sync", { method: "POST" });
-        setSyncResult(data);
-        setShopifySyncAt(new Date().toISOString());
-        await loadMarketSnapshot();
-      },
-      "Shopify languages and markets synchronized.",
-    );
+    if (busyAction || marketsLoading || marketSyncRef.current) return;
+    if (!window.confirm(language === "it"
+      ? "Sincronizzare la configurazione ACA e le sottoscrizioni webhook Shopify? Non saranno modificate lingue, mercati o traduzioni."
+      : "Sync ACA configuration and Shopify webhook subscriptions? Languages, markets and translations will not be changed.")) return;
+    marketSyncRef.current = true;
+    setMarketSyncError(null);
+    try {
+      await runAction("sync-shopify", async () => {
+        try {
+          await apiCall("/api/shopify/sync", { method: "POST" });
+          setShopifySyncAt(new Date().toISOString());
+          await loadMarketSnapshot();
+        } catch (error) {
+          setMarketSyncError("SYNC_FAILED");
+          console.error(error);
+          throw new Error(language === "it" ? "Sincronizzazione non completata. Riprova o consulta la risposta sviluppatore." : "Sync not completed. Retry or inspect the developer response.");
+        }
+      }, language === "it" ? "Configurazione ACA sincronizzata." : "ACA configuration synchronized.");
+    } finally { marketSyncRef.current = false; }
   };
 
   const saveAiConfiguration = async () => {
@@ -3077,6 +3093,7 @@ export default function Index() {
         <div className="aca-workspace-body">
           <WorkspaceHeading page={workspacePage} language={language} actions={contextualActions}>
             {activeTab==="automations"&&<button type="button" className="aca-btn" disabled={automationMonitorLoading||automationBusy} onClick={()=>{if(window.confirm(text("Ricaricare i dati salvati? Le modifiche non salvate saranno perse.","Reload saved settings? Unsaved changes will be lost."))){void loadAutomationMonitor();void loadAutomationPolicy();}}}>{text("Aggiorna dati","Refresh data")}</button>}
+            {activeTab==="markets"&&<MarketActions language={language} loading={marketsLoading} syncing={busyAction==="sync-shopify"} disabled={Boolean(busyAction)} refresh={()=>void loadMarketSnapshot()} sync={()=>void syncShopifyConfiguration()}/>}
             {activeTab==="review"&&editorDirty&&<span className="aca-muted-small" role="status">{text("Approva o annulla le modifiche prima di cambiare pagina.","Approve or discard edits before changing pages.")}</span>}
           </WorkspaceHeading>
       <main className="aca-main">
@@ -3556,12 +3573,12 @@ export default function Index() {
                 <h3>{language === 'it' ? 'Simulazioni manuali recenti' : 'Recent manual simulations'}</h3><button className="aca-btn" type="button" disabled={automationBusy} onClick={()=>void simulateAutomation()}>{text("Simula webhook storici (senza Shopify)","Simulate stored webhooks (no Shopify)")}</button>{automationPolicyError?<p role="alert">{automationPolicyError}</p>:null}{automationPolicyMessage?<p role="status">{automationPolicyMessage}</p>:null}
                 {automationSimulationHistory.length ? automationSimulationHistory.map(run => <div className="aca-automation-summary-row" key={run.id}><span>{new Date(run.createdAt).toLocaleString(language === 'it' ? 'it-IT' : 'en-US')}</span><strong>{run.matchingEvents} / {run.inspectedEvents} {run.truncated ? '(limite 500)' : ''}</strong></div>) : <div className="aca-automation-empty">{language === 'it' ? 'Nessuna simulazione ancora registrata.' : 'No simulations recorded yet.'}</div>}
                 <div className="aca-automation-next-steps">
-                  <strong>{language==='it'?'Registro approvazioni automatiche (11F)':'Automatic approval decisions (11F)'}</strong>
+                  <strong>{language==='it'?'Registro approvazioni automatiche':'Automatic approval decisions'}</strong>
                   <p>{language==='it'?'Decisioni reali, registrate dopo l’esecuzione dei lavori DeepL. Nessuna approvazione automatica equivale a pubblicazione Shopify.':'Recorded decisions after DeepL execution. Automatic approval never means Shopify publication.'}</p>
                   {automationApprovalDecisions.length ? <div className="aca-automation-run-list">{automationApprovalDecisions.map(d=><div key={d.id} className="aca-automation-summary-row"><span>{new Date(d.createdAt).toLocaleString(language==='it'?'it-IT':'en-US')} · {d.decision==='APPROVED'?(language==='it'?'Approvata':'Approved'):(language==='it'?'Revisione manuale':'Manual review')} · {d.reason==='STRICT_VALIDATION_PASSED' ? (language==='it'?'Validazione rigorosa superata':'Strict validation passed') : d.reason}</span><button type="button" className="aca-btn" onClick={()=>{setArchiveFilter('ALL');jobListExternalRef.current=true;setJobSearch(d.jobId);setJobLocaleFilter('ALL');setJobCreationOriginFilter('ALL');setJobStatusFilter('ALL');setJobOriginFilter('ALL');setJobsPage(1);setSelectedThemeDraftId(null);setSelectedJobId(d.jobId);setActiveTab('jobs');void loadJobDetail(d.jobId).catch(()=>{});}}>{language==='it'?'Apri lavoro':'Open job'}</button></div>)}</div> : <p>{language==='it'?'Nessuna approvazione automatica registrata.':'No automatic approval decisions recorded.'}</p>}
                 </div>
                 <div className="aca-automation-next-steps">
-                  <div className="aca-automation-log-head"><strong>{language==='it'?'Registro pubblicazioni automatiche (11G)':'Automatic publication audit (11G)'}</strong><button type="button" className="aca-btn" disabled={automationBusy} onClick={()=>void loadAutomationPolicy()}>{language==='it'?'Aggiorna':'Refresh'}</button></div>
+                  <div className="aca-automation-log-head"><strong>{language==='it'?'Registro pubblicazioni automatiche':'Automatic publication audit'}</strong><button type="button" className="aca-btn" disabled={automationBusy} onClick={()=>void loadAutomationPolicy()}>{language==='it'?'Aggiorna':'Refresh'}</button></div>
                   <p>{language==='it'?'Esiti per campo, incluse esclusioni, errori e conferme Shopify. Le operazioni interrotte non vengono ripetute automaticamente.':'Per-field outcomes, including exclusions, errors and Shopify confirmations. Interrupted writes are not blindly repeated.'}</p>
                   {automationPublicationError ? <p role="alert">{language==='it'?'Registro non disponibile. Riprova.':'Audit unavailable. Try again.'}</p> : automationPublicationDecisions.length ? <div className="aca-automation-run-list">{automationPublicationDecisions.map(d=><div key={d.id} className="aca-automation-summary-row"><span>{new Date(d.updatedAt).toLocaleString(language==='it'?'it-IT':'en-US')} · {d.item?.field.resource.resourceType ?? '—'} / {d.item?.field.key ?? '—'} · {language==='it' ? ({PUBLISHED:'Pubblicata',RECONCILED:'Confermata su Shopify',SKIPPED:'Esclusa',FAILED:'Da verificare',IN_PROGRESS:'In lavorazione / interrotta'} as Record<string,string>)[d.decision] ?? d.decision : d.decision} · <span title={d.reason}>{publicationReasonLabel(d.reason,language)}</span> · {language==='it'?'Tentativi':'Attempts'}: {d.attempts}</span><button type="button" className="aca-btn" onClick={()=>{setArchiveFilter('ALL');jobListExternalRef.current=true;setJobSearch(d.jobId);setJobLocaleFilter('ALL');setJobCreationOriginFilter('ALL');setJobStatusFilter('ALL');setJobOriginFilter('ALL');setJobsPage(1);setSelectedThemeDraftId(null);setSelectedJobId(d.jobId);setActiveTab('jobs');void loadJobDetail(d.jobId).catch(()=>{});}}>{language==='it'?'Apri lavoro':'Open job'}</button></div>)}</div> : <p>{language==='it'?'Nessuna pubblicazione automatica registrata.':'No automatic publication decisions recorded.'}</p>}
                 </div>
@@ -3594,7 +3611,7 @@ export default function Index() {
               <div className="aca-automation-feedback-copy">
                 <h2>{automationFeedback==='saved'?(language==='it'?'Regole e pianificazione salvate':'Rules and scheduling saved'):automationFeedback==='queued'?(language==='it'?'Scansione Shopify accodata':'Shopify scan queued'):(language==='it'?'Simulazione registrata':'Simulation recorded')}</h2>
                 <p>{automationPolicyMessage}</p>
-                {automationFeedback==='saved'?<div className="aca-automation-feedback-facts"><span>{language==='it'?'Modalità':'Mode'}: <b>{automationSavedSnapshot?.mode==='DEEPL'?'DeepL + controllo qualità':language==='it'?'Solo rilevamento':'Detection only'}</b></span><span>{language==='it'?'Ambito':'Scope'}: <b>{automationSavedSnapshot?.scope==='ALL'?(language==='it'?'Negozio completo':'Entire store'):(automationSavedSnapshot?.types.join(', ') ?? '—')}</b></span><span>Scheduler: <b>{automationSavedSnapshot?.enabled?`${automationSavedSnapshot.interval}`:(language==='it'?'Disattivato':'Disabled')}</b></span></div>:null}
+                {automationFeedback==='saved'?<div className="aca-automation-feedback-facts"><span>{language==='it'?'Modalità':'Mode'}: <b>{automationSavedSnapshot?.mode==='DEEPL'?'DeepL + controllo qualità':language==='it'?'Solo rilevamento':'Detection only'}</b></span><span>{language==='it'?'Ambito':'Scope'}: <b>{automationSavedSnapshot?.scope==='ALL'?(language==='it'?'Negozio completo':'All store content'):(automationSavedSnapshot?.types.join(', ') ?? '—')}</b></span><span>Scheduler: <b>{automationSavedSnapshot?.enabled?`${automationSavedSnapshot.interval}`:(language==='it'?'Disattivato':'Disabled')}</b></span></div>:null}
                 {automationFeedback==='queued' && automationQueuedRunId?<div className="aca-automation-run-id">Run ID: <code>{automationQueuedRunId}</code> <button type="button" onClick={()=>void navigator.clipboard?.writeText(automationQueuedRunId)}>{language==='it'?'Copia':'Copy'}</button></div>:null}
                 <div className="aca-automation-feedback-actions">
                   <button type="button" className="aca-btn aca-btn-primary" onClick={()=>{setAutomationView('events');}}>{language==='it'?'Apri storico →':'Open history →'}</button>
@@ -3614,11 +3631,11 @@ export default function Index() {
                 <section className="aca-automation-panel">
                   <h2>{language === 'it' ? 'Regole di rilevamento' : 'Detection rules'}</h2>
                   <p className="aca-automation-sub">{language === 'it' ? 'Le regole e lo scheduler si salvano dalle schede Regole e Pianificazione.' : 'Save detection rules and scheduler in Rules and Scheduling.'}</p>
-                  <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Risorse selezionate' : 'Selected resources'}</span><strong>{automationScope === 'ALL' ? (language === 'it' ? 'Tutte (anteprima)' : 'All (preview)') : automationTypes.length}</strong></div>
+                  <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Risorse selezionate' : 'Selected resources'}</span><strong>{automationScope === 'ALL' ? (language === 'it' ? 'Tutti i contenuti' : 'All store content') : automationTypes.length}</strong></div>
                   <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Modalità selezionata' : 'Selected mode'}</span><strong>{automationMode === 'DETECT' ? (language === 'it' ? 'Rilevamento' : 'Detection') : automationMode === 'DEEPL' ? 'DeepL' : (language === 'it' ? 'Completa (progetto)' : 'Full (design)')}</strong></div>
                   <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Intervallo preferito' : 'Preferred interval'}</span><strong>{automationInterval}</strong></div>
                   <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Approvazione automatica' : 'Automatic approval'}</span><strong>{automationAutoApprove ? (language==='it'?'Rigorosa (abilitata)':'Strict (enabled)') : (language === 'it' ? 'Disattivata' : 'Disabled')}</strong></div>
-                  <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Pubblicazione automatica (11G)' : 'Automatic publishing (11G)'}</span><strong>{automationPersistedAutoPublish ? (language==='it'?'Consenso salvato':'Consent saved') : (language==='it'?'Disattivata':'Disabled')}</strong></div>
+                  <div className="aca-automation-summary-row"><span>{language === 'it' ? 'Pubblicazione automatica' : 'Automatic publishing'}</span><strong>{automationPersistedAutoPublish ? (language==='it'?'Consenso salvato':'Consent saved') : (language==='it'?'Disattivata':'Disabled')}</strong></div>
                   <div className="aca-automation-actions-inline"><button type="button" className="aca-btn" onClick={() => setAutomationView('rules')}>{language === 'it' ? 'Esplora regole →' : 'Explore rules →'}</button><button type="button" className="aca-btn" onClick={() => setAutomationView('events')}>{language === 'it' ? 'Vedi eventi →' : 'See events →'}</button></div>
                 </section>
                 <section className="aca-automation-panel aca-automation-flow-v2">
@@ -3640,10 +3657,10 @@ export default function Index() {
                 <div className="aca-a13-header"><div><h2>{text("Regole di automazione","Automation rules")}</h2><p className="aca-automation-sub">{text("Scegli quali contenuti elaborare e fino a quale fase.","Choose resources and workflow stages.")}</p></div><span className={`aca-automation-pill ${automationSavedSnapshot?.enabled?'is-on':''}`}>{automationSavedSnapshot?.enabled?text("Scheduler attivo","Scheduler active"):text("Scheduler disattivato","Scheduler disabled")}</span></div>
                 <h2>{text("Ambito di applicazione","Resource scope")}</h2>
                 <fieldset className="aca-automation-fieldset"><legend>{language === 'it' ? 'Risorse Shopify' : 'Shopify resources'}</legend>
-                  <label className="aca-automation-choice"><input type="radio" name="automationScope" checked={automationScope === 'ALL'} onChange={() => setAutomationScope('ALL')}/>{language === 'it' ? 'Tutto il negozio' : 'Entire store'}</label>
+                  <label className="aca-automation-choice"><input type="radio" name="automationScope" checked={automationScope === 'ALL'} onChange={() => setAutomationScope('ALL')}/>{language === 'it' ? 'Tutti i contenuti del negozio' : 'All store content'}</label>
                   <label className="aca-automation-choice"><input type="radio" name="automationScope" checked={automationScope === 'SELECTED'} onChange={() => setAutomationScope('SELECTED')}/>{language === 'it' ? 'Solo risorse selezionate' : 'Selected resource types only'}</label>
                   {automationScope === 'SELECTED' ? <div className="aca-automation-types">{([['PRODUCT','Prodotti','Products'],['COLLECTION','Collezioni','Collections'],['PAGE','Pagine','Pages'],['BLOG','Blog','Blogs'],['ARTICLE','Articoli','Articles']] as const).map(([type,it,en]) => <label key={type}><input type="checkbox" checked={automationTypes.includes(type)} onChange={(event) => setAutomationTypes(prev => event.target.checked ? [...prev,type] : prev.filter(entry => entry !== type))}/>{language === 'it' ? it : en}</label>)}</div> : null}
-                <small className="aca-automation-sub">{text("I temi Shopify si gestiscono separatamente. Lingua supportata: inglese (EN).","Themes are handled separately. Supported language: English (EN).")}</small>{automationTypes.includes('THEME')?<button className="aca-btn" type="button" onClick={()=>setAutomationTypes(a=>a.filter(t=>t!=='THEME'))}>{text("Rimuovi temi dalla configurazione precedente","Remove themes from previous configuration")}</button>:null}
+                <small className="aca-automation-sub">{text("I temi Shopify non sono inclusi nella pianificazione automatica: traducili da Scansione negozio → Temi Shopify. Lingua supportata dalle automazioni: inglese (EN).","Shopify themes are not included in automatic scheduling: translate them under Store scan → Shopify themes. Automation supports English (EN).")}</small>{automationTypes.includes('THEME')?<button className="aca-btn" type="button" onClick={()=>setAutomationTypes(a=>a.filter(t=>t!=='THEME'))}>{text("Rimuovi temi dalla configurazione precedente","Remove themes from previous configuration")}</button>:null}
                 </fieldset>
                 <h2>{language === 'it' ? 'Flusso di traduzione' : 'Translation workflow'}</h2>
                 <fieldset className="aca-automation-fieldset"><legend>{language === 'it' ? 'Modalità selezionata' : 'Selected mode'}</legend>
@@ -3657,14 +3674,14 @@ export default function Index() {
                 {automationMode === 'DEEPL' ? <div className="aca-automation-deepl-limits"><div className="aca-automation-limit-grid"><label><span>{language==='it'?'Limite giornaliero':'Daily character limit'}</span><small>1.000 – 20.000 {language==='it'?'caratteri':'characters'}</small><input type="number" min={1000} max={20000} value={deeplDailyLimit} onChange={e=>setDeeplDailyLimit(Number(e.target.value))}/></label><label><span>{language==='it'?'Limite per scansione':'Per-scan limit'}</span><small>500 – 5.000 {language==='it'?'caratteri':'characters'}</small><input type="number" min={500} max={5000} value={deeplRunLimit} onChange={e=>setDeeplRunLimit(Number(e.target.value))}/></label></div><p>{language==='it'?'Prima disattiva lo scheduler, salva la modalità DeepL e poi riattivalo con un secondo salvataggio. Queste soglie limitano l’ammissione dei campi, non garantiscono un importo massimo fatturato. Approvazione e pubblicazione dipendono dai consensi separati.':'Disable the scheduler, save DeepL mode, then re-enable it with a second save. Admission limits do not guarantee a maximum bill. Approval and publishing depend on separate opt-ins.'}</p></div> : null}
                 </fieldset>
 
-                <h2>{language === 'it' ? '3. Controlli di approvazione e pubblicazione' : '3. Approval and publishing controls'}</h2>
-                <p className="aca-automation-sub">{language === 'it' ? 'L’approvazione 11F da sola non pubblica mai su Shopify. La pubblicazione 11G richiede un consenso separato.' : '11F approval alone never publishes to Shopify. 11G publication requires separate consent.'}</p>
-                <label className="aca-automation-toggle-preview"><input type="checkbox" checked={automationAutoApprove} disabled={automationBusy || automationMode !== 'DEEPL'} onChange={e=>{setAutomationAutoApprove(e.target.checked);if(!e.target.checked)setAutomationAutoPublish(false)}}/><span><strong>{language === 'it' ? 'Approvazione automatica rigorosa (11F)' : 'Strict automatic approval (11F)'}</strong><small>{language === 'it' ? 'Solo nuovi lavori DeepL, sorgente invariata e validazione senza errori o avvisi. Richiede anche Impostazioni negozio: revisione umana non obbligatoria e pubblicazione automatica spenta. I campi esclusi restano in Revisione.' : 'Only future DeepL jobs with unchanged source and zero validation issues. Shop settings must allow non-mandatory human review and disable auto publishing. Excluded items remain for human review.'}</small></span></label>
+                <h2>{language === 'it' ? 'Controlli di approvazione e pubblicazione' : 'Approval and publishing controls'}</h2>
+                <p className="aca-automation-sub">{language === 'it' ? 'L’approvazione automatica da sola non pubblica mai su Shopify. La pubblicazione automatica richiede un consenso separato.' : 'Automatic approval alone never publishes to Shopify. Automatic publishing requires separate consent.'}</p>
+                <label className="aca-automation-toggle-preview"><input type="checkbox" checked={automationAutoApprove} disabled={automationBusy || automationMode !== 'DEEPL'} onChange={e=>{setAutomationAutoApprove(e.target.checked);if(!e.target.checked)setAutomationAutoPublish(false)}}/><span><strong>{language === 'it' ? 'Approvazione automatica rigorosa' : 'Strict automatic approval'}</strong><small>{language === 'it' ? 'Solo nuovi lavori DeepL, sorgente invariata e validazione senza errori o avvisi. Richiede anche Impostazioni negozio: revisione umana non obbligatoria e pubblicazione automatica spenta. I campi esclusi restano in Revisione.' : 'Only future DeepL jobs with unchanged source and zero validation issues. Shop settings must allow non-mandatory human review and disable auto publishing. Excluded items remain for human review.'}</small></span></label>
                 <div className="aca-actions"><button type="button" className="aca-btn" onClick={() => setActiveTab("settings")}>{language === 'it' ? 'Apri sicurezza traduzioni' : 'Open translation safety settings'}</button></div>
                 {automationAutoApprove && automationSchedulerEnabled && !automationPersistedAutoApprove ? <div className="aca-automation-safety-warning" role="status">{language==='it'?'Per attivare l’approvazione automatica, disattiva lo scheduler e salva. Potrai riattivarlo con un altro salvataggio.':'Disable scheduling and save strict approval first, then re-enable scheduling separately.'}<button type="button" className="aca-btn" onClick={()=>setAutomationView('schedule')}>{language==='it'?'Vai a Pianificazione':'Go to Scheduling'}</button></div>:null}
-                <label className="aca-automation-toggle-preview"><input type="checkbox" checked={automationAutoPublish} disabled={automationBusy || (!automationAutoPublish && (!automationPersistedAutoApprove || !automationAutoApprove || automationMode !== 'DEEPL' || automationSchedulerEnabled || automationScope !== 'SELECTED' || automationTypes.includes('THEME')))} onChange={e=>setAutomationAutoPublish(e.target.checked)}/><span><strong>{language === 'it' ? 'Pubblicazione automatica protetta (11G)' : 'Protected automatic publishing (11G)'}</strong><small>{language === 'it' ? 'Consenso a pubblicare su Shopify solo nuovi campi mancanti, approvati dalla 11F. Nessuna sovrascrittura intenzionale, nessuna pubblicazione retroattiva. Salva prima con scheduler spento.' : 'Consent to publish only new missing fields approved by 11F. No intentional overwrite or retroactive publishing. Save with scheduling off first.'}</small></span></label>
-                <div className="aca-automation-guide">{language === 'it' ? '11G: salva l’approvazione rigorosa, disattiva la revisione umana in Sicurezza traduzioni, salva il consenso alla pubblicazione e infine attiva lo scheduler. Shopify non offre un blocco atomico contro modifiche esterne concorrenti: evita modifiche contemporanee.' : '11G: save strict approval, disable mandatory human review in Translation safety, save publication consent, then enable scheduling. Shopify has no atomic guard against concurrent external edits; avoid simultaneous edits.'}</div>
-                <div className="aca-automation-guide"><strong>{text("Riepilogo configurazione","Configuration summary")}</strong><p>{automationScope==='ALL'?text("Tutto il negozio","Entire store"):automationTypes.filter(t=>t!=='THEME').map(t=>reviewResourceLabel(t,language)).join(', ')||'—'} · {automationMode==='DEEPL'?'DeepL':text("Solo rilevamento","Detection only")} · {automationAutoApprove?text("Approvazione automatica","Automatic approval"):text("Revisione umana","Human review")} · {automationAutoPublish?text("Pubblicazione automatica","Automatic publishing"):text("Pubblicazione manuale","Manual publishing")}</p></div><div className="aca-a13-footer"><button type="button" className="aca-btn aca-btn-primary" disabled={!automationSaved || intervalHours(automationInterval)===null || automationBusy || automationMode === 'FULL' || (automationMode === 'DEEPL' && automationSchedulerEnabled && automationPersistedMode !== 'DEEPL') || (automationAutoApprove && (automationMode !== 'DEEPL' || (automationSchedulerEnabled && !automationPersistedAutoApprove))) || (automationAutoPublish && (!automationAutoApprove || automationMode !== 'DEEPL' || automationScope !== 'SELECTED' || automationTypes.includes('THEME') || (automationSchedulerEnabled && !automationPersistedAutoPublish))) || (automationScope === 'SELECTED' && !automationTypes.some(t=>t!=='THEME'))} onClick={() => void saveAutomationPolicy()}>{automationBusy ? (language === 'it' ? 'Salvataggio…' : 'Saving…') : (language === 'it' ? 'Salva regole e pianificazione' : 'Save rules and schedule')}</button><button type="button" className="aca-btn" onClick={() => setAutomationView('schedule')}>{language === 'it' ? 'Continua alla pianificazione →' : 'Continue to scheduling →'}</button></div>
+                <label className="aca-automation-toggle-preview"><input type="checkbox" checked={automationAutoPublish} disabled={automationBusy || (!automationAutoPublish && (!automationPersistedAutoApprove || !automationAutoApprove || automationMode !== 'DEEPL' || automationSchedulerEnabled || automationScope !== 'SELECTED' || automationTypes.includes('THEME')))} onChange={e=>setAutomationAutoPublish(e.target.checked)}/><span><strong>{language === 'it' ? 'Pubblicazione automatica protetta' : 'Protected automatic publishing'}</strong><small>{language === 'it' ? 'Consenso a pubblicare su Shopify solo nuovi campi mancanti, approvati con i controlli rigorosi. Nessuna sovrascrittura intenzionale, nessuna pubblicazione retroattiva. Salva prima con scheduler spento.' : 'Consent to publish only new missing fields approved by strict quality checks. No intentional overwrite or retroactive publishing. Save with scheduling off first.'}</small></span></label>
+                <div className="aca-automation-guide">{language === 'it' ? 'Prima di attivare la pubblicazione automatica, salva l’approvazione rigorosa, disattiva la revisione umana in Sicurezza traduzioni, salva il consenso alla pubblicazione e infine attiva lo scheduler. Shopify non offre un blocco atomico contro modifiche esterne concorrenti: evita modifiche contemporanee.' : 'Before enabling automatic publishing, save strict approval, disable mandatory human review in Translation safety, save publication consent, then enable scheduling. Shopify has no atomic guard against concurrent external edits; avoid simultaneous edits.'}</div>
+                <div className="aca-automation-guide"><strong>{text("Riepilogo configurazione","Configuration summary")}</strong><p>{automationScope==='ALL'?text("Tutti i contenuti del negozio","All store content"):automationTypes.filter(t=>t!=='THEME').map(t=>reviewResourceLabel(t,language)).join(', ')||'—'} · {automationMode==='DEEPL'?'DeepL':text("Solo rilevamento","Detection only")} · {automationAutoApprove?text("Approvazione automatica","Automatic approval"):text("Revisione umana","Human review")} · {automationAutoPublish?text("Pubblicazione automatica","Automatic publishing"):text("Pubblicazione manuale","Manual publishing")}</p></div><div className="aca-a13-footer"><button type="button" className="aca-btn aca-btn-primary" disabled={!automationSaved || intervalHours(automationInterval)===null || automationBusy || automationMode === 'FULL' || (automationMode === 'DEEPL' && automationSchedulerEnabled && automationPersistedMode !== 'DEEPL') || (automationAutoApprove && (automationMode !== 'DEEPL' || (automationSchedulerEnabled && !automationPersistedAutoApprove))) || (automationAutoPublish && (!automationAutoApprove || automationMode !== 'DEEPL' || automationScope !== 'SELECTED' || automationTypes.includes('THEME') || (automationSchedulerEnabled && !automationPersistedAutoPublish))) || (automationScope === 'SELECTED' && !automationTypes.some(t=>t!=='THEME'))} onClick={() => void saveAutomationPolicy()}>{automationBusy ? (language === 'it' ? 'Salvataggio…' : 'Saving…') : (language === 'it' ? 'Salva regole e pianificazione' : 'Save rules and schedule')}</button><button type="button" className="aca-btn" onClick={() => setAutomationView('schedule')}>{language === 'it' ? 'Continua alla pianificazione →' : 'Continue to scheduling →'}</button></div>
               </section>
             </div> : null}
             {automationView === 'schedule' ? <div className="aca-a13-studio"><section className="aca-automation-panel">
@@ -3685,7 +3702,7 @@ export default function Index() {
                 <div className="aca-a13-footer"><button className="aca-btn" type="button" onClick={()=>setAutomationView('rules')}>{text("Torna alle regole","Back to rules")}</button><button type="button" className="aca-btn aca-btn-primary" disabled={!automationSaved||automationBusy||intervalHours(automationInterval)===null||automationMode==='FULL'||(automationAutoPublish&&automationSchedulerEnabled&&!automationPersistedAutoPublish)} onClick={()=>void saveAutomationPolicy()}>{text("Salva configurazione scheduler","Save scheduler settings")}</button></div>
               </section><section className="aca-automation-panel"><h2>{text("Esecuzione manuale","Manual execution")}</h2><p className="aca-automation-sub">{text("Usa soltanto la configurazione già salvata. Lo scheduler non viene attivato automaticamente.","Uses only saved configuration. Scheduling is not enabled automatically.")}</p><div className="aca-a13-actions"><button className="aca-btn aca-btn-primary" type="button" disabled={automationBusy||!automationSaved} onClick={()=>void runShopifyAutomation()}>{automationSavedSnapshot?.mode==='DEEPL'&&automationSavedSnapshot.enabled?text("Esegui ora + DeepL (a pagamento)","Run now + paid DeepL"):text("Esegui ora","Run now")}</button><button className="aca-btn" type="button" disabled={automationBusy||!automationSavedSnapshot?.enabled} onClick={()=>void stopStrictPublication()}>{text("Disattiva scheduler","Disable scheduler")}</button><button className="aca-btn" type="button" onClick={()=>setAutomationView('events')}>{text("Vedi storico →","Open history →")}</button></div></section></div>:null}
             {automationView === 'events' ? <AutomationHistory language={language} read={apiCall} openJob={(jobId)=>{setArchiveFilter('ALL');jobListExternalRef.current=true;setJobSearch(jobId);setJobLocaleFilter('ALL');setJobCreationOriginFilter('ALL');setJobStatusFilter('ALL');setJobOriginFilter('ALL');setJobsPage(1);setSelectedThemeDraftId(null);setSelectedJobId(jobId);setActiveTab('jobs');void loadJobDetail(jobId).catch(()=>{});}}/> : null}
-            <p className="aca-automation-disclaimer">{language === 'it' ? `Dati aggiornati: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('it-IT') : 'non caricati'}. Regole e scheduler possono essere salvati; L'uso DeepL richiede selezione esplicita; pubblicazione protetta solo su consenso 11G.` : `Snapshot: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('en-US') : 'not loaded'}. Rules and scheduling are persisted; 11G requires separate consent.`}</p>
+            <p className="aca-automation-disclaimer">{language === 'it' ? `Dati aggiornati: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('it-IT') : 'non caricati'}. Regole e scheduler possono essere salvati; L'uso DeepL richiede selezione esplicita; pubblicazione protetta solo con consenso separato.` : `Snapshot: ${automationMonitor?.snapshotAt ? new Date(automationMonitor.snapshotAt).toLocaleString('en-US') : 'not loaded'}. Rules and scheduling are persisted; Protected publishing requires separate consent.`}</p>
           </div>
         ) : null}
 
@@ -4305,90 +4322,10 @@ export default function Index() {
         </>:null}
 
         {activeTab === "markets" ? (
-          <div className="aca-column-stack aca-workspace-market" data-market-view={marketView}>
-            <Card title={uiTranslate("Markets & Localization", language)} subtitle="Live read-only Shopify Markets and published locales. Country-level translation coverage is not inferred from job history.">
-              <div className="aca-actions">
-                <button type="button" className="aca-btn" disabled={marketsLoading} onClick={() => void loadMarketSnapshot()}>
-                  {marketsLoading ? "Loading Shopify Markets..." : "Refresh Shopify Markets (read only)"}
-                </button>
-              </div>
-              <div style={{ marginTop: 12, padding: 14, border: "1px solid #d9d6c8", borderRadius: 8 }}>
-                <strong><UiText value="Shopify language and market synchronization" /></strong>
-                <p className="aca-muted-small"><UiText value="Shopify is the source of truth. Synchronize ACA Locale after changing store languages or market configuration. The button is an action, not a persistent toggle." /></p>
-                <div className="aca-actions">
-                  <ActionButton label={uiTranslate("Sync Shopify configuration", language)} actionKey="sync-shopify" busyAction={busyAction} onClick={syncShopifyConfiguration} primary />
-                </div>
-                <div role="status" style={{ marginTop: 8 }}>
-                  {shopifySyncAt ? `Last successful configuration sync in this session: ${new Date(shopifySyncAt).toLocaleString()}` : "No configuration synchronization performed in this session."}
-                  {syncResult ? <p className="aca-muted-small"><UiText value="Configuration sync completed. Live language and market information refreshed separately from Shopify." /></p> : null}
-                </div>
-              </div>
-              <div style={{ marginTop: 12 }}>
-                <InfoCallout tone="orange">
-                  <UiText value="Market configuration comes from Shopify Admin; ACA job counts are matched by language only and are NOT market-specific publication or storefront translation coverage. No Shopify writes are performed." />
-                </InfoCallout>
-              </div>
-              {marketsError ? <div style={{ marginTop: 12 }}><InfoCallout tone="orange"><UiText value="Shopify Markets lookup failed:" /> {marketsError}</InfoCallout></div> : null}
-              {marketSnapshotAt ? <p className="aca-muted-small"><UiText value="Snapshot:" /> {new Date(marketSnapshotAt).toLocaleString()} <UiText value="· Live API data, not cached sync" /></p> : null}
-              {marketLocalization ? (
-                <div className="aca-column-stack" style={{ marginTop: 16 }}>
-                  <div className="aca-stats-grid">
-                    <MiniStat label={uiTranslate("Markets returned", language)} value={String(marketLocalization.marketCount)} />
-                    <MiniStat label={uiTranslate("Markets with web presence", language)} value={String(marketLocalization.marketsWithWebPresence)} />
-                    <MiniStat label={uiTranslate("Published Shopify locales", language)} value={String(marketLocalization.publishedLocaleCount)} />
-                    <MiniStat label={uiTranslate("Jobs not attributable from web-presence locale data", language)} value={String(marketLocalization.jobsWithoutVerifiableMarketMapping)} />
-                  </div>
-                  <div className="aca-market-detail">{marketLocalization.marketsWithoutDedicatedWebPresence > 0 ? (
-                    <InfoCallout tone="blue">{marketLocalization.marketsWithoutDedicatedWebPresence} <UiText value="market(s) have no dedicated web presence returned. Shopify may serve them on the primary domain via country selection. Country conditions below are not language coverage, and unmatched ACA jobs do not indicate missing translations." /></InfoCallout>
-                  ) : null}
-                  {marketLocalization.marketCount === 0 ? <EmptyState title={uiTranslate("No Markets returned", language)} text="Check Markets setup and API permissions in Shopify Admin." /> : (
-                    <div className="aca-markets-table-wrap" role="region" aria-label={uiTranslate("Shopify Markets comparison", language)} tabIndex={0}>
-                      <table className="aca-markets-table">
-                        <thead><tr><th scope="col"><UiText value="Shopify Market" /></th><th scope="col"><UiText value="Status" /></th><th scope="col"><UiText value="Country conditions (Shopify)" /></th><th scope="col"><UiText value="Web presence locales" /></th><th scope="col"><UiText value="Published locales" /></th><th scope="col"><UiText value="Unpublished locales" /></th><th scope="col"><UiText value="ACA jobs (locale match only)" /></th><th scope="col"><UiText value="Shopify URLs" /></th></tr></thead>
-                        <tbody>
-                          {marketLocalization.rows.map(row => (
-                            <tr key={row.id}>
-                              <td className="aca-market-name"><strong>{row.name}</strong>{row.localization !== "CONFIGURED" ? <div className="aca-muted-small">{row.localization === "NO_WEB_PRESENCE" ? "No dedicated web presence; primary-domain country selector may apply" : "No locale returned by web presence"}</div> : null}</td>
-                              <td><span className={`aca-market-status ${row.status === "ACTIVE" ? "aca-market-status--active" : ""}`}>{row.status}</span></td>
-                              <td className="aca-market-countries">
-                                {row.countryCodes.length > 12 ? (
-                                  <details className="aca-market-country-details">
-                                    <summary>{row.countryCodes.slice(0, 8).join(", ")} <span className="aca-market-country-more">+{row.countryCodes.length - 8} <UiText value="more · Show all" /></span></summary>
-                                    <div className="aca-market-country-full">{row.countryCodes.join(", ")}{row.regionsTruncated ? " (partial: more regions)" : ""}</div>
-                                  </details>
-                                ) : row.countryCodes.length ? `${row.countryCodes.join(", ")}${row.regionsTruncated ? " (partial: more regions)" : ""}` : row.regionNames.length ? `${row.regionNames.slice(0, 8).join(", ")}${row.regionsTruncated ? " (partial: more regions)" : ""}` : "Not returned"}
-                              </td>
-                              <td>{row.locales.join(", ") || "Not available"}</td>
-                              <td>{row.publishedLocales.join(", ") || "—"}</td>
-                              <td>{row.unpublishedLocales.join(", ") || "—"}</td>
-                              <td><strong className="aca-market-jobs-count">{row.jobCount}</strong> <UiText value="matching" /> <span className="aca-market-muted">· {row.completedJobCount} <UiText value="completed" /></span></td>
-                              <td className="aca-market-urls">{row.rootUrls.length ? row.rootUrls.map(url => <div key={url}><a href={url} target="_blank" rel="noopener noreferrer">{url}</a></div>) : "Not returned"}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                  <p className="aca-muted-small"><UiText value="Country conditions describe the market audience, not which translations are published. A market may have no dedicated web presence and still be available via the primary domain. Shopify Markets may share the same locale: job counts can overlap across markets. A completed job does not imply approved or published translations. To verify true localization coverage, use the Store Scan for each locale and inspect the storefront." /></p>
-                  </div><div className="aca-market-language-detail"><h3 style={sectionHeadingStyle}><UiText value="Published languages from Shopify" /></h3>
-                  {liveLocales?.length ? (
-                    <div className="aca-market-locales-wrap" role="region" aria-label={uiTranslate("Shopify language publication status", language)} tabIndex={0}>
-                      <table className="aca-market-locales-table">
-                        <thead><tr><th scope="col"><UiText value="Locale" /></th><th scope="col"><UiText value="Name" /></th><th scope="col"><UiText value="Published" /></th><th scope="col"><UiText value="Primary" /></th></tr></thead>
-                        <tbody>{liveLocales.map(item => (
-                          <tr key={item.locale}>
-                            <td><span className="aca-seo-locale">{item.locale}</span></td>
-                            <td>{item.name || item.locale || "Unknown"}</td>
-                            <td><span className={`aca-market-status ${item.published ? "aca-market-status--active" : "aca-market-status--inactive"}`}>{item.published ? "Published" : "Not published"}</span></td>
-                            <td>{item.primary ? <span className="aca-market-primary-badge"><UiText value="Primary" /></span> : <span className="aca-market-muted">—</span>}</td>
-                          </tr>
-                        ))}</tbody>
-                      </table>
-                    </div>
-                  ) : <p className="aca-muted-small"><UiText value="No locales returned." /></p>}</div>
-                </div>
-              ) : !marketsLoading && !marketsError ? <EmptyState title={uiTranslate("No live market snapshot", language)} text="Refresh Shopify Markets to inspect market locales without changing store configuration." /> : null}
-            </Card>
+          <div className="aca-column-stack aca-workspace-market aca-m13b-studio" data-market-view={marketView}>
+            <MarketsLocalizationStudio language={language} view={marketView} snapshot={marketLocalization}
+              locales={liveLocales} snapshotAt={marketSnapshotAt} syncAt={shopifySyncAt}
+              loading={marketsLoading} error={marketsError} syncing={busyAction==="sync-shopify"} syncError={marketSyncError}/>
           </div>
         ) : null}
 
@@ -4956,7 +4893,7 @@ export default function Index() {
                   <MiniStat label={language === "it" ? "Revisione IA globale" : "Global AI review"} value={shopReviewSettings.enableAiReview ? (language === "it" ? "Attiva" : "Enabled") : (language === "it" ? "Spenta" : "Disabled")} />
                 </div>
                 <label className="aca-system-check"><input type="checkbox" checked={shopReviewRequired} onChange={e => setShopReviewRequired(e.target.checked)} disabled={shopReviewBusy} />{language === "it" ? "Revisione umana obbligatoria" : "Require human review"}</label>
-                <p className="aca-muted-small">{language === "it" ? "Per consentire l’approvazione rigorosa 11F, prima salva il consenso esplicito in Automazioni con lo scheduler spento, poi disattiva la revisione umana obbligatoria. Per la pubblicazione protetta 11G serve un consenso separato in Automazioni. Gli interruttori globali di traduzione e pubblicazione restano in sola lettura." : "To allow strict 11F approval, first save the explicit opt-in in Automations with scheduling disabled, then turn off mandatory human review. Protected 11G publishing requires separate consent in Automations. Global translation and publication switches remain read-only."}</p>
+                <p className="aca-muted-small">{language === "it" ? "Per consentire l’approvazione rigorosa, prima salva il consenso esplicito in Automazioni con lo scheduler spento, poi disattiva la revisione umana obbligatoria. Per la pubblicazione protetta serve un consenso separato in Automazioni. Gli interruttori globali di traduzione e pubblicazione restano in sola lettura." : "To allow strict automatic approval, first save the explicit opt-in in Automations with scheduling disabled, then turn off mandatory human review. Protected Automatic publishing requires separate consent in Automations. Global translation and publication switches remain read-only."}</p>
                 <button type="button" className="aca-btn" disabled={shopReviewBusy || shopReviewRequired === shopReviewSettings.requireHumanReview} onClick={() => void saveShopReviewSettings()}>{language === "it" ? "Salva revisione umana" : "Save human review"}</button>
                 <div style={{ borderTop: "1px solid #d4d9e1", marginTop: 16, paddingTop: 16 }}>
                   <label className="aca-system-check"><input type="checkbox" checked={shopAutoAiReview} onChange={e => setShopAutoAiReview(e.target.checked)} disabled={shopReviewBusy} />{language === "it" ? "Revisione IA contestuale automatica" : "Automatic contextual AI review"}</label>

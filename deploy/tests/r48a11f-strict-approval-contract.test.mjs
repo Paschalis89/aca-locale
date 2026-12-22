@@ -20,7 +20,7 @@ test('11F queue evaluates after translation and never invokes publisher from app
 });
 test('11F merchant UI has explicit bilingual switch and separate 11G consent',()=>{
  const code=read('app/routes/app._index.tsx');
- assert.ok(code.includes('Approvazione automatica rigorosa (11F)'));
+ assert.ok(code.includes('Approvazione automatica rigorosa'));
  assert.ok(code.includes('autoApprove:automationAutoApprove'));
  assert.ok(code.includes('autoPublish:automationAutoPublish'));
 });

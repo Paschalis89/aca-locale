@@ -20,5 +20,5 @@ test('All automation request failure paths call localized error renderer', () =>
 });
 test('Browser configuration uses consent, not direct Shopify writes', () => {
  assert.match(source, /autoApprove:automationAutoApprove, autoApproveStrict:true, autoPublish:automationAutoPublish/);
- assert.match(source, /Pubblicazione 11G/);
+ assert.match(source, /Pubblicazione automatica/);
 });

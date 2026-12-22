@@ -133,8 +133,8 @@ test('11G independent consent, immediate stop and tenant-scoped audit are server
  assert.match(c,/@Post\('automation\/publications\/stop'\)/);
  assert.match(c,/@Get\('automation\/publications'\)/);
  const ui=read('app/routes/app._index.tsx');
- assert.match(ui,/Pubblicazione automatica protetta \(11G\)/);
- assert.match(ui,/Registro pubblicazioni automatiche \(11G\)/);
+ assert.match(ui,/Pubblicazione automatica protetta/);
+ assert.match(ui,/Registro pubblicazioni automatiche/);
  assert.match(ui,/Arresta pubblicazione e scheduler/);
  assert.match(ui,/setAutomationAutoPublish\(saved.autoPublish === true\)/);
 });

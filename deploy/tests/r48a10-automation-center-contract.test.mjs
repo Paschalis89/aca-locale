@@ -24,7 +24,7 @@ test("historical snapshot is read only and existing backend API remains", () => 
 test("new detection scheduler is scoped to explicit opt in", () => {
  assert.match(src, /Salva regole e pianificazione/);
  assert.match(src, /automationSchedulerEnabled/);
- assert.match(src, /Pubblicazione automatica \(11G\)/);
+ assert.match(src, /Pubblicazione automatica/);
  assert.doesNotMatch(src, /method:.*POST[^\n]*auto-publish/);
 });
 test("filters and activity are non-destructive; work link opens Jobs", () => {

@@ -47,6 +47,7 @@ export type LocalizationMarketRow = {
   completedJobCount: number;
   publishedLocales: string[];
   unpublishedLocales: string[];
+  unknownLocales: string[];
 };
 
 export function normalizeLocale(input: unknown): string {
@@ -58,7 +59,8 @@ export function makeMarketLocalizationRows(
   locales: ShopifyLocaleSnapshot[],
   jobs: JobLocaleSnapshot[],
 ): LocalizationMarketRow[] {
-  const published = new Set(locales.filter((item) => item.published).map((item) => normalizeLocale(item.locale)));
+  const published = new Set(locales.filter((item) => item.published === true).map((item) => normalizeLocale(item.locale)));
+  const unpublished = new Set(locales.filter((item) => item.published === false).map((item) => normalizeLocale(item.locale)));
   return markets.map((market) => {
     const presences = market.webPresences?.nodes ?? [];
     const localeSet = new Set<string>();
@@ -100,7 +102,8 @@ export function makeMarketLocalizationRows(
       jobCount: matchingJobs.length,
       completedJobCount: matchingJobs.filter((job) => job.status === 'COMPLETED').length,
       publishedLocales: marketLocales.filter((locale) => published.has(locale)),
-      unpublishedLocales: marketLocales.filter((locale) => !published.has(locale)),
+      unpublishedLocales: marketLocales.filter((locale) => unpublished.has(locale)),
+      unknownLocales: marketLocales.filter((locale) => !published.has(locale) && !unpublished.has(locale)),
     };
   });
 }
@@ -115,7 +118,7 @@ export function summarizeLocalization(
     rows,
     marketCount: rows.length,
     marketsWithWebPresence: rows.filter((row) => row.hasWebPresence).length,
-    publishedLocaleCount: locales.filter((item) => item.published).length,
+    publishedLocaleCount: locales.filter((item) => item.published === true).length,
     jobsWithMarketLocale: jobs.filter((job) => rows.some((row) => row.locales.includes(normalizeLocale(job.targetLocale)))).length,
     jobsWithoutMarketLocale: jobs.filter((job) => !rows.some((row) => row.locales.includes(normalizeLocale(job.targetLocale)))).length,
     marketsWithoutDedicatedWebPresence: rows.filter((row) => !row.hasWebPresence).length,

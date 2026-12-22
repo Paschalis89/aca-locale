@@ -90,3 +90,10 @@ test('region query truncation is disclosed and does not infer locale mappings', 
   assert.equal(result.jobsWithoutVerifiableMarketMapping, 3);
   assert.equal(result.marketsWithoutDedicatedWebPresence, 1);
 });
+
+test('unknown publication status is not reported as unpublished', () => {
+  const [row] = makeMarketLocalizationRows(markets, [{locale:'en',published:true}], jobs);
+  assert.deepEqual(row.publishedLocales,['en']);
+  assert.deepEqual(row.unpublishedLocales,[]);
+  assert.deepEqual(row.unknownLocales,['fr-ca']);
+});

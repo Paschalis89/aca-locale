@@ -21,7 +21,7 @@ test('Language selector and persistence exist on the embedded dashboard', () => 
   assert.match(ui, /<option value="en">/);
 });
 test('Existing Markets and Operations modules remain present', () => {
-  assert.match(ui, /aca-markets-table/);
+  assert.match(ui, /MarketsLocalizationStudio/);
   assert.match(ui, /activeTab === "operations"/);
   assert.match(ui, /activeTab === "markets"/);
 });
