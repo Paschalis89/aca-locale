@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -421,6 +422,12 @@ export class TranslationJobsController {
       shop.shopDomain,
       jobId,
     );
+  }
+
+  @Post(':jobId/items/:itemId/ai-review')
+  reviewOne(@CurrentShop() shop:ShopifyAuthContext,@Param('jobId') jobId:string,@Param('itemId') itemId:string,@Body() body:{confirm?:unknown}) {
+    if(body?.confirm!==true)throw new BadRequestException('Explicit AI review confirmation required.');
+    return this.translationReviewExecutorService.reviewJob(shop.shopDomain,jobId,{itemId});
   }
 
   @Post(':jobId/items/:itemId/check')

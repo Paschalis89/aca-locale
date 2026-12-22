@@ -19,7 +19,7 @@ function setup(item: Record<string,unknown> = saved, status='PARTIAL_REVIEW') {
   let draft: any = { id, shopId:'s', sourceLocale:'it',targetLocale:'en',resourceType:'ONLINE_STORE_THEME_JSON_TEMPLATE',
     resourceGid:'gid://shopify/OnlineStoreThemeJsonTemplate/collection.foo?theme_id=123',updatedAt:new Date(),status,
     selectedFields:[structuredClone(item),structuredClone(sibling)] };
-  const db = { shop:{findUnique:vi.fn().mockResolvedValue({id:'s'})},themeTranslationDraft:{
+  const db = { translationWorkspaceEvent:{findFirst:vi.fn().mockResolvedValue(null)}, shop:{findUnique:vi.fn().mockResolvedValue({id:'s'})},themeTranslationDraft:{
     findFirst:vi.fn(async()=>structuredClone(draft)),
     updateMany:vi.fn(async({data}:any)=>{draft={...draft,...data,updatedAt:new Date(Date.now()+1)};return {count:1};}),
   }};
@@ -56,6 +56,26 @@ describe('12O manual theme revisions',()=>{
     const good:any=await x.service.review(shop,id,'title','CHECK',candidate);
     expect(good.validation.passed).toBe(true);
     expect(good.rules.map((r:any)=>r.sourceTerm)).toEqual(expect.arrayContaining(['Vietri sul Mare',source]));
+  });
+  it('reopens a discarded theme proposal only after fresh signed proof, preserving note and sibling',async()=>{
+    const x=setup({...saved,itemStatus:'DISCARDED',publishedAt:undefined,discardNote:'QA note',reviewRevision:'discarded'});
+    const proof={kind:'THEME',workId:id,field:'title',gid:x.current().resourceGid,key:'title',digest:saved.digest,sourceValue:source,sourceLocale:'it',targetLocale:'en',targetDigest:null,targetOutdated:false,revision:'discarded'};
+    const stamp=String(Date.now()),previous=process.env.SHOPIFY_API_SECRET;
+    process.env.SHOPIFY_API_SECRET=secret;
+    const sig=createHmac('sha256',secret).update(`reopen-discarded
+${stamp}
+${shop}
+${JSON.stringify(proof)}`).digest('hex');
+    try{
+      await expect(x.service.review(shop,id,'title','REOPEN_DISCARDED',undefined,'discarded',undefined,'qa',undefined,proof,stamp,'0'.repeat(64))).rejects.toBeInstanceOf(ForbiddenException);
+      await x.service.review(shop,id,'title','REOPEN_DISCARDED',undefined,'discarded',undefined,'qa',undefined,proof,stamp,sig);
+      expect(x.field()).toMatchObject({itemStatus:'NEEDS_REVIEW',translatedValue:old,discardHistory:[{value:old,note:'QA note',status:'DISCARDED',actorId:'qa'}]});
+      expect(x.field().reviewRevision).not.toBe('discarded');
+      expect(x.current().selectedFields[1]).toEqual(sibling);
+      expect(x.providers.getProvider).not.toHaveBeenCalled();
+      await x.service.review(shop,id,'title','APPROVE',replacement,x.field().reviewRevision,undefined,'qa','New note');
+      expect(x.field()).toMatchObject({itemStatus:'APPROVED',reviewNote:'New note'});
+    }finally{if(previous===undefined)delete process.env.SHOPIFY_API_SECRET;else process.env.SHOPIFY_API_SECRET=previous;}
   });
   it('reopens only the selected published field, keeps history and expected live value',async()=>{
     const x=setup();await x.service.review(shop,id,'title','REOPEN');

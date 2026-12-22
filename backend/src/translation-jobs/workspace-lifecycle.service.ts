@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { verifyDiscardedReopenProof, type ReopenProof } from './discarded-reopen-proof.js';
+import { createHash, randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -43,15 +44,15 @@ export class WorkspaceLifecycleService {
     return { archived: latest.filter(row => row.action === 'ARCHIVE'), events, counts };
   }
 
-  async act(auth: ShopifyAuthContext, input: unknown) {
+  async act(auth: ShopifyAuthContext, input: unknown, timestamp?:string, signature?:string) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BadRequestException('Invalid workspace action.');
     const { kind, workId, action, field, note } = input as Record<string, unknown>;
-    if (action === 'REVISE') {
+    if (action === 'REVISE' || action === 'REOPEN_DISCARDED') {
       if (kind !== 'STANDARD' || typeof workId !== 'string' || typeof field !== 'string' ||
           !/^[a-zA-Z0-9_-]{1,100}$/.test(workId) || !/^[a-zA-Z0-9_-]{1,100}$/.test(field)) {
         throw new BadRequestException('Invalid workspace action.');
       }
-      return this.revise(auth, workId, field);
+      return this.revise(auth, workId, field, action==='REOPEN_DISCARDED' ? verifyDiscardedReopenProof(auth.shopDomain,(input as Record<string,unknown>).proof,timestamp,signature) : undefined);
     }
     if ((kind !== 'STANDARD' && kind !== 'THEME') ||
         typeof workId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(workId) ||
@@ -117,7 +118,7 @@ export class WorkspaceLifecycleService {
           throw new ConflictException('Only unapproved, unpublished theme proposals can be discarded.');
         }
         const updatedFields = fields.map(row => row === item
-          ? { ...row, itemStatus: 'DISCARDED', reviewedAt: new Date().toISOString(), discardNote: reason } : row);
+          ? { ...row, itemStatus: 'DISCARDED', reviewRevision:randomUUID(), reviewedAt: new Date().toISOString(), discardNote: reason } : row);
         // Keep underlying text, digest, validation and provider history.
         const hasPending = updatedFields.some(row => !['NEEDS_REVIEW','APPROVED','PUBLISHED','DISCARDED'].includes(String(row.itemStatus ?? '')));
         const updated = await tx.themeTranslationDraft.updateMany({
@@ -135,7 +136,7 @@ export class WorkspaceLifecycleService {
     });
   }
   // Create a separate, manual-only review item; never rewrite a published snapshot.
-  async revise(auth: ShopifyAuthContext, workId: string, itemId: string) {
+  async revise(auth: ShopifyAuthContext, workId: string, itemId: string, proof?:ReopenProof) {
     const shop = await this.shop(auth.shopDomain);
     return this.prisma.$transaction(async tx => {
       const job = await tx.translationJob.findFirst({where:{id:workId,shopId:shop.id}});
@@ -146,10 +147,13 @@ export class WorkspaceLifecycleService {
         include:{field:{include:{resource:true}},publicationDecision:true},
       });
       if (!item) throw new NotFoundException('Proposal not found.');
-      if (!terminal.includes(job.status) || !['APPROVED','PUBLISHED'].includes(item.status) ||
-          !item.approvedAt || !item.approvedValue?.trim() || item.aiReviewErrorMessage === 'AI_REVIEW_IN_PROGRESS' ||
+      const reopeningDiscard=!!proof;
+      const candidateValue=reopeningDiscard?item.translatedValue:item.approvedValue;
+      if (!terminal.includes(job.status) ||
+          (reopeningDiscard ? item.status!=='REJECTED'||!!item.approvedAt||!!item.publishedAt : !['APPROVED','PUBLISHED'].includes(item.status)||!item.approvedAt) ||
+          !candidateValue?.trim() || item.aiReviewErrorMessage === 'AI_REVIEW_IN_PROGRESS' ||
           item.publicationDecision?.decision === 'IN_PROGRESS') {
-        throw new ConflictException('Revision requires an idle approved or published translation.');
+        throw new ConflictException(reopeningDiscard?'Only discarded, never-approved proposals with saved text can be reopened.':'Revision requires an idle approved or published translation.');
       }
       // A reopened approval must not race with background approval or publication.
       const [policy,settings] = await Promise.all([
@@ -164,14 +168,21 @@ export class WorkspaceLifecycleService {
       if (f.deletedAt || f.resource.deletedAt || f.resource.shopId!==shop.id ||
           f.sourceDigest!==item.sourceDigest || f.sourceLocale!==job.sourceLocale ||
           f.type==='URI') throw new ConflictException('Source changed or excluded. Rescan before reopening.');
+      if(proof&&(proof.kind!=='STANDARD'||proof.workId!==job.id||proof.field!==item.id||proof.gid!==f.resource.shopifyResourceId||proof.key!==f.key||
+          proof.digest!==f.sourceDigest||proof.sourceValue!==item.sourceValue||proof.sourceValue!==f.sourceValue||
+          proof.sourceLocale!==job.sourceLocale||proof.targetLocale!==job.targetLocale||proof.revision!==item.updatedAt.toISOString()))
+        throw new ConflictException('Source changed or excluded. Rescan before reopening.');
       const current = await tx.translationState.findUnique({where:{fieldId_targetLocale:{fieldId:item.fieldId,targetLocale:job.targetLocale}}});
       if (!current || (item.status==='PUBLISHED' && (current.status!=='TRANSLATED' || current.translatedValue!==item.approvedValue))) {
         throw new ConflictException('This publication is no longer the recorded current translation. Rescan before reopening.');
       }
+      if(proof&&(proof.targetDigest!==(current.translatedValue==null?null:createHash('sha256').update(current.translatedValue).digest('hex'))||
+          (proof.targetDigest!==null&&!proof.targetOutdated&&current.translatedValue!==candidateValue)))
+        throw new ConflictException('The live translation changed. Rescan before reopening.');
       const competing = await tx.translationJobItem.findFirst({where:{
         id:{not:item.id},fieldId:item.fieldId,job:{shopId:shop.id,targetLocale:job.targetLocale},
         OR:[{status:{in:['PENDING','GENERATING','GENERATED','VALIDATED','NEEDS_REVIEW','APPROVED']}},
-          {status:'PUBLISHED',publishedAt:{gt:item.publishedAt??item.approvedAt}}]
+          {status:'PUBLISHED',publishedAt:{gt:item.publishedAt??item.approvedAt??item.humanReviewedAt??item.updatedAt}}]
       },select:{id:true}});
       if (competing) throw new ConflictException('Another current proposal exists. Open its review or resolve it first.');
       if (item.status==='APPROVED') {
@@ -183,11 +194,14 @@ export class WorkspaceLifecycleService {
         if (revoked.count!==1) throw new ConflictException('Proposal changed. Refresh and retry.');
       }
       const now=new Date();
+      // Existing jobs retain their model; newly opened manual jobs use the current configured reviewer.
+      const configured = reopeningDiscard?await tx.aiConfiguration.findUnique({where:{shopId:shop.id},select:{reviewProvider:true,reviewModel:true}}):null;
       const next=await tx.translationJob.create({data:{
         shopId:shop.id,sourceLocale:job.sourceLocale,targetLocale:job.targetLocale,status:'COMPLETED',origin:'MANUAL',
         totalItems:1,completedItems:1,startedAt:now,completedAt:now,
+        reviewProvider:configured?.reviewProvider??job.reviewProvider,reviewModel:configured?.reviewModel??job.reviewModel,
         items:{create:{fieldId:item.fieldId,sourceDigest:item.sourceDigest,sourceValue:item.sourceValue,
-          translatedValue:item.approvedValue,status:'NEEDS_REVIEW',regeneratedFromItemId:item.id}},
+          translatedValue:candidateValue,status:'NEEDS_REVIEW',regeneratedFromItemId:item.id}},
       },select:{id:true,items:{select:{id:true}}}});
       // Store only IDs and a hash of the current target (never its content) for overwrite protection.
       const expectedTargetDigest=current.translatedValue==null?null:createHash('sha256').update(current.translatedValue).digest('hex');

@@ -73,6 +73,13 @@ describe('TranslationValidatorService', () => {
     );
   });
 
+  it('keeps Shopify interpolation syntax distinct from generic brace variables', () => {
+    expect(validate('Arriva in %{count} spedizioni', 'Arrives in %{count} shipments').passed).toBe(true);
+    for(const value of ['Arrives in {count} shipments','Arrives in %{number} shipments','Arrives in shipments']){
+      expect(validate('Arriva in %{count} spedizioni',value).issues).toEqual(expect.arrayContaining([expect.objectContaining({code:'PLACEHOLDER_MISMATCH',severity:'ERROR'})]));
+    }
+  });
+
   it('fails when a URL changes', () => {
     const result = validate(
       'Visit https://example.com/products',

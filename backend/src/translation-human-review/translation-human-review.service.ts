@@ -10,6 +10,7 @@ import { lockTranslationScope } from '../translation-coordination/translation-sc
 
 import { GlossaryService } from '../glossary/glossary.service.js';
 
+import { reviewGlossaryMarks } from '../translation-validation/review-glossary-marks.js';
 import { guidedGlossaryReview } from '../translation-validation/guided-glossary-review.js';
 import { TranslationValidatorService } from '../translation-validation/translation-validator.service.js';
 
@@ -131,7 +132,7 @@ export class TranslationHumanReviewService {
   // Read-only preflight of the exact editor value; approval revalidates.
   async check(shopifyDomain: string, jobId: string, itemId: string, body: ApproveTranslationItemDto, reviewerId?:string) {
     const item = await this.findItem(shopifyDomain, jobId, itemId);
-    if (!['VALIDATED','NEEDS_REVIEW'].includes(item.status)) {
+    if (!['VALIDATED','NEEDS_REVIEW'].includes(item.status) && (!['REJECTED','APPROVED','PUBLISHED'].includes(item.status)||body.glossaryExceptions!==undefined)) {
       throw new BadRequestException('Translation item is not open for review.');
     }
     const value = body.approvedValue ?? item.translatedValue ?? '';
@@ -166,7 +167,8 @@ export class TranslationHumanReviewService {
       glossaryRules, includeGuidance:true,
     };
     const result=this.validator.validate(input);
-    return guidedGlossaryReview(input,result,JSON.stringify(['standard',shopifyDomain,item.jobId,item.id,item.updatedAt,reviewerId??null]),exceptions,reviewerId,JSON.stringify(['standard',shopifyDomain,item.jobId,item.id]));
+    return { ...guidedGlossaryReview(input,result,JSON.stringify(['standard',shopifyDomain,item.jobId,item.id,item.updatedAt,reviewerId??null]),exceptions,reviewerId,JSON.stringify(['standard',shopifyDomain,item.jobId,item.id])),
+      glossaryMarks: reviewGlossaryMarks(item.sourceValue,item.job.targetLocale,glossaryRules) };
   }
 
   async reject(

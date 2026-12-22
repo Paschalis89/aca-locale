@@ -34,7 +34,7 @@ test('Human approval of theme proposals is in Review only',()=>{
   assert.match(review,/selectedThemeReview\.field\.sourceValue/);
   assert.match(review,/selectedThemeReview\.field\.translatedValue/);
   assert.match(review,/reviewThemeDraftField\(selectedThemeReview\.draft\.id, selectedThemeReview\.field\.key, "APPROVE"\)/);
-  assert.match(review,/discardProposal\("THEME",selectedThemeReview\.draft\.id,selectedThemeReview\.field\.key\)/);
+  assert.match(review,/discardProposal\("THEME",selectedThemeReview\.draft\.id,selectedThemeReview\.field\.key,editor\.note\.trim\(\)\|\|undefined\)/);
 });
 test('No backend changes, theme review does not publish to Shopify',()=>{
   assert.doesNotMatch(review,/publishThemeDraft|publishTheme\(/);

@@ -27,7 +27,7 @@ test('Standard job approval and publication remain on existing actions',()=>{
 });
 test('Theme proposals use the guarded approval and discard endpoints without implicit publication',()=>{
   assert.match(review,/reviewThemeDraftField\(selectedThemeReview\.draft\.id, selectedThemeReview\.field\.key, "APPROVE"\)/);
-  assert.match(review,/discardProposal\("THEME",selectedThemeReview\.draft\.id,selectedThemeReview\.field\.key\)/);
+  assert.match(review,/discardProposal\("THEME",selectedThemeReview\.draft\.id,selectedThemeReview\.field\.key,editor\.note\.trim\(\)\|\|undefined\)/);
   assert.match(review,/selectedThemeReview\.field\.validationPassed === true/);
   assert.match(review,/Testo tema da approvare/);
   assert.match(review,/Riapri campo tema/);

@@ -109,7 +109,7 @@ describe('12Q current editor check',()=>{
     const validator={validate:vi.fn().mockReturnValue(validation)};
     const glossary={resolveRulesForText:vi.fn().mockResolvedValue([])};
     const service=new TranslationHumanReviewService(prisma as any,validator as any,glossary as any);
-    expect(await service.check('shop.myshopify.com','job','i',{approvedValue:'New edit'})).toEqual(validation);
+    expect(await service.check('shop.myshopify.com','job','i',{approvedValue:'New edit'})).toEqual({...validation,glossaryMarks:[]});
     expect(validator.validate).toHaveBeenCalledWith(expect.objectContaining({sourceValue:'IT',translatedValue:'New edit',glossaryRules:[]}));
     expect(glossary.resolveRulesForText).toHaveBeenCalledWith('shop.myshopify.com','it','en','IT');
     expect(prisma.translationJobItem.update).not.toHaveBeenCalled();

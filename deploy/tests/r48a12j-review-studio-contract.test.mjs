@@ -31,7 +31,7 @@ test('approval and continue uses existing manual approval only and refreshes aft
   const approve=actions.slice(0,actions.indexOf('const rejectItem'));
   assert.match(approve,/\/items\/\$\{item\.id\}\/approve/);
   assert.match(approve,/approvedValue:editor\.value/);
-  assert.match(approve,/if \(advance\) setReviewSelection\(next/);
+  assert.match(approve,/if \(advance\) \{setReviewSelection\(next/);
   assert.doesNotMatch(approve,/\/publish|publishApprovedThemeField/);
   assert.match(review,/Approva e continua/);
 });

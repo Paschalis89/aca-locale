@@ -6,6 +6,8 @@ import { PrismaService } from '../database/prisma.service.js';
 import { TranslationProviderRegistryService } from '../translation-engine/translation-provider-registry.service.js';
 import { guidedGlossaryReview, verifySavedGlossaryExceptions } from '../translation-validation/guided-glossary-review.js';
 import { TranslationValidatorService } from '../translation-validation/translation-validator.service.js';
+import { reviewGlossaryMarks } from '../translation-validation/review-glossary-marks.js';
+import { verifyDiscardedReopenProof } from './discarded-reopen-proof.js';
 import { GlossaryService } from '../glossary/glossary.service.js';
 
 type DraftField = {
@@ -21,10 +23,14 @@ type DraftField = {
   billedCharacters?: number;
   errorMessage?: string;
   reviewedAt?: string;
+  reviewNote?: string;
+  discardNote?: string;
+  aiReview?: unknown;
+  discardHistory?: Array<{value:string;status:string;note?:string;reviewedAt?:string;reopenedAt:string;actorId?:string;aiReview?:unknown;validationIssues?:unknown}>;
   publishedAt?: string;
   reviewRevision?: string;
   expectedTargetDigest?: string;
-  revisionHistory?: Array<{ value: string; status: string; reviewedAt?: string; publishedAt?: string; reopenedAt: string; provider?: string; validationPassed?: boolean; validationIssues?: unknown }>;
+  revisionHistory?: Array<{ value: string; status: string; reviewedAt?: string; publishedAt?: string; reopenedAt: string; reviewNote?:string; provider?: string; validationPassed?: boolean; validationIssues?: unknown }>;
   publicationClaim?: { token: string; previousStatus: string };
 };
 const idleDrafts = ['DRAFT', 'NEEDS_REVIEW', 'PARTIAL_REVIEW', 'APPROVED', 'PUBLISHED'];
@@ -175,14 +181,15 @@ export class ThemeDraftTranslationService {
     if (/<\s*(?:script|style|iframe)\b|javascript\s*:/i.test(value) || /\{[%{][\s\S]*?[%}]\}/.test(value)) {
       throw new BadRequestException('Translation contains unsafe markup or Liquid.');
     }
-    return { validation, rules: rules.map(rule => ({
+    return { validation, glossaryMarks:reviewGlossaryMarks(item.sourceValue,draft.targetLocale,rules), rules: rules.map(rule => ({
       sourceTerm: rule.sourceTerm, targetTerm: rule.targetTerm, ruleType: rule.ruleType,
       targetLocale: rule.targetLocale, linguisticProfile: rule.linguisticProfile,
     })) };
   }
 
-  async review(shopDomain: string, id: string, key: string, decision: unknown, value?: unknown, revision?: unknown, exceptions?:unknown, reviewerId?:string) {
-    if (typeof decision !== 'string' || !['APPROVE', 'REJECT', 'CHECK', 'REOPEN', 'CANCEL_REVISION'].includes(decision)) {
+  async review(shopDomain: string, id: string, key: string, decision: unknown, value?: unknown, revision?: unknown, exceptions?:unknown, reviewerId?:string, note?:unknown, reopenProof?:unknown, timestamp?:string, signature?:string) {
+    if(note!==undefined&&(typeof note!=='string'||note.length>5000||!['APPROVE','REJECT'].includes(String(decision)))) throw new BadRequestException('Invalid review note.');
+    if (typeof decision !== 'string' || !['APPROVE', 'REJECT', 'CHECK', 'REOPEN', 'REOPEN_DISCARDED', 'CANCEL_REVISION'].includes(decision)) {
       throw new BadRequestException('Invalid review decision.');
     }
     const draft = await this.ownedDraft(shopDomain, id);
@@ -202,7 +209,27 @@ export class ThemeDraftTranslationService {
       throw new ConflictException('Theme revision changed. Reload and retry.');
     }
     let status = draft.status;
-    if (decision === 'REOPEN') {
+    if(decision==='REOPEN_DISCARDED') {
+      const proof=verifyDiscardedReopenProof(shopDomain,reopenProof,timestamp,signature);
+      if(!['REJECTED','DISCARDED'].includes(item.itemStatus??'')||item.publishedAt||item.revisionHistory?.length||
+        !item.translatedValue?.trim()||!item.sourceValue?.trim()||proof.kind!=='THEME'||proof.workId!==draft.id||
+        proof.field!==key||proof.key!==key||proof.gid!==draft.resourceGid||proof.digest!==item.digest||proof.sourceValue!==item.sourceValue||
+        proof.sourceLocale!==draft.sourceLocale||proof.targetLocale!==draft.targetLocale||proof.revision!==(item.reviewRevision??null)||
+        (proof.targetDigest!==null&&!proof.targetOutdated&&proof.targetDigest!==hashValue(item.translatedValue)))
+        throw new ConflictException('Discarded proposal no longer matches Shopify. Rescan before reopening.');
+      const archive=await this.prisma.translationWorkspaceEvent.findFirst({where:{shopId:draft.shopId,kind:'THEME',workId:id,action:{in:['ARCHIVE','RESTORE']}},orderBy:{id:'desc'}});
+      if(archive?.action==='ARCHIVE')throw new ConflictException('Restore the archived draft first.');
+      const history=item.discardHistory??[];
+      if(history.length>=20)throw new ConflictException('Theme discard history limit reached.');
+      item.discardHistory=[...history,{value:item.translatedValue,status:item.itemStatus!,reopenedAt:new Date().toISOString(),
+        ...(reviewerId?{actorId:reviewerId}:{}),...(item.discardNote||item.reviewNote?{note:item.discardNote??item.reviewNote}:{}),
+        ...(item.reviewedAt?{reviewedAt:item.reviewedAt}:{}),...(item.aiReview?{aiReview:item.aiReview}:{}),
+        ...(item.validationIssues!==undefined?{validationIssues:item.validationIssues}:{})}];
+      if(proof.targetDigest!==null)item.expectedTargetDigest=proof.targetDigest;else delete item.expectedTargetDigest;
+      item.itemStatus='NEEDS_REVIEW';
+      delete item.reviewedAt;delete item.discardNote;delete item.reviewNote;delete item.aiReview;delete item.validationPassed;delete item.validationIssues;delete item.errorMessage;
+      status=fields.some(f=>!['NEEDS_REVIEW','APPROVED','PUBLISHED','DISCARDED'].includes(f.itemStatus??''))?'PARTIAL_REVIEW':'NEEDS_REVIEW';
+    } else if (decision === 'REOPEN') {
       if (!['APPROVED', 'PUBLISHED'].includes(item.itemStatus ?? '') ||
           typeof item.translatedValue !== 'string' || !item.translatedValue.trim() ||
           typeof item.sourceValue !== 'string' || !item.sourceValue.trim()) {
@@ -213,6 +240,7 @@ export class ThemeDraftTranslationService {
       item.revisionHistory = [...history, {
         value: item.translatedValue, status: item.itemStatus!, reopenedAt: new Date().toISOString(),
         ...(item.reviewedAt ? { reviewedAt: item.reviewedAt } : {}),
+        ...(item.reviewNote ? {reviewNote:item.reviewNote}:{}),
         ...(item.publishedAt ? { publishedAt: item.publishedAt } : {}),
         ...(item.provider ? { provider: item.provider } : {}),
         ...(item.validationPassed !== undefined ? { validationPassed: item.validationPassed } : {}),
@@ -221,6 +249,7 @@ export class ThemeDraftTranslationService {
       if (item.itemStatus === 'PUBLISHED') item.expectedTargetDigest = hashValue(item.translatedValue);
       item.itemStatus = 'NEEDS_REVIEW';
       delete item.reviewedAt;
+      delete item.reviewNote;
       delete item.publishedAt;
       delete item.validationPassed;
       delete item.validationIssues;
@@ -236,6 +265,7 @@ export class ThemeDraftTranslationService {
       item.translatedValue = previous.value;
       item.itemStatus = previous.status;
       if (previous.reviewedAt) item.reviewedAt = previous.reviewedAt; else delete item.reviewedAt;
+      if(previous.reviewNote)item.reviewNote=previous.reviewNote;else delete item.reviewNote;
       if (previous.publishedAt) item.publishedAt = previous.publishedAt; else delete item.publishedAt;
       if (previous.provider) item.provider = previous.provider; else delete item.provider;
       if (previous.validationPassed !== undefined) item.validationPassed = previous.validationPassed; else delete item.validationPassed;
@@ -262,6 +292,7 @@ export class ThemeDraftTranslationService {
       }
       item.itemStatus = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
       item.reviewedAt = new Date().toISOString();
+      if(typeof note==='string'&&note.trim())item.reviewNote=note.trim();else delete item.reviewNote;
     }
     item.reviewRevision = randomUUID();
     // Optimistic lock on updatedAt prevents concurrent review overwrites.

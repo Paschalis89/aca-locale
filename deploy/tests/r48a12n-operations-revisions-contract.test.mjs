@@ -12,7 +12,7 @@ test('operations incidents are tenant-scoped bounded read only metadata and navi
 });
 test('reopening uses a manual new proposal and the ordinary validated approval and explicit publication flow',()=>{
  const ui=r('app/routes/app._index.tsx'),s=r('backend/src/translation-jobs/workspace-lifecycle.service.ts');
- assert.match(ui,/action:"REVISE"/);assert.match(ui,/openStandardReview\(result.jobId,result.itemId\)/);
+ assert.match(ui,/action:item.status==="REJECTED"\?"REOPEN_DISCARDED":"REVISE"/);assert.match(ui,/openStandardReview\(result.jobId,result.itemId\)/);
  assert.match(s,/status:'NEEDS_REVIEW',regeneratedFromItemId:item.id/);
  assert.match(s,/if \(item.status==='APPROVED'\)/);
  assert.match(s,/expectedTargetDigest/);

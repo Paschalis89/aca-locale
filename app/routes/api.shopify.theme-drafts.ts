@@ -1,3 +1,4 @@
+import { attestDiscardedReopen } from "../lib/discarded-reopen.server";
 import { createHmac } from "node:crypto";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
@@ -256,17 +257,31 @@ export async function action({ request }: ActionFunctionArgs) {
   if (requested?.intent === "review") {
     if (typeof requested.draftId !== "string" || !/^c[a-z0-9]{10,40}$/.test(requested.draftId) ||
       typeof requested.key !== "string" || requested.key.length > 300 ||
-      !["APPROVE", "REJECT", "CHECK", "REOPEN", "CANCEL_REVISION"].includes(requested.decision) ||
+      !["APPROVE", "REJECT", "CHECK", "REOPEN", "REOPEN_DISCARDED", "CANCEL_REVISION"].includes(requested.decision) ||
       (requested.value !== undefined && (!["APPROVE", "CHECK"].includes(requested.decision) ||
         typeof requested.value !== "string" || requested.value.length > 25000)) ||
       (requested.revision != null && typeof requested.revision !== "string") ||
+      (requested.note!==undefined&&(typeof requested.note!=="string"||requested.note.length>5000||!["APPROVE","REJECT"].includes(requested.decision))) ||
       (requested.glossaryExceptions !== undefined && (!["APPROVE","CHECK"].includes(requested.decision) || !requested.glossaryExceptions || typeof requested.glossaryExceptions!=="object" || Array.isArray(requested.glossaryExceptions)))) {
       return Response.json({ message: "Invalid review payload." }, { status: 400 });
     }
     try {
+      let attestation:Awaited<ReturnType<typeof attestDiscardedReopen>>=null;
+      if(requested.decision==="REOPEN_DISCARDED"){
+        const lookup=await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(requested.draftId)}`,{headers:{Authorization:authorization},signal:AbortSignal.timeout(15000)});
+        if(!lookup.ok)return Response.json({message:"Draft unavailable."},{status:lookup.status});
+        const draft=await lookup.json() as any;
+        const field=draft.selectedFields?.find((f:any)=>f.key===requested.key);
+        const identity=parseThemeResourceId(draft.resourceGid);
+        if(!field||!["REJECTED","DISCARDED"].includes(field.itemStatus)||!identity||identity.themeId!==draft.themeId||
+          themeCategory(draft.resourceGid)!==draft.resourceType||requested.revision!==(field.reviewRevision??null))
+          return Response.json({message:"Discarded field changed or unavailable."},{status:409});
+        attestation=await attestDiscardedReopen((q,o)=>admin.graphql(q,o),session.shop,{kind:"THEME",workId:draft.id,field:field.key,gid:draft.resourceGid,key:field.key,digest:field.digest,sourceValue:field.sourceValue,sourceLocale:draft.sourceLocale,targetLocale:draft.targetLocale,revision:field.reviewRevision??null,themeId:draft.themeId});
+        if(!attestation)return Response.json({message:"Shopify source changed. Rescan before reopening."},{status:409});
+      }
       const response = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(requested.draftId)}/review`, {
-        method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json" },
-        body: JSON.stringify({ key: requested.key, decision: requested.decision, value: requested.value, revision: requested.revision, glossaryExceptions: requested.glossaryExceptions }),
+        method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json", ...attestation?.headers },
+        body: JSON.stringify({ key: requested.key, decision: requested.decision, value: requested.value, revision: requested.revision, glossaryExceptions: requested.glossaryExceptions,note:requested.note,proof:attestation?.proof }),
         signal: AbortSignal.timeout(15000),
       });
       return new Response(await response.text(), {

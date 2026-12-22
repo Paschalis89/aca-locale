@@ -33,7 +33,7 @@ export class TranslationReviewExecutorService {
     shopifyDomain: string,
 
     jobId: string,
-    options: { automatic?: boolean } = {},
+    options: { automatic?: boolean; itemId?:string } = {},
   ) {
     const job = await this.prisma.translationJob.findFirst({
       where: {
@@ -80,7 +80,11 @@ export class TranslationReviewExecutorService {
       );
     }
 
-    if (!job.reviewProvider || !job.reviewModel) {
+    if(options.itemId&&!job.items.some(i=>i.id===options.itemId))throw new NotFoundException('Translation item not found.');
+    const configured=options.itemId&&(!job.reviewProvider||!job.reviewModel)?await this.prisma.aiConfiguration.findUnique({where:{shopId:job.shopId}}):null;
+    const provider=configured?configured.reviewProvider:job.reviewProvider;
+    const model=configured?configured.reviewModel:job.reviewModel;
+    if (!provider || !model) {
       throw new BadRequestException(
         'Translation job has no AI reviewer snapshot.',
       );
@@ -101,6 +105,7 @@ export class TranslationReviewExecutorService {
     let outputTokens = 0;
 
     for (const item of job.items) {
+      if(options.itemId&&item.id!==options.itemId)continue;
       if (!['VALIDATED', 'NEEDS_REVIEW'].includes(item.status) ||
           !item.translatedValue?.trim() || item.aiReviewedAt || item.humanReviewedAt ||
           item.approvedAt || item.publishedAt) continue;
@@ -132,7 +137,7 @@ export class TranslationReviewExecutorService {
           sourceValue: item.sourceValue, translatedValue: item.translatedValue,
           sourceLocale: job.sourceLocale, targetLocale: job.targetLocale,
           resourceType: item.field.resource.resourceType, fieldKey: item.field.key,
-          contentType: item.field.type, provider: job.reviewProvider, model: job.reviewModel,
+          contentType: item.field.type, provider, model,
           glossaryRules,
         };
         const validation = this.validator.validate(input);
@@ -223,7 +228,7 @@ export class TranslationReviewExecutorService {
         const reviewErrorMessage = this.errorMessage(error);
         if (providerStarted && !usageRecorded) await this.recordUsage({
           shopId: job.shopId, jobId: job.id, itemId: item.id,
-          provider: job.reviewProvider, model: job.reviewModel, success: false,
+          provider, model, success: false,
           usageKnown: false, inputTokens: 0, outputTokens: 0, errorMessage: reviewErrorMessage,
         });
         await this.prisma.translationJobItem.updateMany({
@@ -273,9 +278,9 @@ export class TranslationReviewExecutorService {
       ...result,
 
       reviewExecution: {
-        provider: job.reviewProvider,
+        provider,
 
-        model: job.reviewModel,
+        model,
 
         reviewedItems,
 

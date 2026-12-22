@@ -52,6 +52,17 @@ describe('12I contextual review executor', () => {
     }));
     expect(result.reviewExecution).toMatchObject({ reviewedItems: 1, needsReviewItems: 1 });
   });
+  it('explicit item review charges only for the selected field, even when automatic review is disabled',async()=>{
+    const f=fixture();
+    f.job.shop.settings.enableAiReview=false;
+    f.job.items.push({...f.job.items[0],id:'item-2'});
+    const result=await f.service.reviewJob('shop-a.myshopify.com','job-1',{itemId:'item-2'});
+    expect(result.reviewExecution.reviewedItems).toBe(1);
+    expect(f.reviewer.review).toHaveBeenCalledOnce();
+    expect(f.prisma.translationUsageEvent.create).toHaveBeenCalledOnce();
+    expect(f.prisma.translationJobItem.updateMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({id:'item-2'})}));
+    expect(f.prisma.translationJobItem.updateMany.mock.calls.every(([arg])=>arg.where.id==='item-2')).toBe(true);
+  });
   it('reviews a lexical-only error but cannot mark the original valid or save an unsafe correction', async () => {
     const f = fixture({ status: 'NEEDS_REVIEW', translatedValue: 'Clay bowl' }, { approved: true, suggestedTranslation: 'Clay bowl 99' });
     await run(f);

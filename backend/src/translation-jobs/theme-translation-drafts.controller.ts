@@ -49,8 +49,9 @@ export class ThemeTranslationDraftsController {
 
   @Post(':id/review')
   review(@CurrentShop() shop: ShopifyAuthContext, @Param('id') id: string,
-    @Body() input: { key?: string; decision?: unknown; value?: unknown; revision?: unknown; glossaryExceptions?:unknown }) {
-    return this.translations.review(shop.shopDomain, id, input?.key ?? '', input?.decision, input?.value, input?.revision, input?.glossaryExceptions, shop.userId);
+    @Body() input: { key?: string; decision?: unknown; value?: unknown; revision?: unknown; glossaryExceptions?:unknown;note?:unknown;proof?:unknown },
+    @Headers('x-aca-reopen-timestamp') timestamp?:string,@Headers('x-aca-reopen-signature') signature?:string) {
+    return this.translations.review(shop.shopDomain, id, input?.key ?? '', input?.decision, input?.value, input?.revision, input?.glossaryExceptions, shop.userId,input?.note,input?.proof,timestamp,signature);
   }
 
   @Post(':id/claim-publication')

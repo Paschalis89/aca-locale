@@ -44,6 +44,13 @@ export function workspaceErrorMessage(message:string, italian:boolean) {
     "Source changed or excluded. Rescan before reopening.":"La sorgente è cambiata o è esclusa. Esegui una nuova scansione.",
     "This publication is no longer the recorded current translation. Rescan before reopening.":"Questa pubblicazione non corrisponde al testo attualmente registrato. Esegui una scansione.",
     "Another current proposal exists. Open its review or resolve it first.":"Esiste già una proposta per questo campo e lingua. Aprila in Revisione o risolvila prima.",
+    "Only discarded, never-approved proposals with saved text can be reopened.":"Puoi riaprire solo proposte scartate con testo salvato, mai approvate o pubblicate.",
+    "Fresh Shopify source verification required.":"Verifica Shopify mancante o scaduta. Ricarica e riprova.",
+    "The live translation changed. Rescan before reopening.":"La traduzione su Shopify è cambiata. Esegui una nuova scansione.",
+    "Discarded proposal no longer matches Shopify. Rescan before reopening.":"La proposta scartata non corrisponde più a Shopify. Esegui una scansione.",
+    "Shopify source changed. Rescan before reopening.":"La sorgente Shopify è cambiata. Esegui una scansione.",
+    "Restore the archived draft first.":"Ripristina prima il lavoro dall’archivio.",
+    "Discarded field changed or unavailable.":"Il campo scartato è cambiato o non è più disponibile.",
     "Workspace unavailable.":"Archivio non disponibile. Riprova dopo aver aggiornato.",
   };
   return translations[message]??message;

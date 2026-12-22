@@ -430,6 +430,8 @@ export class TranslationValidatorService {
     const printf = value.match(/%(?:\d+\$)?[sdifouxXeEgGc]/g) ?? [];
 
     tokens.push(...printf);
+    // Shopify locale interpolation is distinct from a generic brace variable.
+    tokens.push(...(value.match(/%\{[A-Za-z_][A-Za-z0-9_.-]*\}/g) ?? []));
 
     /*
      * JavaScript / template style:
@@ -449,7 +451,7 @@ export class TranslationValidatorService {
      * Avoid Liquid {{ ... }}.
      */
     const braces =
-      value.match(/(?<![$\{])\{[A-Za-z_][A-Za-z0-9_.-]*\}(?!})/g) ?? [];
+      value.match(/(?<![$%\{])\{[A-Za-z_][A-Za-z0-9_.-]*\}(?!})/g) ?? [];
 
     tokens.push(...braces);
 
