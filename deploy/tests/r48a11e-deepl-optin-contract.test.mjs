@@ -27,5 +27,5 @@ test('full auto remains disabled; DeepL settings are visible in merchant UI',()=
  assert.match(s, /deeplDailyLimit/);
  assert.match(s, /deeplRunLimit/);
  assert.match(s, /automationMode === 'FULL'/);
- assert.match(s, /deepLResult|deeplResult/);
+ assert.match(read("app/lib/automation-studio.tsx"), /deepLResult|deeplResult/);
 });

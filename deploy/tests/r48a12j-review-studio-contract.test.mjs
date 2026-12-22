@@ -49,7 +49,7 @@ test('AI suggestion is not saved until approval and history reports facts from t
   assert.match(review,/correction\.state === "VALIDATED"/);
   assert.match(review,/updateReviewValue\(reviewItem\.aiReviewSuggestedTranslation/);
   assert.match(review,/reviewItem\.humanReviewedAt/);
-  assert.match(review,/reviewItem\.approvalDecision\?\.decision/);
-  assert.match(review,/reviewItem\.publicationDecision\?\.decision/);
+  assert.match(review,/approvalActor\(reviewItem\)/);
+  assert.match(review,/publicationActor\(reviewItem\)/);
   assert.match(review,/disabled=\{Boolean\(busyAction\)\|\|editorDirty\}/);
 });

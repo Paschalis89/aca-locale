@@ -126,6 +126,36 @@ export class AutomationPolicyService implements OnModuleInit, OnModuleDestroy {
     return this.prisma.automationRun.findMany({where:{shopId:await this.shopId(domain)},orderBy:{startedAt:'desc'},take:30});
   }
 
+  // Explicit terminal-only history; legacy endpoint remains compatible.
+  async runHistory(domain: string, query: {page?:string;limit?:string;search?:string;reason?:string;status?:string;locale?:string;from?:string;to?:string}) {
+    const shopId = await this.shopId(domain);
+    const page = Number(query.page ?? '1'), limit = Number(query.limit ?? '25');
+    if (!Number.isInteger(page) || page<1 || page>100000 || ![25,50,100].includes(limit)) throw new BadRequestException('Invalid history pagination.');
+    if (query.reason && !['MANUAL','SCHEDULED'].includes(query.reason)) throw new BadRequestException('Invalid run origin.');
+    if (query.status && !['SUCCESS','FAILED'].includes(query.status)) throw new BadRequestException('Invalid terminal status.');
+    if (query.locale && !/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,3}$/.test(query.locale)) throw new BadRequestException('Invalid locale.');
+    const parseDate = (value?:string) => {
+      if (!value) return undefined;
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value) || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString()!==value) throw new BadRequestException('Invalid history date.');
+      return new Date(value);
+    };
+    const from=parseDate(query.from),to=parseDate(query.to);
+    if(from&&to&&from>=to) throw new BadRequestException('Invalid history date range.');
+    const search=query.search?.trim().slice(0,120);
+    const where:Prisma.AutomationRunWhereInput = {
+      shopId, status: query.status ?? {in:['SUCCESS','FAILED']},
+      ...(query.reason?{reason:query.reason}:{}), ...(query.locale?{targetLocale:query.locale}:{}),
+      ...(from||to?{startedAt:{...(from?{gte:from}:{}),...(to?{lt:to}:{})}}:{}),
+      ...(search?{OR:[{id:{contains:search,mode:'insensitive'}},{deeplJobId:{contains:search,mode:'insensitive'}}]}:{}),
+    };
+    const [total,items,active]=await this.prisma.$transaction([
+      this.prisma.automationRun.count({where}),
+      this.prisma.automationRun.findMany({where,orderBy:[{startedAt:'desc'},{id:'desc'}],skip:(page-1)*limit,take:limit}),
+      this.prisma.automationRun.count({where:{shopId,status:'RUNNING'}}),
+    ]);
+    return {items,total,page,limit,pages:Math.max(1,Math.ceil(total/limit)),active};
+  }
+
   private async shopId(domain: string): Promise<string> {
     const shop = await this.prisma.shop.findUnique({ where: { shopifyDomain: domain }, select: { id: true } });
     if (!shop) throw new NotFoundException('Shop not registered.');
@@ -146,13 +176,14 @@ export class AutomationPolicyService implements OnModuleInit, OnModuleDestroy {
     if (!Array.isArray(v.resourceTypes) || v.resourceTypes.length === 0 || v.resourceTypes.length > ALLOWED.length ||
       v.resourceTypes.some(x => typeof x !== 'string' || !ALLOWED.includes(x as typeof ALLOWED[number])) ||
       new Set(v.resourceTypes).size !== v.resourceTypes.length) throw new BadRequestException('Invalid resource types.');
-    if (![6,12,24].includes(v.intervalHours as number)) throw new BadRequestException('Invalid interval.');
+    if (!Number.isInteger(v.intervalHours) || (v.intervalHours as number)<1 || (v.intervalHours as number)>168) throw new BadRequestException('Invalid interval.');
     if (!['DETECT','DEEPL'].includes(v.mode as string) || typeof v.enabled !== 'boolean' || typeof v.autoApprove !== 'boolean' || typeof v.autoPublish !== 'boolean' || (v.autoApprove === true && (v.mode !== 'DEEPL' || v.autoApproveStrict !== true))) {
       throw new BadRequestException('Approval requires explicit DeepL mode and strict quality checks.');
     }
     if (v.enabled && v.scope==='SELECTED' && (v.resourceTypes as string[]).every(t => t==='THEME')) throw new BadRequestException('Select a Shopify content type for the scheduler. Theme scanning is separate.');
     return this.prisma.$transaction(async tx => {
     const previousPolicy = await tx.automationPolicy.findUnique({where:{shopId}});
+    if (previousPolicy?.lockedUntil && previousPolicy.lockedUntil > new Date() && previousPolicy.intervalHours !== v.intervalHours) throw new BadRequestException('Wait for the current scan before changing the interval.');
     // Stopping a running scheduler revokes publication consent. Re-arm only
     // with an explicit save while stopped, then enable scheduling separately.
     const autoPublish = v.autoPublish === true && !(previousPolicy?.enabled && !v.enabled);
@@ -195,7 +226,11 @@ export class AutomationPolicyService implements OnModuleInit, OnModuleDestroy {
       autoPublish, publicationEnabledAt: autoPublish ? (previousPolicy?.autoPublish ? previousPolicy.publicationEnabledAt ?? new Date() : new Date()) : null,
       targetLocale: 'en',
     };
-    const nextRunAt = v.enabled ? (previousPolicy?.enabled ? previousPolicy.nextRunAt ?? new Date() : new Date()) : null;
+    const nextRunAt = v.enabled ? (previousPolicy?.enabled
+      ? (previousPolicy.intervalHours !== v.intervalHours
+        ? new Date(Math.max(Date.now(), (previousPolicy.lastRunAt?.getTime() ?? Date.now()) + (v.intervalHours as number)*3600000))
+        : previousPolicy.nextRunAt ?? new Date())
+      : new Date()) : null;
     const saved = await tx.automationPolicy.upsert({ where: { shopId }, create: { shopId, ...data, nextRunAt }, update: { ...data, nextRunAt } });
     return { ...saved, schedulerImplemented: true, persistenceEnabled: true, simulationKind: 'STORED_WEBHOOK_EVENTS_ONLY' };
     }, { isolationLevel: 'Serializable' });

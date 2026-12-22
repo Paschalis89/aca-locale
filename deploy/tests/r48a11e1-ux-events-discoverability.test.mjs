@@ -17,11 +17,12 @@ test('feedback only set after persisted successful save / run API',()=>{
  assert.ok(run.includes('setAutomationQueuedRunId'));
 });
 test('event history is backend-sourced and exposes DeepL job links without synthetic runs',()=>{
- assert.match(source,/setAutomationRuns\(Array\.isArray\(runs\)\?runs:\[\]\)/);
- assert.match(source,/automationRuns\.filter/);
- assert.match(source,/r\.deeplJobId\?/);
- assert.match(source,/loadJobDetail\(r\.deeplJobId!\)/);
- assert.match(source,/Run ID:/);
+ const studio=readFileSync('app/lib/automation-studio.tsx','utf8');
+ assert.match(studio,/api\/backend\/automation-runs\?/);
+ assert.match(studio,/r\.deeplJobId\?/);
+ assert.match(studio,/openJob\(r\.deeplJobId!\)/);
+ assert.match(studio,/data\.items\.flatMap/);
+ assert.match(source,/<AutomationHistory /);
  assert.match(source,/setAutomationView\('events'\)/);
 });
 test('existing paid and approval safety controls remain',()=>{

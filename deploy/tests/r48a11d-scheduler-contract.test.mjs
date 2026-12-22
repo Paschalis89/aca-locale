@@ -43,5 +43,5 @@ test('real manual runs and audited scheduler API, no unauthenticated access',()=
  const ui=read('app/routes/app._index.tsx');
  assert.match(ui,/automationSchedulerEnabled/);
  assert.match(ui,/api\/backend\/automation-run/);
- assert.match(ui,/api\/backend\/automation-runs/);
+ assert.match(read("app/lib/automation-studio.tsx"),/api\/backend\/automation-runs/);
 });

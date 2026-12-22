@@ -556,7 +556,7 @@ export async function action({
             Authorization: authorization,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({value:item.approvedValue,sourceDigest:item.sourceDigest}),
+          body: JSON.stringify({value:item.approvedValue,sourceDigest:item.sourceDigest,publicationActor:alreadyExistsOnShopify?'RECONCILED':'MANUAL'}),
         },
       );
 

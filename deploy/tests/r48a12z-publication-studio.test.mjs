@@ -55,7 +55,7 @@ function fixture(){
     }
     if(url.endsWith('/publication/confirm')){
       calls.push('confirm');
-      assert.deepEqual(JSON.parse(options.body),{value:'Approved value',sourceDigest:'digest'});
+      assert.deepEqual(JSON.parse(options.body),{value:'Approved value',sourceDigest:'digest',publicationActor:calls.includes('mutation')?'MANUAL':'RECONCILED'});
       return Response.json({...job.items[0],status:'PUBLISHED'});
     }
     calls.push('lookup');return Response.json(job);

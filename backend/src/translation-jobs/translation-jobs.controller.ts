@@ -155,9 +155,10 @@ export class TranslationJobsController {
     @Query('search') search?: string,
     @Query('sort') sort?: string,
     @Query('attentionIds') attentionIds?: string,
+    @Query('creationOrigin') creationOrigin?: string,
   ) {
     return this.translationJobsService.reviewQueue(shop.shopDomain, {
-      page, limit, locale, resourceType, status, search, sort, attentionIds,
+      page, limit, locale, resourceType, status, search, sort, attentionIds, creationOrigin,
     });
   }
 
@@ -188,8 +189,11 @@ export class TranslationJobsController {
   }
 
   @Get('automation/runs')
-  automationRuns(@CurrentShop() shop: ShopifyAuthContext) {
-    return this.automationPolicy!.runs(shop.shopDomain);
+  automationRuns(@CurrentShop() shop: ShopifyAuthContext,
+    @Query('history') history?:string,@Query('page') page?:string,@Query('limit') limit?:string,
+    @Query('search') search?:string,@Query('reason') reason?:string,@Query('status') status?:string,
+    @Query('locale') locale?:string,@Query('from') from?:string,@Query('to') to?:string) {
+    return history==='1' ? this.automationPolicy!.runHistory(shop.shopDomain,{page,limit,search,reason,status,locale,from,to}) : this.automationPolicy!.runs(shop.shopDomain);
   }
 
   @Get('automation/approvals')
@@ -590,13 +594,15 @@ export class TranslationJobsController {
 
     @Param('itemId')
     itemId: string,
-    @Body() expected?: { value?: string; sourceDigest?: string },
+    @Body() expected?: { value?: string; sourceDigest?: string; publicationActor?: 'MANUAL'|'RECONCILED' },
   ) {
     return this.translationPublicationService.confirmPublished(
       shop.shopDomain,
       jobId,
       itemId,
-      expected?.value !== undefined || expected?.sourceDigest !== undefined ? expected : undefined,
+      expected?.value !== undefined || expected?.sourceDigest !== undefined
+        ? {value:expected.value,sourceDigest:expected.sourceDigest,publicationActor:expected.publicationActor==='MANUAL'?'MANUAL':expected.publicationActor==='RECONCILED'?'RECONCILED':undefined}
+        : undefined,
     );
   }
 }

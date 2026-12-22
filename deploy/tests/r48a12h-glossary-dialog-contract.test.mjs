@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const src = readFileSync('app/routes/app._index.tsx','utf8');
 const section = (start,end) => src.slice(src.indexOf(start),src.indexOf(end,src.indexOf(start)+1));
 const deletion=section('  const deleteGlossaryEntry =','  const exportGlossaryCsv =');
-const translation=section('  const testGlossaryTranslation =','  const progress =');
+const translation=section('  const testGlossaryTranslation =','  const canReviewJob =');
 const dialog=section('function GlossaryConfirmDialog(','type BudgetConfirmation =');
 test('glossary confirmations are in-app and require explicit consent before provider calls or deletion',()=>{
  for (const [body,kind,method] of [[deletion,'delete','DELETE'],[translation,'translate','POST']]) {

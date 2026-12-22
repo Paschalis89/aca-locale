@@ -806,7 +806,7 @@ export class TranslationJobsService {
   /** Server-side, tenant-scoped review queue. Never returns other shops' items. */
   async reviewQueue(
     shopifyDomain: string,
-    query: { page?: string; limit?: string; locale?: string; resourceType?: string; status?: string; search?: string; sort?: string; attentionIds?: string },
+    query: { page?: string; limit?: string; locale?: string; resourceType?: string; status?: string; search?: string; sort?: string; attentionIds?: string; creationOrigin?: string },
   ) {
     const shop = await this.prisma.shop.findUnique({
       where: { shopifyDomain }, select: { id: true },
@@ -826,8 +826,12 @@ export class TranslationJobsService {
     const locale = query.locale && query.locale !== 'ALL' ? query.locale.trim() : undefined;
     const resourceType = query.resourceType && query.resourceType !== 'ALL' ? query.resourceType.trim().toUpperCase() : undefined;
     const search = query.search?.trim().slice(0, 200);
+    if (query.creationOrigin && !['ALL','MANUAL','AUTOMATIC'].includes(query.creationOrigin)) throw new BadRequestException('Invalid creation origin.');
+    const provenance: Prisma.TranslationJobWhereInput = query.creationOrigin==='AUTOMATIC'
+      ? {OR:[{origin:'SHOPIFY_CHANGE'},{automationKey:{not:null}}]}
+      : query.creationOrigin==='MANUAL' ? {origin:'MANUAL',automationKey:null} : {};
     const scopedWhere: Prisma.TranslationJobItemWhereInput = {
-      job: { shopId: shop.id, ...(locale ? { targetLocale: locale } : {}) },
+      job: { shopId: shop.id, ...(locale ? { targetLocale: locale } : {}),...provenance },
       ...(resourceType ? { field: { resource: { resourceType } } } : {}),
       ...(search ? {
         OR: [
@@ -866,7 +870,7 @@ export class TranslationJobsService {
         skip: (page - 1) * limit,
         take: limit,
         include: {
-          job: { select: { id: true, sourceLocale: true, targetLocale: true, status: true, createdAt: true } },
+          job: { select: { id: true, sourceLocale: true, targetLocale: true, status: true, createdAt: true, origin:true, automationKey:true } },
           approvalDecision: { select: { decision: true, reason: true, createdAt: true } },
           publicationDecision: { select: { decision: true, reason: true, updatedAt: true } },
           field: { select: {
@@ -1485,6 +1489,8 @@ export class TranslationJobsService {
     return {
       items: {
         include: {
+          approvalDecision: {select:{decision:true,reason:true,createdAt:true}},
+          publicationDecision: {select:{decision:true,reason:true,updatedAt:true}},
           field: {
             select: {
               key: true,

@@ -32,7 +32,7 @@ test('scheduler is opt-in and its controls exist in dedicated panel', () => {
 });
 test('buttons navigate to existing read-only monitor and scanner rather than fake runs', () => {
   assert.match(source, /onClick=\{\(\) => setActiveTab\('scanner'\)\}/);
-  assert.match(source, /onClick=\{\(\)=>void loadAutomationMonitor\(\)\}/);
+  assert.match(source, /void loadAutomationMonitor\(\);void loadAutomationPolicy\(\)/);
   assert.match(source, /aca-automation-action/);
 });
 test('responsive CSS uses mobile layout and separate panel composition', () => {

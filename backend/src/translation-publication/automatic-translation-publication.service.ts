@@ -597,6 +597,7 @@ export class AutomaticTranslationPublicationService {
           shopifyDomain,
           jobId,
           item.id,
+          {value:prepared.value??undefined,sourceDigest:prepared.sourceDigest,publicationActor:gateway.alreadyPublished?'RECONCILED':'AUTOMATIC'},
         );
 
         if (

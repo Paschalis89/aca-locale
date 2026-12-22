@@ -196,7 +196,7 @@ export class StrictTranslationPublicationService {
         where: { id: item.id, jobId: item.jobId, status: 'APPROVED', sourceDigest: item.sourceDigest,
           approvedValue: item.approvedValue, approvedAt: item.approvedAt, sourceValue: item.sourceValue, translatedValue: item.translatedValue, humanReviewedAt: null, publishedAt: null,
           field: { sourceDigest: item.sourceDigest, deletedAt: null, resource: { deletedAt: null } } },
-        data: { status: 'PUBLISHED', publishedAt: now },
+        data: { status: 'PUBLISHED', publishedAt: now, publicationActor:result.outcome==='PUBLISHED'?'AUTOMATIC':'RECONCILED' },
       });
       if (changed.count !== 1) {
         await tx.automationPublicationDecision.update({where:{attemptToken},data:{decision:'FAILED',reason:'REMOTE_CONFIRMED_LOCAL_CONFLICT'}});

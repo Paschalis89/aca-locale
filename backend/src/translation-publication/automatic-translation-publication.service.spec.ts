@@ -320,6 +320,7 @@ describe('AutomaticTranslationPublicationService', () => {
       'shop-a.myshopify.com',
       'job-1',
       'item-1',
+      expect.objectContaining({publicationActor:'AUTOMATIC'}),
     );
 
     expect(result).toEqual(

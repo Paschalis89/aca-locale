@@ -439,6 +439,7 @@ model TranslationJobItem {
   humanReviewNote String?   @db.Text
 
   publishedAt DateTime?
+  publicationActor String? // Explicit evidence for new writes; null for historical records.
 
   aiReviewedAt DateTime?
 

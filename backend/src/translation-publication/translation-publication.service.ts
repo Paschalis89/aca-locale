@@ -184,7 +184,7 @@ export class TranslationPublicationService {
     jobId: string,
 
     itemId: string,
-    expected?: { value?: string; sourceDigest?: string },
+    expected?: { value?: string; sourceDigest?: string; publicationActor?: 'MANUAL'|'AUTOMATIC'|'RECONCILED' },
   ) {
     const item = await this.findItem(shopifyDomain, jobId, itemId);
 
@@ -221,6 +221,7 @@ export class TranslationPublicationService {
           status: 'PUBLISHED',
 
           publishedAt: now,
+          ...(expected?.publicationActor ? {publicationActor:expected.publicationActor} : {}),
         },
       });
 
