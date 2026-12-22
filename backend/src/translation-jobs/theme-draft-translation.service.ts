@@ -306,7 +306,7 @@ export class ThemeDraftTranslationService {
 
   /** Gateway-only claim: once Shopify writes may be underway, local changes
    * are blocked. A subsequent request may only reconcile exact live readback. */
-  async claimPublication(shopDomain: string, id: string, body: unknown, timestamp?: string, signature?: string) {
+  async claimPublication(shopDomain: string, id: string, body: unknown, timestamp?: string, signature?: string, preflightOnly = false) {
     const claim = body as { key?: unknown; digest?: unknown; value?: unknown; revision?: unknown; expectedTargetDigest?: unknown; alreadyCurrent?: unknown } | null;
     if (!claim || typeof claim.key !== 'string' || typeof claim.digest !== 'string' ||
         typeof claim.value !== 'string' || claim.value.length > 25_000 || typeof claim.alreadyCurrent !== 'boolean') {
@@ -323,7 +323,7 @@ export class ThemeDraftTranslationService {
       throw new ConflictException('Approved field changed. Reload before publishing.');
     }
     if (draft.status === 'PUBLISHING') {
-      if (item.publicationClaim && claim.alreadyCurrent) return { token: item.publicationClaim.token, reconciliationOnly: true };
+      if (item.publicationClaim && claim.alreadyCurrent) return preflightOnly ? { ready: true, reconciliationOnly: true } : { token: item.publicationClaim.token, reconciliationOnly: true };
       throw new ConflictException('Publication is unresolved. Verify the live translation on Shopify; no retry write is allowed.');
     }
     if (!idleDrafts.includes(draft.status) || fields.some(f => f.publicationClaim)) {
@@ -331,6 +331,7 @@ export class ThemeDraftTranslationService {
     }
     const { validation } = await this.checkCandidate(shopDomain, draft, item, claim.value, undefined, undefined, true);
     if (!validation.passed) throw new BadRequestException({ message: 'Current glossary or validation changed. Reopen the field before publishing.', validation });
+    if (preflightOnly) return { ready: true, reconciliationOnly: false };
     const token = randomUUID();
     item.publicationClaim = { token, previousStatus: draft.status };
     const changed = await this.prisma.themeTranslationDraft.updateMany({

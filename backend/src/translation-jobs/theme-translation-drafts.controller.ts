@@ -57,8 +57,8 @@ export class ThemeTranslationDraftsController {
   @Post(':id/claim-publication')
   claimPublication(@CurrentShop() shop: ShopifyAuthContext, @Param('id') id: string,
     @Body() input: unknown, @Headers('x-aca-theme-timestamp') timestamp?: string,
-    @Headers('x-aca-theme-signature') signature?: string) {
-    return this.translations.claimPublication(shop.shopDomain, id, input, timestamp, signature);
+    @Headers('x-aca-theme-signature') signature?: string, @Query('preflight') preflight?: string) {
+    return this.translations.claimPublication(shop.shopDomain, id, input, timestamp, signature, preflight === 'true');
   }
 
   @Post(':id/record-publication')

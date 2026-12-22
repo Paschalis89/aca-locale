@@ -1,3 +1,5 @@
+import "../lib/publication-studio.css";
+import { batchEligible, validPublicationBatch, needsPublicationAttention, PUBLICATION_BATCH_LIMIT, type PublicationTarget, type PublicationCheck } from "../lib/publication-studio-domain";
 import { protectedEditAllowed, reviewTextSpans, type ReviewGlossaryMark } from "../lib/review-glossary-display";
 import "../lib/jobs-workspace.css";
 import {ScanLoading} from "../lib/scan-loading";
@@ -639,6 +641,10 @@ export default function Index() {
   const [reviewSearch, setReviewSearch] = useState("");
   const [reviewLocale, setReviewLocale] = useState("ALL");
   const [reviewType, setReviewType] = useState("ALL");
+  const [publicationChecks,setPublicationChecks]=useState<Record<string,PublicationCheck & {version:string}>>({});
+  const [publicationSelected,setPublicationSelected]=useState<string[]>([]);
+  const [publicationProgress,setPublicationProgress]=useState("");
+  const standardAttentionIds=Object.entries(publicationChecks).filter(([id,c])=>id.startsWith('["standard",')&&needsPublicationAttention(c)).map(([id])=>JSON.parse(id)[1] as string).slice(-100).join(",");
   const [reviewStatus, setReviewStatus] = useState("ALL");
   const [reviewOrigin, setReviewOrigin] = useState<"ALL" | "STANDARD" | "THEME">("ALL");
   const [selectedReviewIds, setSelectedReviewIds] = useState<string[]>([]);
@@ -1444,7 +1450,7 @@ export default function Index() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
-  const reviewRequestKey = JSON.stringify([reviewPageNumber, reviewSearch, reviewLocale, reviewType, reviewStatus, reviewSort, reviewRefreshKey]);
+  const reviewRequestKey = JSON.stringify([reviewPageNumber, reviewSearch, reviewLocale, reviewType, reviewStatus, reviewSort, reviewRefreshKey, standardAttentionIds]);
   // The dedicated review API searches every job, not just the 15 details
   // initially loaded for the Jobs screen. Each response is tenant-scoped.
   useEffect(() => {
@@ -1456,6 +1462,7 @@ export default function Index() {
       try {
         const params = new URLSearchParams({ page: String(reviewPageNumber), limit: "30", sort: reviewSort });
         if (reviewSearch.trim()) params.set("search", reviewSearch.trim());
+        if (standardAttentionIds) params.set("attentionIds",standardAttentionIds);
         if (reviewLocale !== "ALL") params.set("locale", reviewLocale);
         if (reviewType !== "ALL") params.set("resourceType", reviewType);
         if (reviewStatus === "VALIDATION_FAILED" || reviewStatus === "FAILED") params.set("status", "ALL");
@@ -1475,7 +1482,7 @@ export default function Index() {
     }, reviewSearch ? 300 : 0);
     return () => { cancelled = true; window.clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, reviewPageNumber, reviewSearch, reviewLocale, reviewType, reviewStatus, reviewSort, reviewRefreshKey]);
+  }, [activeTab, reviewPageNumber, reviewSearch, reviewLocale, reviewType, reviewStatus, reviewSort, reviewRefreshKey, standardAttentionIds]);
 
   const activeJobKey = jobs
     .filter((job) => job.status === "QUEUED" || job.status === "RUNNING")
@@ -1568,14 +1575,22 @@ export default function Index() {
   }), [themeDrafts, reviewOrigin, reviewLocale, reviewType, reviewSearch]);
   const themeGroup = (row: {draft: ThemeDraftRecord}) => JSON.stringify([row.draft.themeId,row.draft.resourceGid,row.draft.targetLocale]);
   const standardGroup = (row: {job: TranslationJob; item: JobItem}) => JSON.stringify([row.item.field?.resource?.shopifyResourceId ?? row.item.id,row.job.targetLocale]);
-  const themeReviewEntries = useMemo(() => groupRows(scopedThemeReviews.filter(({ field }) =>
+  const themeAttention = (draft:ThemeDraftRecord,field:ThemeDraftProposal) => {
+    const checked=publicationChecks[JSON.stringify(["theme",draft.id,field.key])];
+    return ["APPROVED","PUBLISHED"].includes(field.itemStatus??"") && (
+      (field.itemStatus==="APPROVED" && (draft.status==="PUBLISHING"||field.validationPassed!==true)) ||
+      (checked?.version===JSON.stringify([field.reviewRevision??null,field.digest,field.translatedValue??""])&&needsPublicationAttention(checked)));
+  };
+  const themeReviewEntries = useMemo(() => groupRows(scopedThemeReviews.filter(({ draft,field }) =>
+    reviewStatus === "PUBLICATION_ATTENTION" ? themeAttention(draft,field) :
     reviewStatus === "ALL" ? ["NEEDS_REVIEW", "VALIDATION_FAILED", "FAILED"].includes(field.itemStatus ?? "") : field.itemStatus === reviewStatus || (reviewStatus === "REJECTED" && field.itemStatus === "DISCARDED"),
-  ), themeGroup, groupReview),[scopedThemeReviews,reviewStatus,groupReview]);
+  ), themeGroup, groupReview),[scopedThemeReviews,reviewStatus,groupReview,publicationChecks]);
   const standardReviewEntries = groupRows(reviewOrigin === "THEME" ? [] : filteredReviewQueue, standardGroup, groupReview);
   const themeKey = (draftId: string, fieldKey: string) => JSON.stringify(["theme", draftId, fieldKey]);
   const standardKey = (itemId: string) => JSON.stringify(["standard", itemId]);
   const reviewKeys = [...themeReviewEntries.map(({draft,field}) => themeKey(draft.id,field.key)), ...standardReviewEntries.map(({item}) => standardKey(item.id))];
   const reviewReady = (reviewOrigin === "THEME" || reviewPageReady) && (reviewOrigin === "STANDARD" || (!themeDraftsLoading && !themeDraftsError));
+  useEffect(()=>{setPublicationSelected([]);},[activeTab,reviewStatus,reviewPageNumber,reviewSearch,reviewOrigin,reviewLocale,reviewType,reviewSort]);
   const selectedThemeReview = reviewReady ? themeReviewEntries.find(({draft,field}) => themeKey(draft.id,field.key) === reviewSelection) : undefined;
   const selectedStandardReview = reviewReady ? standardReviewEntries.find(({item}) => standardKey(item.id) === reviewSelection) : undefined;
   const reviewItem = selectedStandardReview?.item;
@@ -2172,7 +2187,9 @@ export default function Index() {
       text: `${reviewFieldTitle(item.field?.key,language)} · ${job.targetLocale.toUpperCase()} · ${resourceId}\n${language === "it" ? "La traduzione approvata verrà scritta su Shopify e potrà essere visibile ai clienti." : "The approved translation will be written to Shopify and may be visible to customers."}`,
       action:language === "it" ? "Conferma pubblicazione" : "Confirm publication",
       confirm: () => runReviewAction("publish-item", async () => {
-        await apiCall(`/api/shopify/translation-jobs/${job.id}/items/${item.id}/publish`, { method:"POST" });
+        const url=`/api/shopify/translation-jobs/${job.id}/items/${item.id}/publish`;
+        const checked=await apiCall(url,{method:"POST",body:JSON.stringify({intent:"preflight",expectedValue:item.approvedValue,expectedSourceValue:item.sourceValue})});
+        await apiCall(url,{method:"POST",body:JSON.stringify({intent:"publish",confirm:true,snapshot:checked.snapshot})});
         try {
           const check = await apiCall(`/api/shopify/translation-jobs/${encodeURIComponent(job.id)}/items/${encodeURIComponent(item.id)}/verify`);
           setPublicationVerification(check.verification);
@@ -2384,7 +2401,8 @@ export default function Index() {
       confirm: () => runReviewAction("publish-theme-field", async () => {
         let result: {status:string;verified:boolean};
         try {
-          result = await apiCall("/api/shopify/theme-drafts", {method:"POST",body:JSON.stringify({intent:"publish-approved",draftId:id,key,revision:selectedThemeReview.field.reviewRevision??null,verifyOnly,confirm:true})}) as {status:string;verified:boolean};
+          const checked=verifyOnly?null:await apiCall("/api/shopify/theme-drafts",{method:"POST",body:JSON.stringify({intent:"publication-preflight",draftId:id,key,revision:selectedThemeReview.field.reviewRevision??null})});
+          result = await apiCall("/api/shopify/theme-drafts", {method:"POST",body:JSON.stringify({intent:"publish-approved",draftId:id,key,revision:selectedThemeReview.field.reviewRevision??null,verifyOnly,confirm:true,snapshot:checked?.snapshot})}) as {status:string;verified:boolean};
         } finally { await loadThemeDrafts(); }
         if (result.status !== "PUBLISHED" || result.verified !== true) throw new Error("Shopify publication was not verified.");
         setReviewStatus("PUBLISHED"); setReviewPageNumber(1);
@@ -2819,6 +2837,141 @@ export default function Index() {
     setActiveTab(page);
   };
   const text=(it:string,en:string)=>language==="it"?it:en;
+  type StudioRow = PublicationTarget & { title:string; fieldTitle:string; sourceLocale:string; source:string; value:string;
+    date?:string|null; themeId?:string; version:string; note?:string|null; approvedAt?:string|null;
+    audit?:string; historical?:boolean; claim?:boolean };
+  const publicationRows: StudioRow[] = workspacePage==="publish" ? [
+    ...themeReviewEntries.map(({draft,field}):StudioRow=>({
+      id:themeKey(draft.id,field.key),kind:"THEME",workId:draft.id,field:field.key,resourceId:draft.resourceGid,
+      locale:draft.targetLocale,sourceLocale:draft.sourceLocale??"it",revision:field.reviewRevision??null,
+      title:themeResourceName(draft.resourceGid,language==="it"),fieldTitle:themeFieldPresentation({key:field.key,type:field.contentType??"",sourceLocale:"it",digest:field.digest,status:"MISSING",reason:null,sourcePreview:(field.sourceValue??"").slice(0,800),translatedPreview:null,sourceTruncated:(field.sourceValue??"").length>800,translatedTruncated:false,assigned:true,blocked:false},language==="it").title,
+      themeId:draft.themeId,status:field.itemStatus??"PENDING",source:field.sourceValue??"",value:field.translatedValue??"",
+      version:JSON.stringify([field.reviewRevision??null,field.digest,field.translatedValue??""]),
+      date:field.publishedAt??field.reviewedAt,approvedAt:field.reviewedAt,note:field.reviewNote,
+      blocked:field.itemStatus==="APPROVED"&&(draft.status==="PUBLISHING"||field.validationPassed!==true),claim:!!field.publicationClaim,
+      audit:draft.status==="PUBLISHING"?text("Pubblicazione tema da riconciliare","Theme publication needs reconciliation"):undefined,
+    })),
+    ...standardReviewEntries.map(({job,item}):StudioRow=>({
+      id:standardKey(item.id),kind:"STANDARD",workId:job.id,field:item.field?.key??"",resourceId:item.field?.resource?.shopifyResourceId??"",
+      locale:job.targetLocale,sourceLocale:job.sourceLocale,title:reviewResourceTitle(item,language),fieldTitle:reviewFieldTitle(item.field?.key,language),
+      status:item.status,source:item.sourceValue,value:item.approvedValue??"",
+      version:JSON.stringify([item.id,item.approvedAt??null,item.approvedValue??""]),date:item.publishedAt??item.approvedAt,approvedAt:item.approvedAt,
+      note:item.humanReviewNote,blocked:item.status==="APPROVED"&&(item.validationPassed===false||item.publicationDecision?.decision==="IN_PROGRESS"),
+      audit:["FAILED","IN_PROGRESS"].includes(item.publicationDecision?.decision??"")?publicationReasonLabel(item.publicationDecision?.reason??"",language):undefined,
+    })),
+  ] : [];
+  const pubCheck=(row:StudioRow)=>publicationChecks[row.id]?.version===row.version?publicationChecks[row.id]:undefined;
+  const setPubCheck=(row:StudioRow,check:PublicationCheck)=>setPublicationChecks(old=>({...old,[row.id]:{...check,version:row.version}}));
+  const pubPicked=publicationRows.filter(row=>publicationSelected.includes(row.id)&&batchEligible(row,pubCheck(row)));
+  const pubEligible=publicationRows.filter(row=>batchEligible(row,pubCheck(row)));
+  const pubDetail=reviewReady?publicationRows.find(row=>row.id===reviewSelection):undefined;
+  const pubLabel=(row:StudioRow)=>{
+    const check=pubCheck(row);
+    if(check?.state==="VERIFIED")return text("Verificata su Shopify","Verified on Shopify");
+    if(check?.state==="READY")return text("Controllo superato","Preflight passed");
+    if(check?.state==="UNCERTAIN")return text("Esito da verificare","Outcome uncertain");
+    if(check?.state==="ATTENTION"||row.audit||row.blocked)return text("Richiede attenzione","Needs attention");
+    return row.status==="PUBLISHED"?text("Pubblicata · storico ACA","Published · ACA history"):text("Approvata · da controllare","Approved · check required");
+  };
+  const pubBadge=(row:StudioRow)=><span className="aca-pz-badge" data-state={pubCheck(row)?.state??(row.audit||row.blocked?"ATTENTION":"RECORDED")}>{pubLabel(row)}</span>;
+  const pubApi=async(row:StudioRow,intent:"preflight"|"publish"|"verify"|"reconcile",snapshot?:string)=>{
+    const body=JSON.stringify(row.kind==="THEME"?{intent:intent==="preflight"?"publication-preflight":intent==="verify"?"verify-published":"publish-approved",
+      draftId:row.workId,key:row.field,revision:row.revision??null,snapshot,expectedValue:row.value,expectedSourceValue:row.source,confirm:intent==="publish"||intent==="reconcile",verifyOnly:intent==="reconcile"}:
+      {intent,snapshot,expectedValue:row.value,expectedSourceValue:row.source,confirm:intent==="publish"||intent==="reconcile"});
+    if(row.kind==="THEME")return apiCall("/api/shopify/theme-drafts",{method:"POST",body},false);
+    const itemId=JSON.parse(row.id)[1] as string;
+    const url=`/api/shopify/translation-jobs/${encodeURIComponent(row.workId)}/items/${encodeURIComponent(itemId)}`;
+    return intent==="verify"?apiCall(url+"/verify",{},false):apiCall(url+"/publish",{method:"POST",body},false);
+  };
+  const pubReason=(error:unknown)=>{
+    const data=(error as {responseData?:{code?:string;message?:string}})?.responseData;
+    const messages:Record<string,string>={SOURCE_DIGEST_MISMATCH:text("La sorgente è cambiata. Riscansiona e genera una nuova proposta.","Source changed. Rescan and regenerate."),
+      SOURCE_CHANGED:text("La sorgente è cambiata. Riscansiona e genera una nuova proposta.","Source changed. Rescan and regenerate."),
+      STALE_SOURCE:text("La sorgente è cambiata. Riscansiona e genera una nuova proposta.","Source changed. Rescan and regenerate."),
+      EXISTING_TRANSLATION:text("Shopify contiene una traduzione diversa. Nessuna sovrascrittura.","Shopify has a different translation. No overwrite."),
+      PREFLIGHT_CHANGED:text("Versione o testo online cambiato: ripeti il controllo.","Version or live text changed: repeat preflight."),
+      READBACK_FAILED:text("Rilettura non confermata: verifica prima di qualsiasi nuovo invio.","Read-back not confirmed: verify before any new write.")};
+    return messages[data?.code??""]??(error instanceof Error?error.message:text("Controllo non disponibile","Check unavailable"));
+  };
+  const verifyPub=async(row:StudioRow)=>{
+    try{
+      const data=await pubApi(row,"verify"),v=data?.verification;
+      if(!v||!["VERIFIED","MISMATCH","VERIFICATION_FAILED"].includes(v.status))throw new Error(text("Risposta di verifica non valida","Invalid verification response"));
+      setPubCheck(row,{state:v.status==="VERIFIED"?"VERIFIED":"ATTENTION",reason:v.reason,verifiedAt:v.verifiedAt,actualValue:v.actualValue});
+      return v.status==="VERIFIED";
+    }catch(error){setPubCheck(row,{state:"ATTENTION",reason:pubReason(error)});return false;}
+  };
+  const checkPublications=(rows:StudioRow[])=>{
+    if(!reviewReady||busyAction||!rows.length||rows.length>PUBLICATION_BATCH_LIMIT)return;
+    if(rows.some(row=>row.status==="APPROVED"&&(!batchEligible(row,pubCheck(row))))||!validPublicationBatch(rows)){
+      setReviewActionError(text("Seleziona versioni idonee con destinazioni distinte (massimo 10).","Select eligible versions with distinct destinations (max 10)."));return;
+    }
+    void runReviewAction("publication-preflight",async()=>{
+      let passed=0;
+      try{
+        for(let i=0;i<rows.length;i++){
+          const row=rows[i];setPublicationProgress(text(`Controllo ${i+1}/${rows.length}…`,`Checking ${i+1}/${rows.length}…`));
+          if(row.status==="PUBLISHED"){if(await verifyPub(row))passed++;continue;}
+          try{
+            const checked=await pubApi(row,"preflight");
+            if(checked?.ready!==true||typeof checked.snapshot!=="string")throw new Error(text("Controllo non valido","Invalid preflight"));
+            setPubCheck(row,{state:"READY",snapshot:checked.snapshot,verifiedAt:checked.checkedAt,actualValue:checked.actualValue});passed++;
+          }catch(error){setPubCheck(row,{state:"ATTENTION",reason:pubReason(error)});}
+        }
+        setReviewFeedback(text(`${passed}/${rows.length} controlli superati. Nessuna scrittura su Shopify.`,`${passed}/${rows.length} checks passed. No Shopify writes.`));
+      }finally{setPublicationProgress("");}
+    });
+  };
+  const sendPublications=(rows:StudioRow[])=>{
+    if(!reviewReady||busyAction||!validPublicationBatch(rows)||rows.some(r=>!batchEligible(r,pubCheck(r))||pubCheck(r)?.state!=="READY"||!pubCheck(r)?.snapshot))return;
+    const frozen=rows.map(row=>({row,snapshot:pubCheck(row)!.snapshot!}));
+    setReviewConfirmation({
+      title:text("Conferma pubblicazione su Shopify","Confirm publication to Shopify"),
+      text:text(`Pubblicare ${rows.length} campi approvati?\n`,`Publish ${rows.length} approved fields?\n`)+
+        rows.map(r=>`${r.title} · ${r.fieldTitle} · ${r.locale.toUpperCase()}${r.themeId?` · theme ${r.themeId}`:""}`).join("\n")+
+        text("\nOgni campo viene ricontrollato e verificato. Al primo errore l'invio si ferma; i campi già pubblicati non vengono annullati.","\nEach field is rechecked and verified. Sending stops at the first failure; already published fields are not rolled back."),
+      action:text("Conferma e pubblica","Confirm and publish"),
+      confirm:()=>runReviewAction("publication-studio-publish",async()=>{
+        let done=0;let failure="";
+        try{
+          for(const {row,snapshot} of frozen){
+            setPublicationProgress(text(`Pubblicazione ${done+1}/${frozen.length}…`,`Publishing ${done+1}/${frozen.length}…`));
+            try{
+              const result=await pubApi(row,"publish",snapshot);
+              const v=result?.verification;
+              if(v?.status!=="VERIFIED"||!(row.kind==="STANDARD"?result.published===true:result.status==="PUBLISHED"&&result.verified===true))throw new Error(text("Esito non verificato","Unverified outcome"));
+              setPubCheck(row,{state:"VERIFIED",verifiedAt:v.verifiedAt,actualValue:v.actualValue});done++;
+            }catch(error){
+              failure=pubReason(error);
+              const code=(error as {responseData?:{code?:string}})?.responseData?.code;
+              const blockedBeforeWrite=["PREFLIGHT_CHANGED","EXISTING_TRANSLATION","SOURCE_CHANGED","SOURCE_DIGEST_MISMATCH","STALE_SOURCE","REVISION_TARGET_CHANGED","NOT_APPROVED","APPROVAL_CHANGED","TARGET_UNAVAILABLE","RESOURCE_CHANGED","THEME_MISMATCH"].includes(code??"");
+              setPubCheck(row,{state:blockedBeforeWrite?"ATTENTION":"UNCERTAIN",reason:failure});break;
+            }
+          }
+        }finally{
+          setPublicationProgress("");setPublicationSelected([]);setReviewDetailOpen(false);
+          refreshReview();void loadJobs();
+        }
+        setReviewFeedback(text(`${done}/${rows.length} pubblicate e verificate.`,`${done}/${rows.length} published and verified.`));
+        if(failure)setReviewActionError(text("Invio interrotto. Nessun tentativo automatico sui campi successivi. ","Sending stopped. No automatic attempt on remaining fields. ")+failure);
+      }),
+    });
+  };
+  const reconcilePub=(row:StudioRow)=>{
+    if(!reviewReady||busyAction||row.status!=="APPROVED"||(!row.claim&&pubCheck(row)?.state!=="UNCERTAIN"))return;
+    setReviewConfirmation({title:text("Verifica e riconcilia","Verify and reconcile"),
+      text:text("Rilegge Shopify e registra il risultato in ACA solo se il valore approvato coincide esattamente. Nessuna nuova scrittura su Shopify.","Reads Shopify and records the result in ACA only if the approved value matches exactly. No new Shopify write."),
+      action:text("Verifica e riconcilia","Verify and reconcile"),confirm:()=>runReviewAction("publication-reconcile",async()=>{
+        try{
+          const result=await pubApi(row,"reconcile");
+          if(result?.verification?.status!=="VERIFIED")throw new Error(text("Valore non confermato","Value not confirmed"));
+          setPubCheck(row,{state:"VERIFIED",verifiedAt:result.verification.verifiedAt,actualValue:result.verification.actualValue});
+          setReviewFeedback(text("Pubblicazione riconciliata e verificata.","Publication reconciled and verified."));
+          setReviewDetailOpen(false);
+        }catch(error){setPubCheck(row,{state:"UNCERTAIN",reason:pubReason(error)});setReviewActionError(pubReason(error));}
+        finally{refreshReview();void loadJobs();}
+      })});
+  };
   const contextualActions:ContextAction[]=[];
   const contextAction=(id:string,label:string,active:boolean,onClick:()=>void,disabled=false)=>{
     contextualActions.push({id,label,active,onClick,disabled:navigationLocked||disabled});
@@ -2840,6 +2993,7 @@ export default function Index() {
   }else if(workspacePage==="publish"){
     contextAction("approved",text("Da pubblicare","Ready to publish"),reviewStatus==="APPROVED",()=>chooseReviewStatus("APPROVED"));
     contextAction("published",text("Pubblicate","Published"),reviewStatus==="PUBLISHED",()=>chooseReviewStatus("PUBLISHED"));
+    contextAction("publication-attention",text("Richiede attenzione","Needs attention"),reviewStatus==="PUBLICATION_ATTENTION",()=>chooseReviewStatus("PUBLICATION_ATTENTION"));
   }else if(workspacePage==="glossary"){
     contextAction("rules",text("Regole","Rules"),glossaryView==="rules",()=>setGlossaryView("rules"));
     contextAction("test",text("Test traduzione","Translation test"),glossaryView==="test",()=>setGlossaryView("test"));
@@ -3797,6 +3951,101 @@ export default function Index() {
           </div>
         ) : null}
 
+        {activeTab==="review"&&workspacePage==="publish"?<div className="aca-pz-studio">
+          {reviewFeedback?<div role="status" className="aca-review-feedback">{reviewFeedback}</div>:null}
+          {reviewActionError?<InfoCallout tone="orange">{reviewActionError}</InfoCallout>:null}
+          {publicationProgress?<div role="status" aria-live="polite"><InfoCallout tone="blue">{publicationProgress}</InfoCallout></div>:null}
+          {reviewConfirmation?<ReviewConfirmDialog confirmation={reviewConfirmation} language={language} onCancel={()=>setReviewConfirmation(null)} onConfirm={()=>{if(busyAction)return;const confirm=reviewConfirmation.confirm;setReviewConfirmation(null);void confirm();}}/>:null}
+          {!reviewDetailOpen?<><section className="aca-pz-toolbar">
+            <div><h2>{text("Pubblicazioni Shopify","Shopify publications")}</h2><p>{text("Controlla le traduzioni approvate, pubblica e verifica il risultato.","Check approved translations, publish and verify the result.")}</p></div>
+            <button type="button" className="aca-btn" disabled={!!busyAction||reviewPageLoading||themeDraftsLoading} onClick={()=>{setPublicationSelected([]);refreshReview();}}>{text("↻ Aggiorna","↻ Refresh")}</button>
+          </section>
+          <div className="aca-pz-kpis">
+            {[
+              {id:"APPROVED",label:text("Da pubblicare","Ready to publish"),hint:text("Approvate in ACA","Approved in ACA")},
+              {id:"PUBLISHED",label:text("Pubblicate","Published"),hint:text("Registrate nello storico ACA","Recorded in ACA history")},
+              {id:"PUBLICATION_ATTENTION",label:text("Richiede attenzione","Needs attention"),hint:text("Problemi noti e controlli di questa sessione","Known issues and checks in this session")},
+            ].map(kpi=>{
+              const standard=reviewOrigin==="THEME"?0:reviewPageReady?reviewPageData?.counts[kpi.id]??0:null;
+              const theme=reviewOrigin==="STANDARD"?0:themeDraftsLoading||themeDraftsError?null:scopedThemeReviews.filter(({draft,field})=>kpi.id==="PUBLICATION_ATTENTION"?themeAttention(draft,field):field.itemStatus===kpi.id).length;
+              return <button key={kpi.id} type="button" className="aca-pz-kpi" aria-pressed={reviewStatus===kpi.id} disabled={!!busyAction} onClick={()=>chooseReviewStatus(kpi.id)}><b>{kpi.label}</b><strong>{standard===null||theme===null?"—":standard+theme}</strong><small>{kpi.hint}</small></button>;
+            })}
+          </div>
+          <Card title={reviewStatus==="APPROVED"?text("Traduzioni da pubblicare","Translations ready to publish"):reviewStatus==="PUBLISHED"?text("Storico pubblicazioni","Publication history"):text("Pubblicazioni da verificare","Publications requiring attention")}>
+            <fieldset className="aca-pz-filter" disabled={!!busyAction}>
+              <input aria-label={text("Cerca pubblicazioni","Search publications")} placeholder={text("Cerca contenuto, testo o campo…","Search content, text or field…")} style={inputStyle} value={reviewSearch} onChange={e=>{setReviewSearch(e.target.value);setReviewPageNumber(1);selectReview("");}}/>
+              <select aria-label={text("Origine","Origin")} style={inputStyle} value={reviewOrigin} onChange={e=>{setReviewOrigin(e.target.value as "ALL"|"STANDARD"|"THEME");setReviewPageNumber(1);selectReview("");}}>
+                <option value="ALL">{text("Tutte le origini","All origins")}</option><option value="STANDARD">{text("Contenuti negozio","Store content")}</option><option value="THEME">{text("Temi Shopify","Shopify themes")}</option>
+              </select>
+              <select aria-label={text("Lingua","Language")} style={inputStyle} value={reviewLocale} onChange={e=>{setReviewLocale(e.target.value);setReviewPageNumber(1);selectReview("");}}>
+                <option value="ALL">{text("Tutte le lingue","All languages")}</option>{Array.from(new Set([...reviewLocales,...jobs.map(j=>j.targetLocale),...themeDrafts.map(d=>d.targetLocale),...(reviewPageData?.items??[]).map(i=>i.job.targetLocale)])).sort().map(locale=><option key={locale} value={locale}>{glossaryLocaleName(locale)} ({locale.toUpperCase()})</option>)}
+              </select>
+              <select aria-label={text("Tipo contenuto","Content type")} style={inputStyle} value={reviewType} onChange={e=>{setReviewType(e.target.value);setReviewPageNumber(1);selectReview("");}}>
+                <option value="ALL">{text("Tutti i contenuti","All content")}</option>{Array.from(new Set([...resourceTypes,...themeCoverageTypes])).sort().map(type=><option key={type} value={type}>{reviewResourceLabel(type,language)}</option>)}
+              </select>
+              <button type="button" className="aca-btn" onClick={()=>{resetReviewFilters();setReviewOrigin("ALL");}}>{text("Azzera filtri","Reset filters")}</button>
+            </fieldset>
+            {reviewStatus==="APPROVED"?<div className="aca-pz-batch">
+              <div><strong>{pubPicked.length}/{PUBLICATION_BATCH_LIMIT} {text("selezionati","selected")}</strong><small>{text("Selezione nella pagina corrente. Controllo obbligatorio prima dell’invio.","Current-page selection. Preflight required before sending.")}</small></div>
+              <div className="aca-pz-actions">
+                <button type="button" className="aca-btn" disabled={!!busyAction||!reviewReady||!pubEligible.length} onClick={()=>{
+                  const chosen:StudioRow[]=[];for(const row of pubEligible){if(chosen.length>=PUBLICATION_BATCH_LIMIT)break;if(validPublicationBatch([...chosen,row]))chosen.push(row);}setPublicationSelected(chosen.map(r=>r.id));
+                }}>{text("Seleziona disponibili","Select available")}</button>
+                <button type="button" className="aca-btn" disabled={!!busyAction||!publicationSelected.length} onClick={()=>setPublicationSelected([])}>{text("Deseleziona","Clear")}</button>
+                <button type="button" className="aca-btn" disabled={!!busyAction||!reviewReady||!validPublicationBatch(pubPicked)} onClick={()=>checkPublications(pubPicked)}>{text("Controlla selezionati","Check selected")}</button>
+                <button type="button" className="aca-btn aca-btn-primary" disabled={!!busyAction||!reviewReady||!validPublicationBatch(pubPicked)||pubPicked.some(r=>pubCheck(r)?.state!=="READY")} onClick={()=>sendPublications(pubPicked)}>{text("Pubblica","Publish")} ({pubPicked.length})</button>
+              </div>
+            </div>:null}
+            {reviewPageError&&reviewOrigin!=="THEME"?<InfoCallout tone="orange">{reviewPageError}</InfoCallout>:null}
+            {themeDraftsError&&reviewOrigin!=="STANDARD"?<InfoCallout tone="orange">{themeDraftsError}</InfoCallout>:null}
+            {!reviewReady?<p role="status">{text("Caricamento pubblicazioni…","Loading publications…")}</p>:publicationRows.length?<div className="aca-pz-list">
+              {publicationRows.map(row=><article className="aca-pz-row" key={row.id}>
+                {reviewStatus==="APPROVED"?<input type="checkbox" aria-label={`${text("Seleziona","Select")} ${row.title} · ${row.fieldTitle}`} checked={publicationSelected.includes(row.id)} disabled={!!busyAction||!batchEligible(row,pubCheck(row))||(!publicationSelected.includes(row.id)&&!validPublicationBatch([...pubPicked,row]))} onChange={e=>setPublicationSelected(old=>e.target.checked?[...new Set([...old,row.id])]:old.filter(id=>id!==row.id))}/>:<span/>}
+                <div><span className="aca-pz-kind">{row.kind==="THEME"?text("Tema Shopify","Shopify theme"):text("Contenuti negozio","Store content")}</span><strong>{row.title}</strong><small>{row.fieldTitle} · {row.sourceLocale.toUpperCase()} → {row.locale.toUpperCase()}{row.themeId?` · Tema ${row.themeId}`:""}</small><small>{formatDateTime(row.date)}{pubCheck(row)?.reason?` · ${pubCheck(row)?.reason}`:""}</small></div>
+                <div className="aca-pz-status">{pubBadge(row)}{pubCheck(row)?.verifiedAt?<small>{formatDateTime(pubCheck(row)?.verifiedAt)}</small>:null}</div>
+                <div className="aca-pz-actions"><button type="button" className="aca-btn" disabled={!!busyAction} onClick={()=>selectReview(row.id)}>{text("Apri dettagli →","Open details →")}</button></div>
+              </article>)}
+            </div>:<EmptyState title={text("Nessuna pubblicazione nei filtri","No matching publications")} text={reviewStatus==="PUBLICATION_ATTENTION"?text("Nessun problema noto. Verifica le traduzioni pubblicate per controllare Shopify.","No known issues. Verify published translations to check Shopify."):text("Modifica i filtri o approva nuove traduzioni in Revisione.","Change filters or approve new translations in Review.")}/>}
+            {reviewOrigin!=="THEME"?<div className="aca-jx-pagination"><span>{text("Pagina contenuti negozio","Store content page")} {reviewPageNumber}/{reviewPageReady?reviewPageData?.pages??1:"—"}</span><button type="button" className="aca-btn" disabled={!!busyAction||!reviewReady||reviewPageNumber<=1} onClick={()=>{setReviewPageNumber(n=>n-1);selectReview("");}}>{text("Precedente","Previous")}</button><button type="button" className="aca-btn" disabled={!!busyAction||!reviewReady||reviewPageNumber>=(reviewPageData?.pages??1)} onClick={()=>{setReviewPageNumber(n=>n+1);selectReview("");}}>{text("Successiva","Next")}</button></div>:null}
+            <p className="aca-muted-small">{text("Conteggi dei contenuti negozio nei filtri; temi: ultime 100 bozze e archiviate/ripristinate. Lo storico ACA non prova lo stato live; Richiede attenzione include gli errori noti, non un audit dell’intero negozio.","Store counts within filters; themes: latest 100 drafts and archived/restored drafts. ACA history is not proof of live status; Needs attention includes known issues, not a full-store audit.")}</p>
+          </Card></>:<Card title={text("Dettaglio pubblicazione","Publication detail")}>
+            <div className="aca-pz-detail">
+              <div className="aca-pz-toolbar"><button type="button" className="aca-btn" disabled={!!busyAction} onClick={()=>setReviewDetailOpen(false)}>{text("← Torna alle pubblicazioni","← Back to publications")}</button><div className="aca-pz-actions">
+                <button type="button" className="aca-btn" disabled={!!busyAction||reviewKeys.indexOf(reviewSelection)<=0} onClick={()=>selectReview(reviewKeys[reviewKeys.indexOf(reviewSelection)-1])}>{text("← Precedente","← Previous")}</button>
+                <button type="button" className="aca-btn" disabled={!!busyAction||reviewKeys.indexOf(reviewSelection)<0||reviewKeys.indexOf(reviewSelection)>=reviewKeys.length-1} onClick={()=>selectReview(reviewKeys[reviewKeys.indexOf(reviewSelection)+1])}>{text("Successivo →","Next →")}</button>
+              </div></div>
+              {pubDetail?<><div className="aca-review-identity"><div><span className="aca-pz-kind">{pubDetail.kind==="THEME"?text("Tema Shopify","Shopify theme"):text("Contenuti negozio","Store content")}</span><h3>{pubDetail.title}</h3><span>{pubDetail.fieldTitle} · {pubDetail.sourceLocale.toUpperCase()} → {pubDetail.locale.toUpperCase()}{pubDetail.themeId?` · Tema ${pubDetail.themeId}`:""}</span></div>{pubBadge(pubDetail)}</div>
+                <div className="aca-pz-toolbar"><ResourceLinks it={language==="it"} read={apiCall} gid={pubDetail.kind==="STANDARD"?pubDetail.resourceId:undefined} themeId={pubDetail.themeId} locale={pubDetail.locale}/>
+                  <button type="button" className="aca-btn" disabled={!!busyAction} onClick={()=>pubDetail.kind==="THEME"?openThemeWork(pubDetail.workId,pubDetail.field):openInspectorJob({id:JSON.parse(pubDetail.id)[1],jobId:pubDetail.workId,status:pubDetail.status})}>{text("Apri lavoro →","Open job →")}</button>
+                </div>
+                <div className="aca-pz-checklist">
+                  <div><small>{text("Approvazione ACA","ACA approval")}</small><strong>{text("Approvata","Approved")}</strong><small>{formatDateTime(pubDetail.approvedAt)}</small></div>
+                  <div><small>{text("Controlli preliminari","Preflight checks")}</small><strong>{pubCheck(pubDetail)?.state==="READY"?text("Superati","Passed"):pubCheck(pubDetail)?.state==="ATTENTION"||pubCheck(pubDetail)?.state==="UNCERTAIN"?text("Da verificare","Needs attention"):text("Da controllare","Check required")}</strong><small>{text("Sorgente, destinazione, HTML, variabili e glossario","Source, destination, HTML, variables and glossary")}</small></div>
+                  <div><small>{text("Stato Shopify","Shopify status")}</small><strong>{pubCheck(pubDetail)?.state==="VERIFIED"?text("Verificata","Verified"):pubDetail.status==="PUBLISHED"?text("Registrata in ACA","Recorded in ACA"):text("Non verificata","Not verified")}</strong><small>{pubCheck(pubDetail)?.verifiedAt?formatDateTime(pubCheck(pubDetail)?.verifiedAt):text("Nessuna rilettura in questa sessione","No read-back in this session")}</small></div>
+                </div>
+                {pubDetail.audit?<InfoCallout tone="orange">{pubDetail.audit}</InfoCallout>:null}
+                {pubCheck(pubDetail)?.reason?<InfoCallout tone="orange">{pubCheck(pubDetail)?.reason}</InfoCallout>:null}
+                <ReviewComparison language={language} source={pubDetail.source} target={pubDetail.value} marks={activeMarks} sourceLabel={`${text("Originale","Original")} · ${pubDetail.sourceLocale.toUpperCase()}`} targetLabel={`${text("Traduzione approvata","Approved translation")} · ${pubDetail.locale.toUpperCase()}`}/>
+                {pubCheck(pubDetail)?.actualValue!==undefined?<div className="aca-ts-card"><h3>{text("Traduzione letta su Shopify","Translation read from Shopify")}</h3><ReviewPreview value={pubCheck(pubDetail)?.actualValue??""} language={language}/><p className="aca-muted-small">{text("Lettura della traduzione globale, non della pagina renderizzata o di una traduzione specifica di mercato.","Read of the global translation, not a rendered page or a market-specific translation.")}</p></div>:null}
+                <div className="aca-review-history"><h3>{text("Storico","History")}</h3><p>{text("Approvata","Approved")}: {formatDateTime(pubDetail.approvedAt)}{pubDetail.status==="PUBLISHED"?` · ${text("Pubblicata in ACA","Published in ACA")}: ${formatDateTime(pubDetail.date)}`:""}</p>
+                  {pubDetail.note?<p>{pubDetail.note}</p>:null}
+                  <ManualExceptionHistory issues={reviewItem?.validationIssues??selectedThemeReview?.field.validationIssues} language={language}/>
+                  {selectedThemeReview?.field.revisionHistory?.length?<details className="aca-review-technical"><summary>{text("Versioni precedenti","Previous versions")} ({selectedThemeReview.field.revisionHistory.length})</summary>{[...selectedThemeReview.field.revisionHistory].reverse().map((previous,i)=><div key={i}><p>{statusBadge(previous.status)} · {formatDateTime(previous.publishedAt??previous.reviewedAt??previous.reopenedAt)}</p><ReviewPreview value={previous.value} language={language}/>{previous.reviewNote?<p>{previous.reviewNote}</p>:null}</div>)}</details>:null}
+                  <details className="aca-review-technical"><summary>{text("Identificativi tecnici","Technical identifiers")}</summary><p>{pubDetail.resourceId} · {pubDetail.field} · {pubDetail.workId}</p></details>
+                </div>
+                <div className="aca-pz-actions">
+                  {(pubDetail.kind==="STANDARD"?workspaceReady&&!!focusedReviewJob&&canArchive("STANDARD",focusedReviewJob.status)&&reviewItem?.publicationDecision?.decision!=="IN_PROGRESS"&&pubCheck(pubDetail)?.state!=="UNCERTAIN":selectedThemeReview?.draft.status!=="PUBLISHING"&&pubCheck(pubDetail)?.state!=="UNCERTAIN")?<button type="button" className="aca-btn" disabled={!!busyAction} onClick={()=>pubDetail.kind==="STANDARD"?reopenReview():reopenThemeField()}>{text("Riapri in revisione","Reopen for review")}</button>:null}
+                  {pubDetail.status==="PUBLISHED"?<button type="button" className="aca-btn aca-btn-primary" disabled={!!busyAction} onClick={()=>checkPublications([pubDetail])}>{text("Verifica su Shopify","Verify on Shopify")}</button>:null}
+                  {pubDetail.status==="APPROVED"&&(pubDetail.claim||pubCheck(pubDetail)?.state==="UNCERTAIN")?<button type="button" className="aca-btn" disabled={!!busyAction} onClick={()=>reconcilePub(pubDetail)}>{text("Verifica e riconcilia","Verify and reconcile")}</button>:null}
+                  {batchEligible(pubDetail,pubCheck(pubDetail))?<><button type="button" className="aca-btn" disabled={!!busyAction} onClick={()=>checkPublications([pubDetail])}>{text("Controlla prima di pubblicare","Check before publishing")}</button><button type="button" className="aca-btn aca-btn-primary" disabled={!!busyAction||pubCheck(pubDetail)?.state!=="READY"} onClick={()=>sendPublications([pubDetail])}>{text("Pubblica su Shopify","Publish to Shopify")}</button></>:null}
+                </div>
+                <p className="aca-muted-small">{text("Una nuova revisione conserva lo storico; la pubblicazione necessita di conferma. Non modificare contemporaneamente lo stesso contenuto su Shopify.","A new review retains history; publication requires confirmation. Avoid simultaneous edits to the same content on Shopify.")}</p>
+              </>:<p role="status">{text("Dettaglio in aggiornamento o non più disponibile.","Detail loading or no longer available.")}</p>}
+            </div>
+          </Card>}
+        </div>:null}
+
+        {workspacePage!=="publish"?<>
         {activeTab === "review" ? (
           <div className="aca-layout-review aca-review-studio">
             {reviewFeedback?<div role="status" className="aca-review-feedback">{reviewFeedback}</div>:null}
@@ -3805,7 +4054,7 @@ export default function Index() {
             <div className="aca-ry-list" hidden={reviewDetailOpen}>
             <section className="aca-review-overview">
               <div className="aca-review-overview-head">
-                <div><h2>{workspacePage==="publish"?text("Pubblicazione e storico","Publication & history"):text("Revisione traduzioni","Translation review")}</h2><p>{workspacePage==="publish"?text("Pubblica le proposte approvate o riapri le traduzioni registrate. Nessuna pubblicazione automatica.","Publish approved proposals or reopen recorded translations. No automatic publishing."):text("Controlla i testi, applica le correzioni e approva prima di pubblicare.","Check text, apply corrections and approve before publishing.")}</p></div>
+                <div><h2>{text("Revisione traduzioni","Translation review")}</h2><p>{text("Controlla i testi, applica le correzioni e approva prima di pubblicare.","Check text, apply corrections and approve before publishing.")}</p></div>
                 <div className="aca-actions">{reviewStatus!=="ALL"?<button type="button" className="aca-btn" disabled={Boolean(busyAction)||editorDirty} onClick={()=>{resetReviewFilters();setReviewOrigin("ALL");setReviewStatus("ALL");}}>{language==="it"?"Torna alla coda":"Back to queue"}</button>:null}
                 <button type="button" className="aca-btn" disabled={Boolean(busyAction) || reviewPageLoading || themeDraftsLoading || editorDirty} onClick={refreshReview}>{language === "it" ? "↻ Aggiorna" : "↻ Refresh"}</button></div>
               </div>
@@ -3816,7 +4065,7 @@ export default function Index() {
                   {status:"REJECTED",label:language==="it"?"Scartate":"Discarded",statuses:["REJECTED"],themes:["DISCARDED","REJECTED"]},
                   {status:"APPROVED", label:language === "it" ? "Approvate" : "Approved", statuses:["APPROVED"], themes:["APPROVED"]},
                   {status:"PUBLISHED", label:language === "it" ? "Pubblicate" : "Published", statuses:["PUBLISHED"], themes:["PUBLISHED"]},
-                ].filter(kpi=>workspacePage==="publish"?["APPROVED","PUBLISHED"].includes(kpi.status):!["APPROVED","PUBLISHED"].includes(kpi.status)).map(kpi => {
+                ].filter(kpi=>!["APPROVED","PUBLISHED"].includes(kpi.status)).map(kpi => {
                   const standardCount = reviewOrigin === "THEME" ? 0 : reviewPageReady ? kpi.statuses.reduce((sum,key) => sum + (reviewPageData?.counts?.[key] ?? 0),0) : null;
                   const themeCount = reviewOrigin === "STANDARD" ? 0 : themeDraftsLoading || themeDraftsError ? null : scopedThemeReviews.filter(({field}) => kpi.themes.includes(field.itemStatus ?? "")).length;
                   return <button key={kpi.status} type="button" className={`aca-review-kpi ${reviewStatus === kpi.status ? "aca-review-kpi-active" : ""}`} aria-pressed={reviewStatus === kpi.status} disabled={Boolean(busyAction) || editorDirty} onClick={() => {setReviewStatus(kpi.status);setReviewPageNumber(1);setSelectedReviewIds([]);selectReview("");}}>
@@ -3827,7 +4076,7 @@ export default function Index() {
               </div>
               <p className="aca-muted-small">{language==="it"?"Conteggi standard nell'ambito dei filtri; per i temi, ultime 100 bozze e quelle archiviate/ripristinate.":"Standard counts within filter scope; theme counts cover the latest 100 drafts plus archived/restored drafts."}</p>
             </section>
-            <Card title={workspacePage==="publish"?text("Traduzioni approvate o pubblicate","Approved or published translations"):text("Coda di revisione unificata","Unified review queue")}>
+            <Card title={text("Coda di revisione unificata","Unified review queue")}>
               <fieldset className="aca-review-filter-set" disabled={Boolean(busyAction) || editorDirty}>
                 <input className="aca-review-search" aria-label={language === "it" ? "Cerca traduzioni" : "Search translations"} placeholder={language === "it" ? "Cerca titolo, testo, campo o ID…" : "Search title, text, field or ID…"}
                   value={reviewSearch} onChange={event => {setReviewSearch(event.target.value);setReviewPageNumber(1);setSelectedReviewIds([]);selectReview("");}} style={inputStyle}/>
@@ -3848,12 +4097,12 @@ export default function Index() {
                       ["ALL",language==="it"?"Coda da revisionare":"Review queue"],["VALIDATED",uiTranslate("Validated",language)],["NEEDS_REVIEW",uiTranslate("Needs review",language)],
                       ["APPROVED",uiTranslate("Approved (history)",language)],["PUBLISHED",uiTranslate("Published (history)",language)],["REJECTED",language==="it"?"Scartate / rifiutate (storico)":"Discarded / rejected (history)"],
                       ["VALIDATION_FAILED",language==="it"?"Tema: validazione fallita":"Theme: validation failed"],["FAILED",language==="it"?"Tema: errore":"Theme: failed"],
-                     ].filter(([value])=>workspacePage==="publish"?["APPROVED","PUBLISHED"].includes(value):!["APPROVED","PUBLISHED"].includes(value)).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+                     ].filter(([value])=>!["APPROVED","PUBLISHED"].includes(value)).map(([value,label])=><option key={value} value={value}>{label}</option>)}
                   </select>
                   <select aria-label={language==="it"?"Ordinamento standard":"Standard sort"} value={reviewSort} onChange={event=>{setReviewSort(event.target.value);setReviewPageNumber(1);setSelectedReviewIds([]);selectReview("");}} style={inputStyle}>
                     <option value="priority">{language==="it"?"Standard: priorità":"Standard: priority"}</option><option value="recent">{language==="it"?"Standard: più recenti":"Standard: newest"}</option>
                   </select>
-                  <button type="button" className="aca-btn" onClick={()=>{resetReviewFilters();setReviewOrigin("ALL");if(workspacePage!=="publish")setReviewStatus("ALL");}}>{language==="it"?"Azzera filtri":"Reset filters"}</button>
+                  <button type="button" className="aca-btn" onClick={()=>{resetReviewFilters();setReviewOrigin("ALL");setReviewStatus("ALL");}}>{language==="it"?"Azzera filtri":"Reset filters"}</button>
                 </div>
               </fieldset>
               <div className="aca-review-count-row">
@@ -4051,6 +4300,8 @@ export default function Index() {
             </div>
           </div>
         ) : null}
+
+        </>:null}
 
         {activeTab === "markets" ? (
           <div className="aca-column-stack aca-workspace-market" data-market-view={marketView}>

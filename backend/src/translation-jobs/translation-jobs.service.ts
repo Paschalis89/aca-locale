@@ -806,7 +806,7 @@ export class TranslationJobsService {
   /** Server-side, tenant-scoped review queue. Never returns other shops' items. */
   async reviewQueue(
     shopifyDomain: string,
-    query: { page?: string; limit?: string; locale?: string; resourceType?: string; status?: string; search?: string; sort?: string },
+    query: { page?: string; limit?: string; locale?: string; resourceType?: string; status?: string; search?: string; sort?: string; attentionIds?: string },
   ) {
     const shop = await this.prisma.shop.findUnique({
       where: { shopifyDomain }, select: { id: true },
@@ -820,7 +820,7 @@ export class TranslationJobsService {
     const actionableStatuses = ['VALIDATED', 'NEEDS_REVIEW'] as const;
     const historyStatuses = ['APPROVED', 'PUBLISHED', 'REJECTED'] as const;
     const allowedStatuses = [...actionableStatuses, ...historyStatuses] as const;
-    if (query.status && query.status !== 'ALL' && !allowedStatuses.includes(query.status as (typeof allowedStatuses)[number])) {
+    if (query.status && query.status !== 'ALL' && query.status !== 'PUBLICATION_ATTENTION' && !allowedStatuses.includes(query.status as (typeof allowedStatuses)[number])) {
       throw new BadRequestException('Invalid review status.');
     }
     const locale = query.locale && query.locale !== 'ALL' ? query.locale.trim() : undefined;
@@ -841,13 +841,24 @@ export class TranslationJobsService {
         ],
       } : {}),
     };
-    const where: Prisma.TranslationJobItemWhereInput = {
+    const attentionIds = (query.attentionIds ?? '').split(',').filter(id => /^[a-zA-Z0-9_-]{1,60}$/.test(id)).slice(0,100);
+    const attentionWhere: Prisma.TranslationJobItemWhereInput = {
+      ...scopedWhere, status: { in: ['APPROVED','PUBLISHED'] },
+      AND: [{ OR: [
+        { publicationDecision: { decision: { in: ['FAILED','IN_PROGRESS'] } } },
+        { status: 'APPROVED', validationPassed: false },
+        { status: 'APPROVED', field: { deletedAt: { not: null } } },
+        { status: 'APPROVED', field: { resource: { deletedAt: { not: null } } } },
+        { id: { in: attentionIds } },
+      ] }],
+    };
+    const where: Prisma.TranslationJobItemWhereInput = query.status === 'PUBLICATION_ATTENTION' ? attentionWhere : {
       ...scopedWhere,
       status: { in: query.status && query.status !== 'ALL' ? [query.status as (typeof allowedStatuses)[number]] : [...actionableStatuses] },
     };
     if (query.sort && !['priority', 'recent'].includes(query.sort)) throw new BadRequestException('Invalid review sort.');
     // Counts use the same search, locale and resource scope but not the selected status or page.
-    const [total, items, groups] = await this.prisma.$transaction([
+    const [total, items, groups, attentionCount] = await this.prisma.$transaction([
       this.prisma.translationJobItem.count({ where }),
       this.prisma.translationJobItem.findMany({
         where,
@@ -869,9 +880,11 @@ export class TranslationJobsService {
       this.prisma.translationJobItem.groupBy({
         by: ['status'], where: { ...scopedWhere, status: { in: [...allowedStatuses] } }, _count: { _all: true },
       }),
+      this.prisma.translationJobItem.count({ where: attentionWhere }),
     ]);
     const counts: Record<string, number> = Object.fromEntries(allowedStatuses.map(status => [status, 0]));
     for (const group of groups) counts[group.status] = group._count._all;
+    counts.PUBLICATION_ATTENTION = attentionCount;
     return { items, total, page, limit, pages: Math.max(1, Math.ceil(total / limit)), counts };
   }
 

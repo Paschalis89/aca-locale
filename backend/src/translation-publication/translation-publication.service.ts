@@ -23,6 +23,7 @@ export class TranslationPublicationService {
 
     itemId: string,
     strictClaimToken?: string,
+    manualStudio = false,
   ) {
     const item = await this.findItem(shopifyDomain, jobId, itemId);
     if (item.publicationDecision?.decision === 'IN_PROGRESS' && item.publicationDecision.attemptToken !== strictClaimToken) {
@@ -125,8 +126,9 @@ export class TranslationPublicationService {
 
     // Saved manual exceptions are admissible only for the exact approved
     // value and unchanged rules. They can never authorize an automatic write.
-    if(hasSavedGlossaryExceptions(item.validationIssues)){
-      if(strictClaimToken||!item.humanReviewedAt||!this.glossary||!this.validator) throw new ConflictException('Manual glossary exceptions require human publication.');
+    const savedExceptions = hasSavedGlossaryExceptions(item.validationIssues);
+    if(manualStudio || savedExceptions){
+      if(!this.glossary || !this.validator || (savedExceptions && (strictClaimToken || !item.humanReviewedAt))) throw new ConflictException('Current manual publication validation unavailable.');
       const glossaryRules=await this.glossary.resolveRulesForText(shopifyDomain,item.job.sourceLocale,item.job.targetLocale,item.sourceValue);
       const input={sourceValue:item.sourceValue,translatedValue:item.approvedValue,sourceLocale:item.job.sourceLocale,targetLocale:item.job.targetLocale,
         contentType:item.field.type,resourceType:item.field.resource.resourceType,fieldKey:item.field.key,glossaryRules,includeGuidance:true};
@@ -182,8 +184,13 @@ export class TranslationPublicationService {
     jobId: string,
 
     itemId: string,
+    expected?: { value?: string; sourceDigest?: string },
   ) {
     const item = await this.findItem(shopifyDomain, jobId, itemId);
+
+    if (expected && (expected.value !== item.approvedValue || expected.sourceDigest !== item.sourceDigest)) {
+      throw new ConflictException('Approval changed after Shopify publication. Reconcile manually.');
+    }
 
     /*
      * Confirmation is idempotent.

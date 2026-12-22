@@ -71,7 +71,7 @@ describe('ACA Locale review queue pagination', () => {
       $transaction: vi.fn(async queries => Promise.all(queries)),
     } as any;
     const result = await new TranslationJobsService(prisma).reviewQueue('shop-a.myshopify.com', { status: 'APPROVED', locale:'en', resourceType:'PAGE', search:'job-1', sort:'priority' });
-    expect(result.counts).toEqual({ VALIDATED:47, NEEDS_REVIEW:0, APPROVED:3, PUBLISHED:0, REJECTED:0 });
+    expect(result.counts).toEqual({ VALIDATED:47, NEEDS_REVIEW:0, APPROVED:3, PUBLISHED:0, REJECTED:0, PUBLICATION_ATTENTION:1 });
     const where = prisma.translationJobItem.groupBy.mock.calls[0][0].where;
     expect(where).toMatchObject({ job:{shopId:'shop-a',targetLocale:'en'}, field:{ resource:{resourceType:'PAGE'} }, status:{in:['VALIDATED','NEEDS_REVIEW','APPROVED','PUBLISHED','REJECTED']} });
     expect(where.OR).toContainEqual({jobId:'job-1'});

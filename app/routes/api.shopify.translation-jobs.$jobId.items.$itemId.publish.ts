@@ -1,3 +1,5 @@
+import { inspectPublicationTarget, publicationSnapshot } from "../lib/publication-preflight.server";
+import { readBackShopifyTranslation } from "../lib/shopify-publication-verification.server";
 import type {
   ActionFunctionArgs,
 } from "react-router";
@@ -59,6 +61,15 @@ export async function action({
           401,
       },
     );
+  }
+
+  if (request.method !== "POST") return Response.json({message:"Method not allowed."},{status:405});
+  const input = await request.json().catch(() => null);
+  const preflightOnly = input?.intent === "preflight";
+  const verifyOnly = input?.intent === "reconcile";
+  if (!preflightOnly && (!["publish","reconcile"].includes(input?.intent) || input.confirm !== true ||
+      (!verifyOnly && !/^[a-f0-9]{64}$/.test(input.snapshot ?? "")))) {
+    return Response.json({message:"Explicit confirmation and publication preflight required."},{status:400});
   }
 
   const backendUrl =
@@ -182,6 +193,10 @@ export async function action({
       );
     }
 
+    if ((preflightOnly || verifyOnly) && (input.expectedValue !== item.approvedValue || input.expectedSourceValue !== item.sourceValue)) {
+      return Response.json({message:"Approval changed. Refresh the publication view.",code:"APPROVAL_CHANGED"},{status:409});
+    }
+
     const resourceId =
       item.field?.resource
         ?.shopifyResourceId;
@@ -214,7 +229,7 @@ export async function action({
         jobId,
       )}/items/${encodeURIComponent(
         itemId,
-      )}/publication/prepare`,
+      )}/publication/prepare?manualStudio=true`,
       {
         method: "POST",
         headers: {
@@ -318,6 +333,9 @@ export async function action({
         { status: 409 },
       );
     }
+    if (resourceJson.data?.translatableResource?.translatableContent?.filter((f:any)=>f.key===fieldKey).length !== 1) {
+      return Response.json({code:"SOURCE_IDENTITY_AMBIGUOUS",message:"Shopify source field is ambiguous."},{status:409});
+    }
     const content = identity.content;
 
     /*
@@ -329,7 +347,7 @@ export async function action({
      */
     if (
       content.digest !==
-      item.sourceDigest
+      item.sourceDigest || content.value !== item.sourceValue
     ) {
       return Response.json(
         {
@@ -361,16 +379,13 @@ export async function action({
     /*
      * 3. Publish to Shopify.
      */
-    const alreadyExistsOnShopify = Boolean(
-      resourceJson.data?.translatableResource?.translations?.some(
-        (translation: any) =>
-          translation.key === fieldKey &&
-          translation.locale === job.targetLocale &&
-          !translation.market?.id &&
-          translation.value === item.approvedValue &&
-          translation.outdated !== true,
-      ),
-    );
+    const target = inspectPublicationTarget(resourceJson.data?.translatableResource?.translations,
+      fieldKey, job.targetLocale, item.approvedValue);
+    if (!target.ok) return Response.json({message:"Shopify target is ambiguous or incomplete.",code:"TARGET_UNAVAILABLE"},{status:409});
+    const alreadyExistsOnShopify = target.alreadyCurrent;
+    if (!prepared.revisionTarget && target.conflicts) {
+      return Response.json({message:"A different current translation exists on Shopify. No overwrite performed.",code:"EXISTING_TRANSLATION"},{status:409});
+    }
 
     if (prepared.revisionTarget && !revisionTargetMatches(
       prepared.revisionTarget.expectedTargetDigest,
@@ -380,13 +395,19 @@ export async function action({
       return Response.json({message:"La traduzione su Shopify è cambiata dopo la riapertura. Nessuna sovrascrittura: verifica il contenuto e la scansione.",code:"REVISION_TARGET_CHANGED"}, {status:409});
     }
 
+    const snapshot = publicationSnapshot(["STANDARD",jobId,itemId,resourceId,fieldKey,
+      job.sourceLocale,job.targetLocale,item.sourceDigest,item.approvedValue,prepared.revisionTarget ?? null], target.target);
+    if (preflightOnly) return Response.json({ready:true,snapshot,alreadyCurrent:alreadyExistsOnShopify,actualValue:target.target?.value??null,checkedAt:new Date().toISOString()},{headers:{"Cache-Control":"no-store"}});
+    if (verifyOnly && !alreadyExistsOnShopify) return Response.json({message:"Approved value is not current on Shopify; no write performed.",code:"LIVE_VALUE_NOT_CONFIRMED"},{status:409});
+    if (!verifyOnly && snapshot !== input.snapshot) return Response.json({message:"Source, approval or live target changed. Repeat preflight.",code:"PREFLIGHT_CHANGED"},{status:409});
+
     let publication: any = null;
 
-    if (!alreadyExistsOnShopify) {
+    {
       // Re-read local eligibility after the live Shopify read. This closes the
       // usual stale approval window when a merchant reopens a proposal.
       const currentApproval = await fetch(
-        `${backendUrl}/api/v1/translations/jobs/${encodeURIComponent(jobId)}/items/${encodeURIComponent(itemId)}/publication/prepare`,
+        `${backendUrl}/api/v1/translations/jobs/${encodeURIComponent(jobId)}/items/${encodeURIComponent(itemId)}/publication/prepare?manualStudio=true`,
         { method: "POST", headers: { Authorization: authorization } },
       );
       if (!currentApproval.ok) return new Response(await currentApproval.text(), { status: currentApproval.status, headers: { "Content-Type": "application/json" } });
@@ -395,6 +416,8 @@ export async function action({
           JSON.stringify(latest.revisionTarget ?? null) !== JSON.stringify(prepared.revisionTarget ?? null)) {
         return Response.json({message:"Approval changed. Refresh the review before publishing."}, {status:409});
       }
+    }
+    if (!alreadyExistsOnShopify && !verifyOnly) {
       const registerResponse =
       await admin.graphql(
         `#graphql
@@ -508,6 +531,12 @@ export async function action({
     }
     }
 
+    const verification = await readBackShopifyTranslation(admin, { resourceId, fieldKey,
+      locale: job.targetLocale, approvedValue: item.approvedValue });
+    if (verification.status !== "VERIFIED") {
+      return Response.json({message:"Shopify read-back did not confirm the approval; do not retry the write.",code:"READBACK_FAILED",verification},{status:409});
+    }
+
     /*
      * 4. Only AFTER Shopify succeeds,
      * confirm publication in NestJS.
@@ -524,9 +553,10 @@ export async function action({
             "POST",
 
           headers: {
-            Authorization:
-              authorization,
+            Authorization: authorization,
+            "Content-Type": "application/json",
           },
+          body: JSON.stringify({value:item.approvedValue,sourceDigest:item.sourceDigest}),
         },
       );
 
@@ -579,6 +609,7 @@ export async function action({
 
       item:
         localItem,
+      verification,
     });
   } catch (error) {
     console.error(

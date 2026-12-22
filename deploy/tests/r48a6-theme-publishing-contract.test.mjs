@@ -10,7 +10,7 @@ const ui=read("app/routes/app._index.tsx");
 const backend=read("backend/src/translation-jobs/theme-draft-translation.service.ts");
 const controller=read("backend/src/translation-jobs/theme-translation-drafts.controller.ts");
 test("single field publication has explicit confirmed user action",()=>{
- assert.match(gateway,/requested\?\.intent === "publish-approved"/);
+ assert.match(gateway,/"publish-approved","publication-preflight","verify-published"/);
  assert.match(gateway,/requested\.confirm !== true/);
  assert.match(ui,/window\.confirm/);
  assert.match(ui,/publishApprovedThemeField/);

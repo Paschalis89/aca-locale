@@ -154,9 +154,10 @@ export class TranslationJobsController {
     @Query('status') status?: string,
     @Query('search') search?: string,
     @Query('sort') sort?: string,
+    @Query('attentionIds') attentionIds?: string,
   ) {
     return this.translationJobsService.reviewQueue(shop.shopDomain, {
-      page, limit, locale, resourceType, status, search, sort,
+      page, limit, locale, resourceType, status, search, sort, attentionIds,
     });
   }
 
@@ -554,11 +555,13 @@ export class TranslationJobsController {
 
     @Param('itemId')
     itemId: string,
+    @Query('manualStudio') manualStudio?: string,
   ) {
     return this.translationPublicationService.prepare(
       shop.shopDomain,
       jobId,
       itemId,
+      undefined, manualStudio === 'true',
     );
   }
 
@@ -587,11 +590,13 @@ export class TranslationJobsController {
 
     @Param('itemId')
     itemId: string,
+    @Body() expected?: { value?: string; sourceDigest?: string },
   ) {
     return this.translationPublicationService.confirmPublished(
       shop.shopDomain,
       jobId,
       itemId,
+      expected?.value !== undefined || expected?.sourceDigest !== undefined ? expected : undefined,
     );
   }
 }

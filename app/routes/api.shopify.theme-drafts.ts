@@ -1,3 +1,4 @@
+import { inspectPublicationTarget, publicationSnapshot } from "../lib/publication-preflight.server";
 import { attestDiscardedReopen } from "../lib/discarded-reopen.server";
 import { createHmac } from "node:crypto";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
@@ -99,11 +100,14 @@ export async function action({ request }: ActionFunctionArgs) {
     }
   }
   // R4.8A.6: single-field, human-initiated Shopify publication. No bulk path.
-  if (requested?.intent === "publish-approved") {
+  if (["publish-approved","publication-preflight","verify-published"].includes(requested?.intent)) {
+    const preflightOnly = requested.intent === "publication-preflight";
+    const publishedVerification = requested.intent === "verify-published";
     const { draftId, key } = requested;
     if (typeof draftId !== "string" || !/^c[a-z0-9]{10,40}$/.test(draftId) ||
         typeof key !== "string" || !key || key.length > 300 ||
-        requested.confirm !== true) {
+        (!preflightOnly && !publishedVerification && (requested.confirm !== true ||
+          (requested.verifyOnly !== true && !/^[a-f0-9]{64}$/.test(requested.snapshot ?? ""))))) {
       return Response.json({ code: "INVALID_CONFIRMATION", message: "Explicit single-field confirmation required." }, { status: 400 });
     }
     try {
@@ -113,6 +117,17 @@ export async function action({ request }: ActionFunctionArgs) {
       if (!draftResponse.ok) return Response.json({ message: "Draft lookup failed." }, { status: 502 });
       const draft = await draftResponse.json() as any;
       const item = draft?.selectedFields?.find((f: any) => f.key === key);
+      if (publishedVerification) {
+        const identity = parseThemeResourceId(draft?.resourceGid ?? "");
+        if (!draft || !item || item.itemStatus !== "PUBLISHED" || !identity ||
+            identity.themeId !== draft.themeId || themeCategory(draft.resourceGid) !== draft.resourceType ||
+            typeof item.translatedValue !== "string" || !item.translatedValue.trim()) {
+          return Response.json({message:"Published theme field identity missing."},{status:409});
+        }
+        const verification = await readBackShopifyTranslation(admin, {resourceId:draft.resourceGid,
+          fieldKey:key,locale:draft.targetLocale,approvedValue:item.translatedValue});
+        return Response.json({verification},{headers:{"Cache-Control":"no-store"}});
+      }
       if (!draft || !item || item.itemStatus !== "APPROVED" || item.validationPassed !== true ||
           typeof item.translatedValue !== "string" || !item.translatedValue.trim() ||
           item.translatedValue.length > 25000 || typeof item.sourceValue !== "string" ||
@@ -149,11 +164,13 @@ export async function action({ request }: ActionFunctionArgs) {
         return Response.json({ code: "RESOURCE_CHANGED", message: "Theme resource no longer available." }, { status: 409 });
       }
       const source = resource.translatableContent?.find((f: any) => f.key === key);
-      if (!source || source.locale !== "it" || !TEXT_TYPES.has(source.type) ||
+      if (!source || resource.translatableContent?.filter((f:any)=>f.key===key).length!==1 || source.locale !== "it" || !TEXT_TYPES.has(source.type) ||
           source.digest !== item.digest || source.value !== item.sourceValue) {
         return Response.json({ code: "STALE_SOURCE", message: "Source text or digest changed. Refresh and regenerate the translation." }, { status: 409 });
       }
-      const existing = (resource.translations ?? []).filter((t: any) => t.key === key && !t.market?.id);
+      const target = inspectPublicationTarget(resource.translations,key,draft.targetLocale,item.translatedValue);
+      if (!target.ok) return Response.json({code:"TARGET_UNAVAILABLE",message:"Shopify target is ambiguous or incomplete."},{status:409});
+      const existing = (resource.translations ?? []).filter((t: any) => t.key === key && t.locale === draft.targetLocale && !t.market?.id);
       const revised = item.expectedTargetDigest !== undefined;
       // A revision may replace only the exact global value previously published by ACA.
       if (revised ? (!/^[a-f0-9]{64}$/.test(item.expectedTargetDigest) ||
@@ -162,8 +179,12 @@ export async function action({ request }: ActionFunctionArgs) {
           existing[0].value?.trim() && existing[0].value !== item.translatedValue))) {
         return Response.json({ code: "EXISTING_TRANSLATION", message: "A different current global translation exists; nothing was overwritten." }, { status: 409 });
       }
-      const alreadyCurrent = existing.length === 1 && !existing[0].outdated &&
-        existing[0].value === item.translatedValue;
+      const alreadyCurrent = target.alreadyCurrent;
+      const snapshot = publicationSnapshot(["THEME",draftId,key,draft.themeId,draft.resourceGid,draft.targetLocale,
+        item.digest,item.translatedValue,item.reviewRevision??null,item.expectedTargetDigest??null],target.target);
+      if (!preflightOnly && requested.verifyOnly !== true && snapshot !== requested.snapshot) {
+        return Response.json({code:"PREFLIGHT_CHANGED",message:"Source, approval or live target changed. Repeat preflight."},{status:409});
+      }
       if (requested.verifyOnly === true && !alreadyCurrent) {
         return Response.json({ code: "LIVE_VALUE_NOT_CONFIRMED", message: "The approved value is not current on Shopify. No write performed; investigate before retrying." }, { status: 409 });
       }
@@ -177,7 +198,7 @@ export async function action({ request }: ActionFunctionArgs) {
       const claimSignature = createHmac("sha256", secret).update(
         `${claimTimestamp}\n${session.shop}\n${JSON.stringify({ draftId, claim })}`,
       ).digest("hex");
-      const claimResponse = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(draftId)}/claim-publication`, {
+      const claimResponse = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(draftId)}/claim-publication${preflightOnly ? "?preflight=true" : ""}`, {
         method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json",
           "X-ACA-Theme-Timestamp": claimTimestamp, "X-ACA-Theme-Signature": claimSignature },
         body: JSON.stringify(claim), signal: AbortSignal.timeout(15000),
@@ -185,7 +206,11 @@ export async function action({ request }: ActionFunctionArgs) {
       if (!claimResponse.ok) return new Response(await claimResponse.text(), {
         status: claimResponse.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
       });
-      const claimed = await claimResponse.json() as { token?: string; reconciliationOnly?: boolean };
+      const claimed = await claimResponse.json() as { token?: string; reconciliationOnly?: boolean; ready?: boolean };
+      if (preflightOnly) {
+        if (claimed.ready !== true) return Response.json({message:"Theme preflight unavailable."},{status:409});
+        return Response.json({ready:true,snapshot,alreadyCurrent,actualValue:target.target?.value??null,checkedAt:new Date().toISOString()},{headers:{"Cache-Control":"no-store"}});
+      }
       if (typeof claimed.token !== "string" || (!alreadyCurrent && claimed.reconciliationOnly !== false)) {
         return Response.json({ code: "CLAIM_FAILED", message: "Invalid publication claim; no write performed." }, { status: 409 });
       }
@@ -232,7 +257,7 @@ export async function action({ request }: ActionFunctionArgs) {
         message: "Shopify verified the translation, but ACA Locale could not record publication. Reconcile before retry.",
         status: record.status }, { status: 409 });
       return Response.json({ status: "PUBLISHED", verified: true, alreadyCurrent,
-        key, locale: draft.targetLocale, verifiedAt: verification.verifiedAt });
+        key, locale: draft.targetLocale, verifiedAt: verification.verifiedAt, verification });
     } catch (error) {
       console.error("[ACA Locale] Theme publishing failed", {
         message: error instanceof Error ? error.message : "Unknown error",
