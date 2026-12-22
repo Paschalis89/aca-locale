@@ -12,7 +12,7 @@ function moduleUrl(path,deps={}){
   for(const [name,url] of Object.entries(deps))js=js.replaceAll('from "'+name+'"','from '+JSON.stringify(url));
   return 'data:text/javascript;base64,'+Buffer.from(js).toString('base64');
 }
-const domain=await import(moduleUrl('app/lib/theme-workspace-domain.ts'));
+const domain=await import(moduleUrl('app/lib/theme-workspace-domain.ts',{'./review-studio':moduleUrl('app/lib/review-studio.ts')}));
 const {themeCoverage,themeTextTotal,themeFieldPresentation,themeFieldGroup,groupThemeFields,filterThemeFields,themeSelection,eligibleThemeField,themePlaceholderNames}=domain;
 const field=(key,extra={})=>({key,type:'SINGLE_LINE_TEXT_FIELD',sourceLocale:'it',digest:'abc',status:'MISSING',reason:null,sourcePreview:'Testo da tradurre',translatedPreview:null,sourceTruncated:false,translatedTruncated:false,assigned:false,blocked:false,...extra});
 const shipping=field('checkout.shipping.split_shipping_arrives_in.many',{sourcePreview:'Arriva in %{count} spedizioni'});
@@ -127,4 +127,54 @@ test('12W authenticated exact draft loader validates identifiers and never chang
     await load(req(''));assert.equal(calls[1].url,'https://backend.invalid/api/v1/translations/theme-drafts');
     assert.equal(globalThis.__themeWAuth.length,4);
   }finally{globalThis.fetch=old;delete globalThis.__themeWAuth;}
+});
+
+test('12W.1 field labels and snippets use readable text without duplicate source or arbitrary technical identifiers',()=>{
+  const rich=field('section.collection.hero_FXeUG4.title:hash',{sourcePreview:"<h1>Quadri d'autore dipinti a mano della Costiera Amalfitana</h1>"});
+  assert.equal(themeFieldPresentation(rich,true).title,'Titolo della sezione');
+  assert.equal(themeFieldPresentation(rich,true).snippet,"Quadri d'autore dipinti a mano della Costiera Amalfitana");
+  assert.equal(themeFieldPresentation(rich,false).title,'Section title');
+  const simple=field('product.filter.button',{sourcePreview:'Tutti i prodotti'});
+  assert.equal(themeFieldPresentation(simple,true).title,'Tutti i prodotti');
+  assert.equal(themeFieldPresentation(simple,true).snippet,null);
+  assert.equal(themeFieldPresentation(excluded,true).title,'Campo tecnico');
+  assert.equal(themeFieldPresentation(excluded,true).snippet,null);
+  assert.equal(themeFieldPresentation({...rich,sourcePreview:'<script>alert(1)</script>'},true).snippet,null);
+  assert.equal(themeFieldPresentation({...rich,sourceTruncated:true},true).snippet,null);
+  assert.equal(themeFieldPresentation({...rich,sourcePreview:'<p>Primo</p><p>Secondo</p>'},true).snippet,'Primo Secondo');
+  assert.equal(themeFieldPresentation(shipping,true).snippet,shipping.sourcePreview);
+  assert.deepEqual(themeSelection([], [rich], [rich.key],true),[rich.key]);
+});
+test('12W.1 resource names are localized without changing resource IDs or scopes',async()=>{
+  const {themeResourceName,belongsToTheme}=await import(moduleUrl('app/lib/theme-studio-domain.ts',{'./theme-resource-identity':moduleUrl('app/lib/theme-resource-identity.ts')}));
+  const resource='gid://shopify/OnlineStoreThemeJsonTemplate/collection.collection_photography?theme_id=123';
+  assert.equal(themeResourceName(resource,true),'Collezione · Fotografia');
+  assert.equal(themeResourceName(resource,false),'Collection · Photography');
+  assert.equal(themeResourceName(resource.replace('collection_photography','collection-landing'),true),'Collezione · Pagina collezioni');
+  assert.equal(themeResourceName(resource.replace('collection.collection_photography','404'),true),'Pagina non trovata');
+  assert.equal(belongsToTheme(resource,'123'),'ONLINE_STORE_THEME_JSON_TEMPLATE');
+  assert.equal(belongsToTheme(resource,'456'),null);
+});
+test('12W.1 empty target preview is neutral only in theme; translated and store cards retain green style',()=>{
+  const data={source:'it',locale:'en',sourceValue:'Tutti i prodotti',translatedValue:null,sourceTruncated:false,translatedTruncated:false,status:'MISSING',scannedAt:'2026-12-22T00:00:00Z'};
+  const render=(context,value)=>renderToStaticMarkup(createElement(FieldComparison,{it:true,context,data:{...data,translatedValue:value}}));
+  assert.match(render('theme',null),/aca-sc-compare-translated" data-empty="true"/);
+  assert.match(render('theme','   '),/Nessuna traduzione rilevata/);
+  assert.match(render('theme','All products'),/aca-sc-compare-translated" data-empty="false"/);
+  assert.match(render('store',null),/aca-sc-compare-translated" data-empty="false"/);
+  const css=read('app/lib/theme-studio.css');
+  assert.match(css,/\.aca-ts-comparison \.aca-sc-compare-translated\[data-empty=true\]/);
+});
+test('12W.1 the operational theme scanner has no nested tool tabs; developer diagnostics cannot create work or corrupt scan selections',()=>{
+  const index=read('app/routes/app._index.tsx'),studio=read('app/lib/theme-studio.tsx');
+  assert.match(index,/contextAction\("theme-diagnostics",text\("Diagnostica sviluppatore"/);
+  const diag=index.slice(index.indexOf('<section className="aca-ts-card aca-ts-developer-tools">'),index.indexOf('{activeTab === "seo" ? ('));
+  assert.doesNotMatch(diag,/setScannerLocale\(|setScannerResult\(|createThemeDraft\(|type="checkbox"|\/api\/shopify\/theme-drafts/);
+  assert.match(diag,/setThemeDiagnosticLocale/);
+  assert.match(diag,/setThemeResourcePreview\(null\)/);
+  assert.match(index,/hidden=\{activeTab!=="scanner"\|\|scannerMode!=="THEME"\}/);
+  assert.match(studio,/!isExpanded&&presentation.snippet/);
+  assert.match(studio,/data-expanded=\{isExpanded\} data-selected=\{picked.includes\(f.key\)\}/);
+  assert.match(studio,/\{isExpanded&&<div className="aca-ts-expanded-field">/);
+  assert.match(studio,/selectableRemaining<=THEME_SELECTION_LIMIT-picked.length/);
 });

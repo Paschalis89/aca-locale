@@ -3,19 +3,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 const src=readFileSync('app/routes/app._index.tsx','utf8');
 const between=(a,b)=>{const x=src.indexOf(a),y=src.indexOf(b,x+1);assert.ok(x>=0&&y>x,`${a} section missing`);return src.slice(x,y)};
-const scanner=between('{activeTab === "scanner" && scannerMode==="THEME" ? (\n          <div id="aca-theme-tool-advanced"', '{activeTab === "seo" ? (');
+const scanner=between('{activeTab==="settings"&&settingsView==="theme-diagnostics" ? (\n          <div id="aca-theme-tool-advanced"', '{activeTab === "seo" ? (');
 const jobs=between('{activeTab === "jobs" ? (', '{activeTab === "review" ? (\n          <div className="aca-layout-review aca-review-studio">');
 const review=between('{activeTab === "review" ? (\n          <div className="aca-layout-review aca-review-studio">', '{activeTab === "markets" ? (');
-const settings=between('{activeTab === "settings" ? (', '{activeTab === "budget" ? (');
-test('Theme inventory belongs to Settings; scanner retains category audit',()=>{
+const settings=between('{activeTab === "settings" && settingsView==="general" ? (', '{activeTab === "budget" ? (');
+test('Theme inventory and category audit belong to Settings',()=>{
   assert.match(settings,/Temi disponibili su Shopify/);
   assert.match(settings,/loadShopifyThemeInventory/);
   assert.doesNotMatch(scanner,/shopifyThemes\.themes\.map/);
   assert.match(scanner,/Analizza categoria/);
 });
 test('Creating a theme draft opens Jobs, without starting DeepL',()=>{
-  assert.match(src,/setThemeDraftResult\(draft\);\s*setSelectedThemeDraftId\(draft.id\);\s*await loadThemeDrafts\(\);\s*setActiveTab\("jobs"\)/);
-  assert.match(scanner,/Crea bozza lavoro/);
+  const studio=readFileSync('app/lib/theme-studio.tsx','utf8');
+  assert.match(src,/selectedThemeDraftRef.current=id;setSelectedThemeDraftId\(id\);setActiveTab\("jobs"\);void loadThemeDrafts\(\)/);
+  assert.match(studio,/callbacks.current.onOpenDraft\(created.id,keys.length===1\?keys\[0\]:undefined\)/);
+  assert.doesNotMatch(scanner,/Crea bozza lavoro|createThemeDraft/);
+  assert.doesNotMatch(studio,/intent:"translate-next"/);
 });
 test('Jobs contain execution only, not text or approval actions',()=>{
   assert.match(jobs,/Tutti i lavori di traduzione/);

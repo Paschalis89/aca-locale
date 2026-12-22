@@ -136,3 +136,28 @@
 .aca-theme-job-focus .aca-btn{justify-self:start}
 @media(max-width:850px){.aca-ts-category-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.aca-ts-field-filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.aca-ts-field-filters>label:first-child{grid-column:1/-1}}
 @media(max-width:550px){.aca-ts-field-filters{grid-template-columns:minmax(0,1fr)}.aca-ts-resource-actions,.aca-ts-field-actions{width:100%}.aca-ts-resource-actions .aca-btn,.aca-ts-field-actions .aca-btn,.aca-ts-job-footer .aca-btn{flex:1 1 132px}.aca-ts-job-footer .aca-btn{width:100%}}
+
+/* R4.8A.12W.1 — compact translation rows; diagnostics outside the scanner. */
+.aca-ts-developer-tools .aca-ts-tool-nav{margin-top:14px}
+.aca-ts-field-group{gap:0;border-bottom:1px solid #E1DED5;padding-bottom:4px}
+.aca-ts-field-group>header{border-radius:8px 8px 0 0;background:#F5F3E9}
+.aca-ts-field{border:0;border-bottom:1px solid #E7E4DB;border-radius:0;padding:12px 10px;background:#fff;gap:8px}
+.aca-ts-field:last-child{border-bottom:0}
+.aca-ts-field[data-expanded=true],.aca-ts-field[data-selected=true]{background:#F2F5FC}
+.aca-ts-field-main,.aca-ts-resource-main{align-items:center}
+.aca-ts-field-info{gap:4px;flex-basis:240px}
+.aca-ts-field-info label{min-width:0}
+.aca-ts-field-info label input{flex:0 0 auto;accent-color:#133C99}
+.aca-ts-field-actions{justify-content:flex-end}
+.aca-ts-field-actions .aca-ts-badge{white-space:normal}
+.aca-ts-field-snippet{margin-left:0;-webkit-line-clamp:2;color:#536176}
+.aca-ts-expanded-field{min-width:0}
+.aca-ts-comparison{background:#fff;border:1px solid #DDD8CC;border-radius:10px;padding:12px}
+.aca-ts-comparison .aca-sc-compare-translated[data-empty=true]{background:#FAF7EF;border-color:#E4DDCA}
+.aca-ts-chevron{display:inline-block;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 2px 3px 4px;flex:none}
+.aca-btn[aria-expanded=true] .aca-ts-chevron{transform:rotate(225deg);margin-bottom:-2px}
+.aca-ts-selection{background:transparent;border:0;border-bottom:1px solid #DDD8CC;border-radius:0;padding:6px 0}
+.aca-ts-selection strong{font-size:13px;font-weight:600;color:#536176}
+.aca-ts-job-footer{align-items:center}
+@media(max-width:850px){.aca-ts-field-actions{justify-content:flex-start}}
+@media(max-width:550px){.aca-ts-field-statuses{flex-basis:100%}.aca-ts-field{padding:10px 6px}}

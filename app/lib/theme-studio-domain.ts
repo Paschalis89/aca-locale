@@ -59,8 +59,25 @@ export function themeResourceName(gid:string,it:boolean):string {
   const id=parseThemeResourceId(gid);if(!id)return gid;
   if(id.resourceType==="OnlineStoreThemeLocaleContent")return it?"Testi e messaggi del tema":"Theme text and messages";
   if(id.resourceType==="OnlineStoreThemeSettingsDataSections")return it?"Sezioni globali":"Global sections";
-  const val=id.resourceName.replace(/^collection\./,it?"Collezione · ":"Collection · ").replace(/^page\./,it?"Pagina · ":"Page · ").replace(/^product\./,it?"Prodotto · ":"Product · ").replace(/^index$/,it?"Homepage":"Home page").replace(/[-_]+/g," ");
-  return val.charAt(0).toUpperCase()+val.slice(1);
+  const labels:Record<string,[string,string]>={
+    index:["Homepage","Home page"],blog:["Blog","Blog"],article:["Articolo","Article"],cart:["Carrello","Cart"],
+    password:["Pagina protetta","Password page"],"404":["Pagina non trovata","Page not found"],
+    "list-collections":["Elenco collezioni","Collection list"],collection:["Collezione","Collection"],
+    page:["Pagina","Page"],product:["Prodotto","Product"],
+    ceramic:["Ceramica","Ceramics"],ceramics:["Ceramica","Ceramics"],crafts:["Artigianato","Crafts"],
+    painting:["Pittura","Painting"],photography:["Fotografia","Photography"],sculpture:["Scultura","Sculpture"],
+    stamp_graphic:["Stampe e grafica","Prints and graphics"],"collection-landing":["Pagina collezioni","Collection landing"],
+    "collezione-artista":["Artista","Artist"],"header-group":["Header","Header"],"footer-group":["Footer","Footer"],
+  };
+  const words=(value:string)=>{const spaced=value.replace(/[-_]+/g," ");return spaced.charAt(0).toUpperCase()+spaced.slice(1);};
+  const label=(value:string)=>labels[value]?.[it?0:1]??words(value);
+  const [kind,...rest]=id.resourceName.split(".");
+  if(rest.length&&["collection","page","product"].includes(kind)){
+    const raw=rest.join(".");
+    const suffix=Object.hasOwn(labels,raw)?raw:raw.replace(new RegExp("^"+kind+"[_-]"),"");
+    return label(kind)+" · "+label(suffix);
+  }
+  return label(id.resourceName);
 }
 export function themeFieldName(key:string):string {
   return key.split(":")[0]!.split(".").slice(-3).map(x=>x.replace(/[_-][A-Za-z0-9]{5,}$/,"").replace(/[_-]+/g," ")).join(" · ");

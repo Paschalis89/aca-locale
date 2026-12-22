@@ -19,7 +19,7 @@ test('Theme list is fetched on entering Scanner or Settings without changing a p
 test('Locale options are fetched read-only from Shopify including unpublished locales', () => {
   assert.match(source, /apiCall\("\/api\/shopify\/locales", \{\}, false\)/);
   assert.match(source, /setScannerLocales\(locales\)/);
-  assert.match(source, /activeTab === "scanner" && !scannerLocales/);
+  assert.match(source, /\(activeTab === "scanner" \|\| activeTab === "settings"\) && !scannerLocales/);
   const localeStart = scanner.indexOf('<Field label={uiTranslate("Target locale", language)}>');
   const localeField = scanner.slice(localeStart, scanner.indexOf('</Field>', localeStart));
   assert.match(localeField, /<select/);

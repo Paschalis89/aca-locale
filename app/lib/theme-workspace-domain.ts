@@ -1,3 +1,4 @@
+import {parseReviewPreview,type PreviewNode} from "./review-studio";
 import type {Counts,StudioField} from "./theme-studio-domain";
 export const THEME_SELECTION_LIMIT=50;
 export const eligibleThemeField=(f:StudioField)=>!f.assigned&&!f.blocked&&(f.status==="MISSING"||f.status==="OUTDATED");
@@ -39,12 +40,23 @@ export function themeFieldPresentation(f:StudioField,it:boolean){
   const plural=["zero","one","two","few","many","other"].includes(variant);
   const base=plural?parts.slice(0,-1).join("."):key;
   const known=Object.entries(explicit).find(([suffix])=>base===suffix||base.endsWith("."+suffix))?.[1];
-  // Use readable source text for unfamiliar text keys rather than making up a semantic label.
-  const text=f.sourcePreview.replace(/\s+/g," ").trim();
-  const fallback=(f.status!=="EXCLUDED"&&text&&!/<[a-z!/]/i.test(text))
-    ?text.length>90?text.slice(0,89)+"…":text
-    :parts.slice(plural?-3:-2,plural?-1:undefined).map(p=>p.replace(/[_-]+/g," ")).join(" · ")||key;
-  return {title:known?.[it?0:1]??fallback,variant:plural?variant:null,group:themeFieldGroup(f)};
+  const roles:Record<string,[string,string]>={
+    title:["Titolo della sezione","Section title"],heading:["Titolo della sezione","Section heading"],
+    subtitle:["Sottotitolo","Subtitle"],description:["Descrizione","Description"],
+    text:["Testo della sezione","Section text"],body:["Testo della sezione","Section text"],
+    button_label:["Testo del pulsante","Button label"],label:["Etichetta","Label"],
+  };
+  const markup=/<[a-z!/]/i.test(f.sourcePreview);
+  const tree=markup&&f.sourceTruncated?null:parseReviewPreview(f.sourcePreview);
+  const flatten=(nodes:PreviewNode[]):string=>nodes.map(n=>typeof n==="string"?n:n.tag==="br"||n.tag==="hr"?" ":["p","div","li","h1","h2","h3","h4","h5","h6"].includes(n.tag)?" "+flatten(n.children)+" ":flatten(n.children)).join("");
+  const raw=f.status==="EXCLUDED"?"":tree===null?(markup?"":f.sourcePreview):flatten(tree);
+  const content=raw.replace(/\s+/g," ").trim();
+  const compact=(value:string,limit:number)=>value.length>limit?value.slice(0,limit-1)+"…":value;
+  const role=roles[plural?parts.at(-2)??"":variant];
+  const title=f.status==="EXCLUDED"?(it?"Campo tecnico":"Technical field"):
+    known?.[it?0:1]??(markup?role?.[it?0:1]??(it?"Testo della sezione":"Section text"):content?compact(content,90):role?.[it?0:1]??(it?"Testo del tema":"Theme text"));
+  const excerpt=compact(content,180)+(f.sourceTruncated&&content.length<=180?"…":"");
+  return {title,variant:plural?variant:null,group:themeFieldGroup(f),snippet:content&&title!==compact(content,90)?excerpt:null};
 }
 export type ThemeStatusFilter="ALL"|"AVAILABLE"|"ASSIGNED"|"TRANSLATED"|"MISSING"|"OUTDATED"|"EXCLUDED"|"BLOCKED";
 export function filterThemeFields(fields:StudioField[],filter:string,group:string,search:string,it:boolean){

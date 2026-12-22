@@ -68,7 +68,7 @@ test('12V.3 bounded theme cache is keyed by exact theme and language; loading is
   const studio=read('app/lib/theme-studio.tsx'),ui=read('app/routes/app._index.tsx');
   assert.match(studio,/initial=\{cache.current.get\(theme.id\+"\|"\+locale\)\}/);
   assert.match(studio,/cache.current.size>6/);assert.match(studio,/if\(report&&!busy\)rememberRef.current/);assert.match(studio,/invalidate\(\);setBusy\(true\)/);assert.doesNotMatch(studio,/localStorage|sessionStorage/);
-  assert.match(ui,/<div id="aca-theme-tool-translations"[^>]+hidden=\{activeTab!=="scanner"\|\|scannerMode!=="THEME"\|\|themeScannerView!=="translations"\}/);
+  assert.match(ui,/<div id="aca-theme-tool-translations"[^>]+hidden=\{activeTab!=="scanner"\|\|scannerMode!=="THEME"\}/);
   const {ScanLoading}=await import(moduleUrl('app/lib/scan-loading.tsx',{'react/jsx-runtime':import.meta.resolve('react/jsx-runtime')}));
   const html=renderToStaticMarkup(createElement(ScanLoading,{it:true,title:'Scansione in corso'}));
   assert.match(html,/role="status"/);assert.match(html,/Scansione in corso/);assert.doesNotMatch(html,/aria-valuenow|%/);

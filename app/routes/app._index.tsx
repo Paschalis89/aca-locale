@@ -28,7 +28,6 @@ import { qualitySnapshot } from "../lib/translation-quality";
 import { SeoStudio } from "../lib/seo-studio";
 import { summarizeLocalization, type ShopifyMarketSnapshot, type ShopifyLocaleSnapshot } from "../lib/market-localization";
 import { normalizeProductId } from "../lib/product-scan-scope";
-import { isSelectableThemeText, themeSelectionSummary } from "../lib/theme-field-selection";
 import { createAiCoreReadiness } from "../lib/ai-core-readiness";
 import { uiTranslate, type UiLanguage } from "../lib/ui-language";
 
@@ -513,7 +512,9 @@ export default function Index() {
   const [glossaryView,setGlossaryView]=useState<"rules"|"test">("rules");
   const [marketView,setMarketView]=useState<"markets"|"languages">("markets");
   const [scannerMode,setScannerMode]=useState<"STORE"|"THEME">("STORE");
-  const [themeScannerView,setThemeScannerView]=useState<"translations"|"files"|"advanced">("translations");
+  const [settingsView,setSettingsView]=useState<"general"|"theme-diagnostics">("general");
+  const [themeDiagnosticView,setThemeDiagnosticView]=useState<"files"|"advanced">("files");
+  const [themeDiagnosticLocale,setThemeDiagnosticLocale]=useState("en");
   const [budgetPricingFocus, setBudgetPricingFocus] = useState(false);
   const [shopReviewSettings, setShopReviewSettings] = useState<{ requireHumanReview: boolean; autoTranslate: boolean; autoPublish: boolean; enableAiReview: boolean } | null>(null);
   const [shopReviewRequired, setShopReviewRequired] = useState(true);
@@ -658,9 +659,6 @@ export default function Index() {
   const [themeResourceError, setThemeResourceError] = useState<string | null>(null);
   const [themeFieldSearch, setThemeFieldSearch] = useState("");
   const [themeFieldStatus, setThemeFieldStatus] = useState("ALL");
-  const [themeSelectedFieldKeys, setThemeSelectedFieldKeys] = useState<string[]>([]);
-  const [themeDraftResult, setThemeDraftResult] = useState<null | { id: string; status: string; themeId: string; targetLocale: string }>(null);
-  const [themeDraftError, setThemeDraftError] = useState<string | null>(null);
   type ThemeAiReport = {revision:string|null;reviewedAt:string;provider:string;model:string;score:number;rulesChanged:boolean;
     issues:{code:string;severity:string;message:string}[];suggestedTranslation:string|null;
     correction:{state:string;score:number|null};context:{totalOccurrences:number;complete:boolean;requiresHumanReview:boolean;
@@ -1416,7 +1414,7 @@ export default function Index() {
     if ((activeTab === "settings" || activeTab === "scanner") && !shopifyThemes && !shopifyThemesLoading && !shopifyThemesError) {
       void loadShopifyThemeInventory();
     }
-    if (activeTab === "scanner" && !scannerLocales && !scannerLocalesLoading && !scannerLocalesError) {
+    if ((activeTab === "scanner" || activeTab === "settings") && !scannerLocales && !scannerLocalesLoading && !scannerLocalesError) {
       void loadScannerLocales();
     }
     if (activeTab === "jobs" && !scannerLocales && !scannerLocalesLoading && !scannerLocalesError) {
@@ -2186,18 +2184,15 @@ export default function Index() {
   const loadThemeResourcePreview = async (
     resourceId: string, page = 1, search = themeFieldSearch, status = themeFieldStatus,
   ) => {
-    if (resourceId !== themeResourceId || scannerLocale !== themeResourcePreview?.locale) {
-      setThemeSelectedFieldKeys([]);
-      setThemeDraftResult(null);
-      setThemeDraftError(null);
-    }
+    if(themeResourceLoading)return;
     setThemeResourceId(resourceId);
+    setThemeResourcePreview(null);
     setThemeResourceLoading(true);
     setThemeResourceError(null);
     try {
-      const params = new URLSearchParams({ resourceId, locale: scannerLocale, page: String(page), search, status });
+      const params = new URLSearchParams({ resourceId, locale: themeDiagnosticLocale, page: String(page), search, status });
       const result = await apiCall(`/api/shopify/theme-translation-resource?${params}`, {}, false) as ThemeResourcePreview;
-      if (!result?.readOnly || !Array.isArray(result.fields)) throw new Error("Invalid resource preview response.");
+      if (!result?.readOnly || result.resourceId!==resourceId || result.locale!==themeDiagnosticLocale || !Array.isArray(result.fields)) throw new Error("Invalid resource preview response.");
       setThemeResourcePreview(result);
     } catch (error) {
       setThemeResourcePreview(null);
@@ -2377,35 +2372,6 @@ export default function Index() {
     });
   };
 
-  const createThemeDraft = async () => {
-    if (!themeResourcePreview || !themeResourceId || !themeResourcePreview.themeId || !themeSelectedFieldKeys.length) return;
-    await runAction("create-theme-draft", async () => {
-      setThemeDraftResult(null);
-      setThemeDraftError(null);
-      try {
-        const draft = await apiCall("/api/shopify/theme-drafts", {
-          method: "POST",
-          body: JSON.stringify({
-            resourceId: themeResourceId,
-            themeId: themeResourcePreview.themeId,
-            locale: scannerLocale,
-            keys: themeSelectedFieldKeys,
-          }),
-        }) as { id: string; status: string; themeId: string; targetLocale: string };
-        if (!["DRAFT","PARTIAL_REVIEW"].includes(draft.status)) throw new Error("Unexpected theme draft status.");
-        setArchiveFilter("CURRENT"); setJobStatusFilter("ALL"); setJobOriginFilter("ALL"); setJobSearch(""); setJobsPage(1); setSelectedJobId("");
-        setThemeJobFocus(null);selectedThemeDraftRef.current=draft.id;
-        setThemeDraftResult(draft);
-        setSelectedThemeDraftId(draft.id);
-        await loadThemeDrafts();
-        setActiveTab("jobs");
-      } catch (error) {
-        setThemeDraftError(error instanceof Error ? error.message : "Unable to create theme draft.");
-        throw error;
-      }
-    }, language === "it" ? "Bozza creata e aperta in Lavori; nessuna traduzione avviata." : "Draft created and opened in Jobs; no translation started.");
-  };
-
   const loadShopifyThemeInventory = async () => {
     setShopifyThemesLoading(true);
     setShopifyThemesError(null);
@@ -2434,6 +2400,7 @@ export default function Index() {
 
   const auditThemeCoverage = async () => {
     // The existing coverage endpoint aggregates all themes, not a selected theme.
+    if(themeCoverageLoading||themeResourceLoading)return;
     setThemeCoverageLoading(true);
     setThemeCoverageError(null);
     setThemeCoverage(null);
@@ -2441,10 +2408,10 @@ export default function Index() {
     setThemeResourcePreview(null);
     try {
       const data = await apiCall(
-        `/api/shopify/theme-translation-coverage?resourceType=${encodeURIComponent(themeCoverageType)}&locale=${encodeURIComponent(scannerLocale)}`,
+        `/api/shopify/theme-translation-coverage?resourceType=${encodeURIComponent(themeCoverageType)}&locale=${encodeURIComponent(themeDiagnosticLocale)}`,
         {}, false,
       ) as ThemeCoverageResult;
-      if (!data?.readOnly || !data?.summary) throw new Error("Unexpected theme coverage response.");
+      if (!data?.readOnly || data.resourceType!==themeCoverageType || data.locale!==themeDiagnosticLocale || !data?.summary) throw new Error("Unexpected theme coverage response.");
       setThemeCoverage(data);
     } catch (error) {
       setThemeCoverageError(error instanceof Error ? error.message : "Theme coverage audit unavailable.");
@@ -2483,7 +2450,7 @@ export default function Index() {
       ? shopifyThemes.themes.find(theme => theme.id === scannerSelectedThemeId)
       : null;
     if (scannerEnvironment !== "THEME" || !selected) return;
-    const locale = scannerLocale.trim();
+    const locale = themeDiagnosticLocale.trim();
     if (!/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(locale)) {
       setThemeTranslationAuditError(language === "it" ? "Lingua non valida." : "Invalid locale.");
       return;
@@ -2868,7 +2835,8 @@ export default function Index() {
     contextAction("usage",text("Consumi","Usage"),activeTab==="usage",()=>setActiveTab("usage"));
     contextAction("budget","Budget",activeTab==="budget",()=>setActiveTab("budget"));
   }else if(workspacePage==="settings"){
-    contextAction("settings",text("Generali e provider","General & providers"),activeTab==="settings",()=>setActiveTab("settings"));
+    contextAction("settings",text("Generali e provider","General & providers"),activeTab==="settings"&&settingsView==="general",()=>{setSettingsView("general");setActiveTab("settings");});
+    contextAction("theme-diagnostics",text("Diagnostica sviluppatore","Developer diagnostics"),activeTab==="settings"&&settingsView==="theme-diagnostics",()=>{setSettingsView("theme-diagnostics");setActiveTab("settings");});
     contextAction("ai-core","ACA AI Core",activeTab==="ai-core",()=>setActiveTab("ai-core"));
   }
 
@@ -2954,11 +2922,7 @@ export default function Index() {
           />
         ) : null}
 
-        {activeTab==="scanner" && scannerMode==="THEME" && <div className="aca-ts-tool-nav" role="group" aria-label={language==="it"?"Strumenti del tema":"Theme tools"}>
-          {([["translations","Traduzioni del tema","Theme translations"],["files","Inventario file","File inventory"],["advanced","Esplorazione avanzata","Advanced explorer"]] as const).map(([view,itLabel,enLabel])=>
-            <button type="button" className="aca-btn" key={view} aria-pressed={themeScannerView===view} aria-controls={"aca-theme-tool-"+view} disabled={!!busyAction} onClick={()=>setThemeScannerView(view)}>{language==="it"?itLabel:enLabel}</button>)}
-        </div>}
-        <div id="aca-theme-tool-translations" className="aca-ts-tool-pane" hidden={activeTab!=="scanner"||scannerMode!=="THEME"||themeScannerView!=="translations"}><ThemeTranslationStudio key={shop} language={language} themes={shopifyThemes?.themes??[]} locales={scannerLocales??[]} read={apiCall}
+        <div id="aca-theme-tool-translations" className="aca-ts-tool-pane" hidden={activeTab!=="scanner"||scannerMode!=="THEME"}><ThemeTranslationStudio key={shop} language={language} themes={shopifyThemes?.themes??[]} locales={scannerLocales??[]} read={apiCall}
           inventoryBusy={shopifyThemesLoading||scannerLocalesLoading} inventoryError={shopifyThemesError??scannerLocalesError??(shopifyThemes?.access==="SCOPE_REQUIRED"?(language==="it"?"Autorizza read_themes su Shopify.":"Authorize read_themes in Shopify."):null)}
           onReload={()=>{void loadShopifyThemeInventory();void loadScannerLocales();}}
           onOpenDraft={(id,key)=>openThemeWork(id,key)}/></div>
@@ -3019,18 +2983,26 @@ export default function Index() {
           </section>
         ):null}
 
-        {activeTab==="scanner"&&scannerMode==="THEME"&&<section id="aca-theme-tool-files" className="aca-ts-card aca-ts-tool-pane aca-ts-file-tool" hidden={themeScannerView!=="files"}>
+        {activeTab==="settings"&&settingsView==="theme-diagnostics"&&<section className="aca-ts-card aca-ts-developer-tools">
+          <header className="aca-ts-head"><div><h2>{language==="it"?"Diagnostica sviluppatore":"Developer diagnostics"}</h2><p>{language==="it"?"Controlli Shopify in sola lettura, separati dal flusso di traduzione.":"Read-only Shopify checks, separate from the translation workflow."}</p></div><button type="button" className="aca-btn" onClick={()=>{setScannerMode("THEME");setActiveTab("scanner");}}>{language==="it"?"Torna alle traduzioni":"Back to translations"}</button></header>
+          {scannerLocalesError&&<div className="aca-ts-note warning" role="alert">{scannerLocalesError} <button type="button" className="aca-btn" disabled={scannerLocalesLoading} onClick={()=>void loadScannerLocales()}>{language==="it"?"Ricarica lingue":"Reload languages"}</button></div>}
+          <div className="aca-ts-tool-nav" role="group" aria-label={language==="it"?"Strumenti diagnostici":"Diagnostic tools"}>
+            {([["files","Inventario file e audit","File inventory & audit"],["advanced","Esplorazione globale","Global explorer"]] as const).map(([view,itLabel,enLabel])=>
+              <button type="button" className="aca-btn" key={view} aria-pressed={themeDiagnosticView===view} aria-controls={"aca-theme-tool-"+view} onClick={()=>setThemeDiagnosticView(view)}>{language==="it"?itLabel:enLabel}</button>)}
+          </div>
+        </section>}
+        {activeTab==="settings"&&settingsView==="theme-diagnostics"&&<section id="aca-theme-tool-files" className="aca-ts-card aca-ts-tool-pane aca-ts-file-tool" hidden={themeDiagnosticView!=="files"}>
           <header className="aca-ts-head"><div><h2>{language==="it"?"Inventario tecnico file del tema":"Technical theme file inventory"}</h2><p>{language==="it"?"Ispeziona il tema in sola lettura, senza creare traduzioni.":"Inspect theme files read-only, without creating translations."}</p></div></header>
           <div className="aca-form-grid-2" style={{marginTop:12}}>
             <Field label={language==="it"?"Tema Shopify":"Shopify theme"}>
-              <select value={scannerSelectedThemeId} disabled={themeLiveScanLoading||themeTranslationAuditLoading||!!busyAction} style={inputStyle}
+              <select value={scannerSelectedThemeId} disabled={themeLiveScanLoading||themeTranslationAuditLoading||themeCoverageLoading||themeResourceLoading||!!busyAction} style={inputStyle}
                 onChange={event=>{const id=event.target.value;setScannerEnvironment(id?"THEME":"SHOP");setScannerSelectedThemeId(id);setThemeLiveScan(null);setThemeLiveScanError(null);setThemeTranslationAudit(null);setThemeTranslationAuditError(null)}}>
                 <option value="">{language==="it"?"Seleziona tema":"Select theme"}</option>
                 {shopifyThemes?.access === "AVAILABLE" ? shopifyThemes.themes.map(theme=><option key={theme.id} value={theme.id}>{theme.name}</option>):null}
               </select>
             </Field>
-            <Field label={language==="it"?"Lingua del controllo":"Audit language"}><select value={scannerLocale} disabled={themeTranslationAuditLoading||!!busyAction} style={inputStyle}
-              onChange={event=>{setScannerLocale(event.target.value);setScannerResult(null);setThemeTranslationAudit(null);setThemeTranslationAuditError(null)}}>
+            <Field label={language==="it"?"Lingua del controllo":"Audit language"}><select value={themeDiagnosticLocale} disabled={themeTranslationAuditLoading||themeCoverageLoading||themeResourceLoading||!!busyAction} style={inputStyle}
+              onChange={event=>{setThemeDiagnosticLocale(event.target.value);setThemeTranslationAudit(null);setThemeTranslationAuditError(null);setThemeCoverage(null);setThemeResourceId(null);setThemeResourcePreview(null)}}>
               {scannerLocales?.filter(item=>!item.primary).map(item=><option key={item.locale} value={item.locale}>{item.name||item.locale}</option>)}
             </select></Field>
           </div>
@@ -3064,7 +3036,7 @@ export default function Index() {
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
                     <div>
                       <strong>{language === "it" ? "Traduzioni del tema selezionato" : "Selected theme translations"}</strong>
-                      <div style={{ fontSize: 12, color: ACA.textSoft }}>{language === "it" ? "Campi del tema e risorse annidate, lingua " : "Theme fields and nested resources, locale "}{scannerLocale}</div>
+                      <div style={{ fontSize: 12, color: ACA.textSoft }}>{language === "it" ? "Campi del tema e risorse annidate, lingua " : "Theme fields and nested resources, locale "}{themeDiagnosticLocale}</div>
                     </div>
                     <ActionButton label={themeTranslationAuditLoading ? (language === "it" ? "Analisi in corso..." : "Auditing...") : (language === "it" ? "Analizza traduzioni" : "Audit translations")}
                       actionKey="theme-translation-audit" busyAction={themeTranslationAuditLoading ? "theme-translation-audit" : null}
@@ -3072,7 +3044,7 @@ export default function Index() {
                   </div>
                   {themeTranslationAuditLoading&&<ScanLoading it={language==="it"}/>}
                   {themeTranslationAuditError ? <InfoCallout tone="orange">{themeTranslationAuditError}</InfoCallout> : null}
-                  {themeTranslationAudit && themeTranslationAudit.themeId === scannerSelectedThemeId && themeTranslationAudit.locale === scannerLocale.trim() ? (
+                  {themeTranslationAudit && themeTranslationAudit.themeId === scannerSelectedThemeId && themeTranslationAudit.locale === themeDiagnosticLocale.trim() ? (
                     <>
                       <div className="aca-stat-grid-4">
                         <MiniStat label={language === "it" ? "Campi letti" : "Fields read"} value={String(themeTranslationAudit.pageSummary.fields)} />
@@ -3116,15 +3088,15 @@ export default function Index() {
               ) : null}
         </section>}
 
-        {activeTab === "scanner" && scannerMode==="THEME" ? (
-          <div id="aca-theme-tool-advanced" className="aca-ts-tool-pane" hidden={themeScannerView!=="advanced"}><Card
+        {activeTab==="settings"&&settingsView==="theme-diagnostics" ? (
+          <div id="aca-theme-tool-advanced" className="aca-ts-tool-pane" hidden={themeDiagnosticView!=="advanced"}><Card
             title={language === "it" ? "Esplorazione globale dei temi" : "Global theme explorer"}
             subtitle={language === "it"
               ? "Interroga Shopify senza aggiornare il database, generare lavori o pubblicare traduzioni."
               : "Query Shopify without syncing the database, creating jobs, or publishing translations."}
           >
             <div className="aca-actions" style={{ marginBottom: 14 }}>
-              <button type="button" className="aca-btn" onClick={() => setActiveTab("settings")}>
+              <button type="button" className="aca-btn" onClick={() => setSettingsView("general")}>
                 {language === "it" ? "Configura e visualizza temi Shopify in Impostazioni" : "Manage Shopify themes in Settings"}
               </button>
             </div>
@@ -3135,32 +3107,32 @@ export default function Index() {
             </InfoCallout>
             <div className="aca-form-grid-3" style={{ marginTop: 14 }}>
               <Field label={language === "it" ? "Categoria di risorse del tema" : "Theme resource category"}>
-                <select value={themeCoverageType} onChange={(event) => { setThemeCoverageType(event.target.value); setThemeCoverage(null); setThemeResourceId(null); setThemeResourcePreview(null); }} style={inputStyle}>
+                <select value={themeCoverageType} disabled={themeCoverageLoading||themeResourceLoading} onChange={(event) => { setThemeCoverageType(event.target.value); setThemeCoverage(null); setThemeResourceId(null); setThemeResourcePreview(null); }} style={inputStyle}>
                   {themeCoverageTypes.map(type => <option key={type} value={type}>{language === "it" ? themeCategoryDetails[type]?.it : themeCategoryDetails[type]?.en} — {type}</option>)}
                 </select>
               </Field>
               <Field label={language === "it" ? "Lingua da verificare" : "Locale to audit"}>
                 <select
                   aria-label={language === "it" ? "Lingua da verificare" : "Locale to audit"}
-                  value={scannerLocale}
-                  disabled={scannerLocalesLoading || !scannerLocales?.length}
+                  value={themeDiagnosticLocale}
+                  disabled={scannerLocalesLoading || themeTranslationAuditLoading || themeCoverageLoading || themeResourceLoading || !scannerLocales?.length}
                   onChange={(event) => {
-                    setScannerLocale(event.target.value);
-                    setScannerResult(null);
+                    setThemeDiagnosticLocale(event.target.value);
+
                     setThemeCoverage(null);
                     setThemeResourceId(null);
                     setThemeResourcePreview(null);
-                    setThemeSelectedFieldKeys([]);
+
                     setThemeTranslationAudit(null);
                     setThemeTranslationAuditError(null);
                   }}
                   style={inputStyle}
                 >
-                  {!scannerLocales?.some(item => item.locale === scannerLocale) ? (
-                    <option value={scannerLocale} disabled>
+                  {!scannerLocales?.some(item => item.locale === themeDiagnosticLocale) ? (
+                    <option value={themeDiagnosticLocale} disabled>
                       {scannerLocalesLoading
                         ? (language === "it" ? "Caricamento lingue..." : "Loading locales...")
-                        : (language === "it" ? `Lingua ${scannerLocale} non disponibile` : `Locale ${scannerLocale} unavailable`)}
+                        : (language === "it" ? `Lingua ${themeDiagnosticLocale} non disponibile` : `Locale ${themeDiagnosticLocale} unavailable`)}
                     </option>
                   ) : null}
                   {scannerLocales?.map(item => (
@@ -3236,7 +3208,7 @@ export default function Index() {
                               busyAction={themeResourceLoading ? `explore-theme-${themeResourceId}` : null}
                               primary
                               onClick={() => {
-                                setThemeFieldSearch(""); setThemeFieldStatus("ALL"); setThemeSelectedFieldKeys([]);
+                                setThemeFieldSearch(""); setThemeFieldStatus("ALL");
                                 void loadThemeResourcePreview(item.resourceId, 1, "", "ALL");
                               }}
                             />
@@ -3254,7 +3226,7 @@ export default function Index() {
                         label={language === "it" ? "Chiudi dettaglio" : "Close details"}
                         actionKey="close-theme-details"
                         busyAction={null}
-                        onClick={() => { setThemeSelectedFieldKeys([]); setThemeResourceId(null); setThemeResourcePreview(null); setThemeResourceError(null); }}
+                        onClick={() => {  setThemeResourceId(null); setThemeResourcePreview(null); setThemeResourceError(null); }}
                       />
                     </div>
                     <p style={{ margin: "8px 0", fontSize: 13, fontWeight: 700, color: ACA.ink }}>
@@ -3299,65 +3271,11 @@ export default function Index() {
                           {language === "it" ? "Campi corrispondenti" : "Matching fields"}: {themeResourcePreview.matchingFields} / {themeResourcePreview.totalFields}
                           {" · "}{language === "it" ? "Pagina" : "Page"} {themeResourcePreview.page} / {themeResourcePreview.pages}
                         </p>
-                        <div style={{ marginTop: 12, padding: 10, border: "1px solid #cfd7e5", borderRadius: 8 }}>
-                          <strong>{language === "it" ? "Selezione campi per bozza lavoro" : "Select fields for a draft job"}</strong>
-                          <p style={{ margin: "6px 0", fontSize: 12 }}>
-                            {language === "it"
-                              ? "Seleziona i campi testuali mancanti o obsoleti da includere nella bozza di lavoro. I file, gli URL, i riferimenti tecnici e gli altri campi non traducibili non possono essere selezionati. Nessuna traduzione o pubblicazione viene avviata durante la selezione."
-                              : "Select missing or outdated text fields to include in a draft job. Files, URLs, technical references and other non-translatable fields cannot be selected. No translation or publication starts during selection."}
-                          </p>
-                          <p style={{ margin: "6px 0", fontSize: 12 }}>
-                            {language === "it" ? "Selezionati (pagine visitate)" : "Selected (visited pages)"}: {themeSelectedFieldKeys.length}
-                            {" · "}{language === "it" ? "Selezionabili su questa pagina" : "Eligible on this page"}: {themeSelectionSummary(themeResourcePreview.fields, themeSelectedFieldKeys).availableOnCurrentPage}
-                          </p>
-                          <div className="aca-theme-draft-actions">
-                            <button
-                              type="button"
-                              className="aca-btn"
-                              disabled={themeSelectedFieldKeys.length === 0}
-                              onClick={() => setThemeSelectedFieldKeys([])}
-                            >
-                              {language === "it" ? "Azzera selezione" : "Clear selection"}
-                            </button>
-                            <ActionButton
-                              label={language === "it" ? "Crea bozza lavoro" : "Create draft job"}
-                              actionKey="create-theme-draft"
-                              busyAction={busyAction}
-                              disabled={themeSelectedFieldKeys.length === 0 || themeResourceLoading}
-                              onClick={() => void createThemeDraft()}
-                            />
-                          </div>
-                          {themeDraftResult ? <InfoCallout tone="blue">
-                            {language === "it" ? "Bozza salvata" : "Draft saved"}: {themeDraftResult.id} · {themeDraftResult.status} · {language === "it" ? "nessun job/DeepL/pubblicazione" : "no job/DeepL/publication"}
-                          </InfoCallout> : null}
-                          {themeDraftError ? <InfoCallout tone="orange">{themeDraftError}</InfoCallout> : null}
-                          {themeSelectedFieldKeys.length ? (
-                            <p style={{ margin: "8px 0 0", fontSize: 12, overflowWrap: "anywhere" }}>
-                              <strong>{language === "it" ? "Chiavi selezionate" : "Selected keys"}:</strong>{" "}
-                              {themeSelectedFieldKeys.join(", ")}
-                            </p>
-                          ) : null}
-                          <p style={{ margin: "8px 0 0", fontSize: 11, color: ACA.textSoft }}>
-                            {language === "it" ? "Selezione solo nella sessione della pagina. I valori mostrati sono anteprime tronche: non devono essere usati come sorgente per traduzioni o pubblicazione." : "Selection exists in this page only. Displayed values are truncated previews and must not be used as translation or publication sources."}
-                          </p>
-                        </div>
+                        <InfoCallout tone="blue">{language==="it"?"Diagnostica in sola lettura. Per creare un lavoro usa Traduzioni del tema.":"Read-only diagnostics. To create a job, use Theme translations."}</InfoCallout>
                         <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
                           {themeResourcePreview.fields.map((field) => (
                             <article key={field.key} className={`aca-theme-field-card aca-theme-field-${field.status.toLowerCase()}`}>
                               <div className="aca-theme-field-top">
-                                <label className="aca-theme-field-select" title={isSelectableThemeText(field) ? "" : (language === "it" ? "Non selezionabile per traduzione" : "Not eligible for translation")}>
-                                  <input
-                                    type="checkbox"
-                                    disabled={!isSelectableThemeText(field)}
-                                    checked={themeSelectedFieldKeys.includes(field.key)}
-                                    onChange={event => {
-                                      setThemeSelectedFieldKeys(previous => event.target.checked
-                                        ? (previous.includes(field.key) ? previous : [...previous, field.key])
-                                        : previous.filter(key => key !== field.key));
-                                    }}
-                                  />
-                                  <span>{language === "it" ? "Seleziona" : "Select"}</span>
-                                </label>
                                 <div className="aca-theme-field-identity">
                                   <strong className="aca-theme-field-key">{field.key}</strong>
                                   <span className={`aca-theme-field-status aca-theme-field-status-${field.status.toLowerCase()}`}>
@@ -3376,7 +3294,7 @@ export default function Index() {
                                   <pre>{field.sourcePreview || "—"}{field.sourceTruncated ? " …" : ""}</pre>
                                 </section>
                                 <section className="aca-theme-field-content">
-                                  <strong>{language === "it" ? "Traduzione attuale su Shopify" : "Current Shopify translation"} ({scannerLocale})</strong>
+                                  <strong>{language === "it" ? "Traduzione attuale su Shopify" : "Current Shopify translation"} ({themeDiagnosticLocale})</strong>
                                   <pre>{field.translatedPreview ?? (language === "it" ? "Nessuna traduzione" : "No translation")}{field.translatedTruncated ? " …" : ""}</pre>
                                 </section>
                               </div>
@@ -3388,7 +3306,7 @@ export default function Index() {
                                 </div>
                               ) : field.status === "OUTDATED" ? (
                                 <div className="aca-theme-field-note aca-theme-field-note-warning">
-                                  {language === "it" ? "L'originale è cambiato: crea una bozza per proporre una traduzione aggiornata." : "Source has changed: create a draft to propose an updated translation."}
+                                  {language === "it" ? "L'originale è cambiato: verifica il testo in Traduzioni del tema." : "Source has changed: check the text in Theme translations."}
                                 </div>
                               ) : null}
                               <details className="aca-theme-field-technical">
@@ -4876,7 +4794,7 @@ export default function Index() {
           </div>
         ) : null}
 
-        {activeTab === "settings" ? (
+        {activeTab === "settings" && settingsView==="general" ? (
           <div className="aca-system-workspace">
             <SystemHeading title={language === "it" ? "Impostazioni" : "Settings"} subtitle={language === "it" ? "Configura il negozio, i provider e la revisione delle traduzioni." : "Configure shop, providers and translation review."} />
             <Card title={language === "it" ? "Configurazione generale · Sicurezza traduzioni" : "General configuration · Translation safety"}>

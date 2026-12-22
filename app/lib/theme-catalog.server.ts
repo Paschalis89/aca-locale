@@ -1,3 +1,5 @@
+import {createHash} from "node:crypto";
+import {MAX_THEME_EVIDENCE} from "./theme-coverage-evidence";
 import { belongsToTheme, classifyThemeField, countFields, type DraftIndex, type ThemeOriginal, type ThemeTarget, type ThemeCategory } from "./theme-studio-domain";
 import { parseThemeResourceId } from "./theme-resource-identity";
 
@@ -21,9 +23,8 @@ function readConnection(connection: any, maximum: number, after: string|null) {
   return { nodes: connection.nodes as any[], nextCursor: connection.pageInfo.hasNextPage ? connection.pageInfo.endCursor as string : null };
 }
 
-function summarize(node: any, themeNumericId: string, drafts: Map<string, DraftIndex>, detail: boolean) {
-  const category = belongsToTheme(node?.resourceId ?? "", themeNumericId);
-  if (!category || !Array.isArray(node.translatableContent) || !Array.isArray(node.translations)) throw new Error("Incomplete or out-of-scope theme resource.");
+function validatedContent(node:any){
+  if(!Array.isArray(node?.translatableContent)||!Array.isArray(node?.translations))throw new Error("Incomplete theme resource.");
   const originals: ThemeOriginal[] = node.translatableContent;
   const targets: ThemeTarget[] = node.translations;
   const keys = new Set<string>();
@@ -35,8 +36,19 @@ function summarize(node: any, themeNumericId: string, drafts: Map<string, DraftI
   }
   if (targets.some(t => !t || typeof t.key !== "string" ||
     typeof t.outdated !== "boolean" || (t.value !== null && typeof t.value !== "string"))) throw new Error("Invalid translation fields.");
+  return {originals,targets};
+}
+// Match exact source key/type/locale/full text. Digest is resource-specific.
+function sourceSignature(f:ThemeOriginal){
+  return createHash("sha256").update(JSON.stringify([f.key,f.type,f.locale,f.value])).digest("hex");
+}
+function summarize(node: any, themeNumericId: string, drafts: Map<string, DraftIndex>, detail: boolean, evidence?:string[]) {
+  const category = belongsToTheme(node?.resourceId ?? "", themeNumericId);
+  if (!category) throw new Error("Incomplete or out-of-scope theme resource.");
+  const {originals,targets}=validatedContent(node);
   const draft = drafts.get(node.resourceId);
   const fields = originals.map(f => classifyThemeField(f, targets, draft));
+  if(evidence)for(const [i,field] of fields.entries())if(field.status!=="EXCLUDED"&&evidence.length<=MAX_THEME_EVIDENCE)evidence.push(sourceSignature(originals[i]!));
   return { resourceId: node.resourceId as string, category, counts: countFields(fields),
     draft: draft ? { id: draft.id, status: draft.status, archived: draft.archived } : null,
     ...(detail ? { fields } : {}) };
@@ -48,7 +60,7 @@ function summarize(node: any, themeNumericId: string, drafts: Map<string, DraftI
  */
 export async function scanThemeCatalogPage(admin: any, input: {
   themeId: string; numericId: string; locale: string; category: ThemeCategory; after: string|null;
-  drafts: Map<string, DraftIndex>;
+  drafts: Map<string, DraftIndex>; includeEvidence?:boolean;
 }) {
   const { themeId, numericId, locale, category, after, drafts } = input;
   const data = await query(admin, `#graphql
@@ -75,6 +87,7 @@ export async function scanThemeCatalogPage(admin: any, input: {
     scoped.push(id);
   }
   const resources: ReturnType<typeof summarize>[] = [];
+  const evidence=input.includeEvidence?[] as string[]:undefined;
   for (let offset=0; offset<scoped.length; offset+=DETAIL_BATCH_SIZE) {
     const ids = scoped.slice(offset, offset+DETAIL_BATCH_SIZE);
     const detail = await query(admin, `#graphql
@@ -90,11 +103,11 @@ export async function scanThemeCatalogPage(admin: any, input: {
     for (const node of result.nodes) {
       if (!ids.includes(node?.resourceId) || returned.has(node.resourceId)) throw new Error("Unexpected scoped detail result.");
       returned.add(node.resourceId);
-      resources.push(summarize(node,numericId,drafts,false));
+      resources.push(summarize(node,numericId,drafts,false,evidence));
     }
     if (result.nextCursor || returned.size !== ids.length) throw new Error("Missing scoped theme details.");
   }
-  return { resources, nextCursor, unknown, otherThemes, scanned: nodes.length };
+  return { resources, nextCursor, unknown, otherThemes, scanned: nodes.length, ...(evidence?{signatures:evidence.length<=MAX_THEME_EVIDENCE?evidence:null}:{}) };
 }
 
 export async function readThemeStudioDetail(admin:any, input:{
@@ -124,4 +137,26 @@ export async function readThemeParentFieldCount(admin:any, themeId:string):Promi
   if(data.theme?.id!==themeId||data.translatableResource?.resourceId!==themeId||
      !Array.isArray(data.translatableResource.translatableContent)) return null;
   return data.translatableResource.translatableContent.length;
+}
+
+/** Read-only, bounded source evidence for the selected parent; never adds jobs or coverage. */
+export async function readThemeParentEvidence(admin:any,themeId:string,locale:string){
+  const data=await query(admin,`#graphql
+    query AcaThemeStudioParentEvidence($themeId:ID!,$locale:String!) {
+      theme(id:$themeId) { id }
+      translatableResource(resourceId:$themeId) {
+        resourceId translatableContent { key value type locale digest }
+        translations(locale:$locale) { key value outdated market { id } }
+      }
+    }`,{themeId,locale});
+  if(data.theme?.id!==themeId||data.translatableResource?.resourceId!==themeId)throw new Error("Unexpected parent identity.");
+  const {originals,targets}=validatedContent(data.translatableResource);
+  let eligible=0;
+  const signatures:string[]=[];
+  for(const field of originals){
+    if(classifyThemeField(field,targets).status==="EXCLUDED")continue;
+    eligible++;
+    if(eligible<=MAX_THEME_EVIDENCE)signatures.push(sourceSignature(field));
+  }
+  return {parentFields:originals.length,eligible,excluded:originals.length-eligible,signatures:eligible<=MAX_THEME_EVIDENCE?signatures:null};
 }

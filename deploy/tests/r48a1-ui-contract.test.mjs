@@ -11,7 +11,7 @@ const slice = (start, end) => {
 const scannerFilters = slice('<section className="aca-store-content-studio">', '<div className="aca-sc-scope"');
 const studioCss = readFileSync('app/lib/store-content-studio.css','utf8');
 const coverage = slice('<table className="aca-theme-coverage-table">', '</table>');
-const draft = slice('Selezione campi per bozza lavoro', '{themeDraftResult ?');
+const draft = readFileSync('app/lib/theme-studio.tsx','utf8');
 
 test('store scanner uses aligned language/type controls without a theme environment selector', () => {
   assert.match(scannerFilters, /Target locale/);
@@ -34,26 +34,22 @@ test('coverage table has a sixth dedicated Explore column at the far right', () 
 test('resource identity and open-field callback remain intact', () => {
   assert.match(coverage, /<code className="aca-theme-resource-id" title=\{item.resourceId\}>\{item.resourceId\}<\/code>/);
   assert.match(coverage, /actionKey=\{`explore-theme-\$\{item.resourceId\}`\}/);
-  assert.match(coverage, /setThemeSelectedFieldKeys\(\[\]\)/);
+  assert.doesNotMatch(coverage, /setThemeSelectedFieldKeys/);
   assert.match(coverage, /loadThemeResourcePreview\(item.resourceId, 1, "", "ALL"\)/);
   assert.match(src, /\.aca-theme-coverage-table th:nth-child\(n\+2\):nth-child\(-n\+5\)/);
 });
 
-test('draft heading and descriptive copy have no release label', () => {
-  assert.doesNotMatch(src, /R4\.7A — Selezione preparatoria/);
-  assert.match(draft, /I file, gli URL, i riferimenti tecnici/);
-  assert.match(draft, /Nessuna traduzione o pubblicazione viene avviata/);
-  assert.match(draft, /themeSelectionSummary\(themeResourcePreview.fields, themeSelectedFieldKeys\)/);
+test('operational draft actions remain in studio and diagnostic preview is read only', () => {
+  assert.doesNotMatch(src, /R4\.7A — Selezione preparatoria|void createThemeDraft\(/);
+  assert.match(src, /Diagnostica in sola lettura/);
+  assert.match(draft, /themeSelection\(\[\],fields,picked,true\)/);
+  assert.match(draft, /Crea o aggiorna il lavoro senza usare DeepL/);
 });
-
 test('clear selection uses shared secondary button and preserves disabled semantics', () => {
-  assert.match(draft, /className="aca-theme-draft-actions"/);
-  assert.match(draft, /className="aca-btn"\s*disabled=\{themeSelectedFieldKeys.length === 0\}\s*onClick=\{\(\) => setThemeSelectedFieldKeys\(\[\]\)\}/);
-  assert.match(draft, /label=\{language === "it" \? "Crea bozza lavoro"/);
-  assert.match(draft, /disabled=\{themeSelectedFieldKeys.length === 0 \|\| themeResourceLoading\}/);
-  assert.match(draft, /onClick=\{\(\) => void createThemeDraft\(\)\}/);
+  assert.match(draft, /className="aca-btn" disabled=\{busy\|\|!picked.length\} onClick=\{\(\)=>setPicked\(\[\]\)\}/);
+  assert.match(draft, /disabled=\{disabled\|\|!picked.length\|\|!!error\}/);
+  assert.match(draft, /onClick=\{\(\)=>void create\(\)\}/);
 });
-
 test('UI-only patch keeps normal review and translation routes', () => {
   assert.match(src, /translateThemeDraftNext\(draft.id\)/);
   assert.match(src, /reviewThemeDraftField\(selectedThemeReview\.draft\.id, selectedThemeReview\.field\.key, "APPROVE"\)/);

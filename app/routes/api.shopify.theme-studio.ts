@@ -1,7 +1,7 @@
 import type { LoaderFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
 import { belongsToTheme, THEME_CATEGORIES, type DraftIndex, type ThemeCategory } from "../lib/theme-studio-domain";
-import { scanThemeCatalogPage, readThemeStudioDetail, readThemeParentFieldCount } from "../lib/theme-catalog.server";
+import { scanThemeCatalogPage, readThemeStudioDetail, readThemeParentFieldCount, readThemeParentEvidence } from "../lib/theme-catalog.server";
 
 const responseHeaders = {"Cache-Control":"no-store"};
 
@@ -26,6 +26,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     return Response.json({message:"Invalid theme, resource, locale, category or cursor."},{status:400,headers:responseHeaders});
   }
   try {
+    if(parentDiagnostic&&p.get("evidence")==="1")return Response.json({readOnly:true,themeId,locale,...await readThemeParentEvidence(admin,themeId,locale)},{headers:responseHeaders});
     if(parentDiagnostic) return Response.json({readOnly:true,themeId,locale,parentFields:await readThemeParentFieldCount(admin,themeId)}, {headers:responseHeaders});
     const backend = process.env.ACA_LOCALE_BACKEND_URL ?? "http://127.0.0.1:3001";
     const index = await fetch(`${backend}/api/v1/translations/theme-drafts/index?${new URLSearchParams({themeId:numericId,locale})}`, {
@@ -40,7 +41,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
       const resource=await readThemeStudioDetail(admin,{themeId,numericId,locale,resourceId,drafts:map});
       return Response.json({readOnly:true,themeId,locale,resources:[resource],nextCursor:null}, {headers:responseHeaders});
     }
-    const result=await scanThemeCatalogPage(admin,{themeId,numericId,locale,category:category as ThemeCategory,after,drafts:map});
+    const result=await scanThemeCatalogPage(admin,{themeId,numericId,locale,category:category as ThemeCategory,after,drafts:map,includeEvidence:p.get("evidence")==="1"});
     return Response.json({readOnly:true,themeId,locale,category,...result}, {headers:responseHeaders});
   } catch(error) {
     return Response.json({message:error instanceof Error?error.message:"Theme scan unavailable."},{status:502,headers:responseHeaders});

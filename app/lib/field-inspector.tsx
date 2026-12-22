@@ -56,9 +56,9 @@ export function FieldComparison({data,it,context="store"}:{context?:"store"|"the
         <b className="aca-sc-compare-title"><span aria-hidden="true">{languageFlag(data.source)}</span> {it?"Originale":"Original"} <span className="aca-sc-compare-locale">{data.source.toUpperCase()}</span></b>
         <div lang={data.source}><Preview value={data.sourceValue} truncated={data.sourceTruncated} it={it} code={showCode} {...original}/></div>
       </div>
-      <div className="aca-sc-compare-card aca-sc-compare-translated">
+      <div className="aca-sc-compare-card aca-sc-compare-translated" data-empty={context==="theme"&&!target.trim()}>
         <b className="aca-sc-compare-title"><span aria-hidden="true">{languageFlag(data.locale)}</span> {previewLanguageName(data.locale,it)}</b>
-        {target?<div lang={data.locale}><Preview value={target} truncated={data.translatedTruncated} it={it} code={showCode} {...translated}/></div>:<small className="aca-sc-compare-empty">{it?"Nessuna traduzione rilevata":"No recorded translation"}</small>}
+        {(context==="theme"?target.trim():target)?<div lang={data.locale}><Preview value={target} truncated={data.translatedTruncated} it={it} code={showCode} {...translated}/></div>:<small className="aca-sc-compare-empty">{it?"Nessuna traduzione rilevata":"No recorded translation"}</small>}
       </div>
     </div>
     <small>{context==="theme"?(it?"Testi letti da Shopify, in sola lettura (max 800 caratteri per lato). Non è la pagina renderizzata né una proposta ACA.":"Read-only text read from Shopify (max 800 characters per side). Not a rendered page or ACA proposal."):(it?"Originale e traduzione rilevata su Shopify in sola lettura (max 4.000 caratteri per lato). Non è un'anteprima live né una proposta ACA.":"Read-only original and recorded Shopify translation (max 4,000 characters per side). Not a live preview or ACA proposal.")}</small>

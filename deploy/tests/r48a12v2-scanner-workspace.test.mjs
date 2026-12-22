@@ -20,7 +20,7 @@ function moduleUrl(path,imports={}){
 }
 const domain=moduleUrl('app/lib/theme-studio-domain.ts',{'./theme-resource-identity':moduleUrl('app/lib/theme-resource-identity.ts')});
 const fieldInspector=moduleUrl('app/lib/field-inspector.tsx',{'./review-studio':moduleUrl('app/lib/review-studio.ts'),'./resource-destinations':moduleUrl('app/lib/resource-destinations.ts'),'./scan-loading':moduleUrl('app/lib/scan-loading.tsx')});
-const {ThemeTranslationStudio}=await import(moduleUrl('app/lib/theme-studio.tsx',{'./theme-studio-domain':domain,'./scan-loading':moduleUrl('app/lib/scan-loading.tsx'),'./theme-workspace-domain':moduleUrl('app/lib/theme-workspace-domain.ts'),'./field-inspector':fieldInspector}));
+const {ThemeTranslationStudio}=await import(moduleUrl('app/lib/theme-studio.tsx',{'./theme-studio-domain':domain,'./scan-loading':moduleUrl('app/lib/scan-loading.tsx'),'./theme-workspace-domain':moduleUrl('app/lib/theme-workspace-domain.ts',{'./review-studio':moduleUrl('app/lib/review-studio.ts')}),'./theme-coverage-evidence':moduleUrl('app/lib/theme-coverage-evidence.ts'),'./field-inspector':fieldInspector}));
 const locales=[{locale:'it',primary:true,name:'Italiano'},{locale:'en',name:'English',published:true}];
 const live={id:'gid://shopify/OnlineStoreTheme/123',name:'ACA main',role:'MAIN'};
 const off={id:'gid://shopify/OnlineStoreTheme/456',name:'ACA draft',role:'UNPUBLISHED'};
@@ -43,12 +43,13 @@ test('12V.2 product-only scope remains explicit and default-safe; results remain
   assert.match(source,/targetedProductScan&&\(!singleGid\|\|scannerResourceType!=="PRODUCT"\)/);
   assert.match(source,/showingScan&&scannerResult\?\.summary&&<>/);
 });
-test('12V.2 three theme panes are mounted but only the selected pane is visible',()=>{
-  assert.match(source,/\[themeScannerView,setThemeScannerView\]=useState<"translations"\|"files"\|"advanced">\("translations"\)/);
-  assert.match(source,/id="aca-theme-tool-translations"[\s\S]{0,100}hidden=\{activeTab!=="scanner"\|\|scannerMode!=="THEME"\|\|themeScannerView!=="translations"\}/);
+test('12W.1 scanner retains mounted translations; diagnostic panes moved to Settings',()=>{
+  assert.match(source,/\[themeDiagnosticView,setThemeDiagnosticView\]=useState<"files"\|"advanced">\("files"\)/);
+  assert.match(source,/id="aca-theme-tool-translations"[\s\S]{0,100}hidden=\{activeTab!=="scanner"\|\|scannerMode!=="THEME"\}/);
   for(const view of ['files','advanced']){
-    assert.match(source,new RegExp('id="aca-theme-tool-'+view+'"[\\s\\S]{0,100}hidden=\\{themeScannerView!=="'+view+'"\\}'));
+    assert.match(source,new RegExp('id="aca-theme-tool-'+view+'"[\\s\\S]{0,100}hidden=\\{themeDiagnosticView!=="'+view+'"\\}'));
   }
+  assert.match(source,/activeTab==="settings"&&settingsView==="theme-diagnostics"/);
   assert.match(themeCss,/\.aca-ts-tool-pane\[hidden\]\{display:none!important\}/);
   assert.match(source,/onClick=\{scanSelectedTheme\}/);
   assert.match(source,/onClick=\{auditThemeCoverage\}/);

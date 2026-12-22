@@ -1,3 +1,11 @@
+## R4.8A.12W.1 — Theme Studio Refinement
+
+- Keep theme translations directly under the store scanner; move file inventory, parent/nested audit and the global explorer into Settings → Developer diagnostics (read-only). Diagnostic filters are independent of operational store scans.
+- Compact field rows and localized resource labels; readable HTML excerpts instead of raw markup, technical identities only under disclosure. Preserve all exact IDs and source text.
+- Consistent row actions, neutral empty comparison panel, selection counter plus existing guarded job creation and exact-job navigation.
+- Compare bounded SHA-256 source signatures for selected-theme categories and the direct parent, without adding parent fields to operational coverage. Missing/incomplete evidence stays unverified; exact matches are not proof of Shopify resource identity.
+- No new dependencies, migrations, paid provider calls, publication behavior or database changes.
+
 ## R4.8A.12W — Theme Translation Workspace
 
 - Resource-first full-width theme details with six scoped categories, category coverage, localized field groups and filtered text search.

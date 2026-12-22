@@ -1,3 +1,4 @@
+import {MAX_THEME_EVIDENCE,validThemeSignatures,reconcileThemeCoverage,type CoverageEvidence} from "./theme-coverage-evidence";
 import {ScanLoading} from "./scan-loading";
 import { useEffect, useRef, useState } from "react";
 import { THEME_CATEGORIES, emptyCounts, themeResourceName, type Counts, type StudioField, type ThemeCategory } from "./theme-studio-domain";
@@ -8,11 +9,11 @@ import "./theme-studio.css";
 type Theme = {id:string;name:string;role:string};
 type Locale = {locale:string;name?:string;primary?:boolean;published?:boolean};
 type Resource = {resourceId:string;category:ThemeCategory;counts:Counts;draft:{id:string;status:string;archived:boolean}|null;fields?:StudioField[]};
-type Page = {resources:Resource[];nextCursor:string|null;unknown:number;otherThemes:number;scanned:number;category?:ThemeCategory;themeId:string;locale:string};
+type Page = {signatures?:string[]|null;resources:Resource[];nextCursor:string|null;unknown:number;otherThemes:number;scanned:number;category?:ThemeCategory;themeId:string;locale:string};
 type CategoryReport = {type:ThemeCategory;complete:boolean;unknown:number;otherThemes:number;scanned:number;pages:number;error?:string};
 type Read = (url:string,options?:RequestInit,debug?:boolean)=>Promise<any>;
 type Props = {language:"it"|"en";themes:Theme[];locales:Locale[];read:Read;inventoryBusy:boolean;inventoryError:string|null;onReload:()=>void;onOpenDraft:(id:string,key?:string)=>void};
-type ScopeSnapshot={rows:Resource[];report:{categories:CategoryReport[];parentFields:number|null};category:ThemeCategory|"ALL";filter:string;page:number;selected:string;search:string};
+type ScopeSnapshot={rows:Resource[];report:{categories:CategoryReport[];parentFields:number|null;coverageEvidence?:CoverageEvidence|null};category:ThemeCategory|"ALL";filter:string;page:number;selected:string;search:string};
 const MAX_PAGES_PER_CATEGORY=40;
 const PAGE_SIZE=12;
 function sum(rows:Resource[]):Counts {
@@ -49,7 +50,7 @@ export function ThemeTranslationStudio(props:Props) {
 function Scope({language,theme,locale,read,onOpenDraft,initial,remember,invalidate}:Props&{theme:Theme;locale:string;initial?:ScopeSnapshot;remember:(s:ScopeSnapshot)=>void;invalidate:()=>void}) {
   const it=language==="it";
   const [rows,setRows]=useState<Resource[]>(initial?.rows??[]);
-  const [report,setReport]=useState<{categories:CategoryReport[];parentFields:number|null}|null>(initial?.report??null);
+  const [report,setReport]=useState<{categories:CategoryReport[];parentFields:number|null;coverageEvidence?:CoverageEvidence|null}|null>(initial?.report??null);
   const [scanProgress,setScanProgress]=useState("");
   const scanController=useRef<AbortController|null>(null);
   useEffect(()=>()=>scanController.current?.abort(),[]);
@@ -70,6 +71,7 @@ function Scope({language,theme,locale,read,onOpenDraft,initial,remember,invalida
     invalidate();setBusy(true);setError("");setReport(null);setRows([]);setSelected("");setPage(0);
     const resources=new Map<string,Resource>();
     const reports:CategoryReport[]=[];
+    const signatures=new Set<string>();let evidenceComplete=true;let signatureCount=0;
     try {
       for(const [index,c] of THEME_CATEGORIES.entries()){
         const state:CategoryReport={type:c.type,complete:false,unknown:0,otherThemes:0,scanned:0,pages:0};
@@ -77,7 +79,7 @@ function Scope({language,theme,locale,read,onOpenDraft,initial,remember,invalida
         setScanProgress((index+1)+"/"+THEME_CATEGORIES.length+" · "+(it?c.it:c.en));
         try{
           for(let i=0;i<MAX_PAGES_PER_CATEGORY;i++){
-            const result:Page=await read(url({category:c.type,...(next?{after:next}:{})}),{signal},false);
+            const result:Page=await read(url({category:c.type,evidence:"1",...(next?{after:next}:{})}),{signal},false);
             if(signal.aborted)return;
             if(result.themeId!==theme.id||result.locale!==locale||result.category!==c.type||!Array.isArray(result.resources)||
               !Number.isInteger(result.unknown)||!Number.isInteger(result.otherThemes)||!Number.isInteger(result.scanned)||
@@ -89,6 +91,9 @@ function Scope({language,theme,locale,read,onOpenDraft,initial,remember,invalida
               ids.add(row.resourceId);
             }
             for(const row of result.resources)resources.set(row.resourceId,row);
+            const expected=themeTextTotal(sum(result.resources));
+            if(!validThemeSignatures(result.signatures,expected)||signatureCount+expected>MAX_THEME_EVIDENCE)evidenceComplete=false;
+            else if(evidenceComplete){signatureCount+=expected;for(const signature of result.signatures)signatures.add(signature);}
             state.pages++;state.unknown+=result.unknown;state.otherThemes+=result.otherThemes;state.scanned+=result.scanned;
             next=result.nextCursor;
             setRows([...resources.values()]);
@@ -101,12 +106,16 @@ function Scope({language,theme,locale,read,onOpenDraft,initial,remember,invalida
         reports.push(state);
       }
       let parentFields:number|null=null;
+      let coverageEvidence:CoverageEvidence|null=null;
       setScanProgress(it?"Diagnostica del tema":"Theme diagnostics");
       try{
-        const data=await read(url({diagnostic:"parent"}),{signal},false);
-        if(data.themeId===theme.id&&data.locale===locale&&Number.isInteger(data.parentFields)&&data.parentFields>=0)parentFields=data.parentFields;
+        const data=await read(url({diagnostic:"parent",evidence:"1"}),{signal},false);
+        if(data.themeId===theme.id&&data.locale===locale&&Number.isInteger(data.parentFields)&&data.parentFields>=0){
+          parentFields=data.parentFields;
+          coverageEvidence=reconcileThemeCoverage(data,signatures,evidenceComplete&&reports.length===THEME_CATEGORIES.length&&reports.every(c=>c.complete&&c.unknown===0));
+        }
       }catch{ /* Parent diagnostics cannot invalidate the selected category catalog. */ }
-      if(!signal.aborted)setReport({categories:reports,parentFields});
+      if(!signal.aborted)setReport({categories:reports,parentFields,coverageEvidence});
     }catch(e){if(!signal.aborted)setError(e instanceof Error?e.message:String(e));}
     finally{if(scanController.current===controller){scanController.current=null;if(!signal.aborted)setBusy(false);}}
   }
@@ -141,9 +150,11 @@ function Scope({language,theme,locale,read,onOpenDraft,initial,remember,invalida
         <div className="aca-ts-kpis">{[[it?"Risorse rilevate":"Detected resources",kpiValue(rows.length)],[it?"Testi tradotti":"Translated texts",kpiValue(totals.translated)],[it?"Da tradurre ora":"Available now",kpiValue(totals.available)],[it?"Mancanti già assegnati":"Untranslated & assigned",kpiValue(totals.assigned)],[it?"Esclusi":"Excluded",kpiValue(totals.excluded)]].map(([label,n])=><div key={label}><span>{label}</span><strong>{n}</strong></div>)}</div>
         {totals.blocked>0&&<div className="aca-ts-note warning">{totals.blocked} {it?"campi nuovi temporaneamente non disponibili: bozza archiviata, in elaborazione o limite raggiunto.":"new fields temporarily unavailable: archived, busy or draft limit reached."}</div>}
         <div className="aca-ts-cover"><span>{it?"Copertura dei testi riconosciuti":"Recognized text coverage"}{verified&&denominator>0?" · "+totals.translated+"/"+denominator:""}</span><strong>{verified&&denominator?(Math.round(totals.translated*1000/denominator)/10).toLocaleString(it?"it-IT":"en-US")+"%":"—"}</strong></div>{verified&&denominator>0&&<progress max={denominator} value={totals.translated}/>}
-        {!!report.parentFields&&<p className="aca-ts-note">{it?"Copertura limitata alle sei categorie riconosciute. I campi diretti del tema non sono sommati: potrebbero sovrapporsi ai risultati.":"Coverage is limited to the six recognized categories. Direct theme fields are not added: they may overlap the results."}</p>}
+        {report.coverageEvidence?.state==="complete"&&!!report.coverageEvidence.unmatched&&<p className="aca-ts-note warning">{report.coverageEvidence.unmatched} {it?"campi testuali diretti senza corrispondenza esatta nelle categorie. Sono fuori dal flusso operativo; verifica in Impostazioni → Diagnostica sviluppatore.":"direct text fields without an exact category match. They are outside the workflow; check Settings → Developer diagnostics."}</p>}
+        {report.coverageEvidence?.state!=="complete"&&<p className="aca-ts-note">{it?"Copertura limitata alle sei categorie. Il confronto con i campi diretti non è verificato.":"Coverage is limited to the six categories. Comparison with direct fields is unverified."}</p>}
         <details className="aca-ts-diagnostics"><summary>{it?"Diagnostica della scansione":"Scan diagnostics"}</summary>
           <p>{it?"Campi diretti del parent (possono sovrapporsi ai testi delle categorie; non sommati ai conteggi):":"Direct parent fields (may overlap category text; not added to totals):"} {report.parentFields??"—"}</p>
+          {report.coverageEvidence&&<p>{it?"Campi diretti testuali confrontabili":"Comparable direct text fields"}: {report.coverageEvidence.eligible} · {it?"Esclusi":"Excluded"}: {report.coverageEvidence.excluded} · {it?"Corrispondenze esatte (chiave, tipo, lingua e testo sorgente)":"Exact matches (key, type, locale and source text)"}: {report.coverageEvidence.matched??"—"} · {it?"Senza corrispondenza":"Unmatched"}: {report.coverageEvidence.unmatched??"—"}. {it?"Non è una prova di identità delle risorse Shopify; i conteggi restano separati.":"This is not proof of Shopify resource identity; counts remain separate."}</p>}
           {report.categories.map(c=><p key={c.type}><strong>{THEME_CATEGORIES.find(d=>d.type===c.type)?.[it?"it":"en"]}</strong> · {c.pages} {it?"pagine":"pages"} · {c.otherThemes} {it?"risorse di altri temi ignorate":"other-theme resources ignored"} · {c.unknown} {it?"ID non riconosciuti":"unrecognized IDs"} · {c.complete?(it?"Letta":"Read"):(c.error??(it?"Incompleta":"Incomplete"))}</p>)}
         </details>
       </>}
@@ -168,7 +179,7 @@ function Scope({language,theme,locale,read,onOpenDraft,initial,remember,invalida
           return <article key={r.resourceId} className="aca-ts-resource-row" data-expanded={expanded}>
             <div className="aca-ts-resource-main">
               <div className="aca-ts-resource-info"><strong>{themeResourceName(r.resourceId,it)}</strong><small>{r.counts.translated}/{total} {it?"testi tradotti":"texts translated"} · {r.counts.available} {it?"disponibili":"available"} · {r.counts.assigned} {it?"mancanti assegnati":"untranslated assigned"} · {r.counts.excluded} {it?"esclusi":"excluded"}{r.counts.blocked>0?" · "+r.counts.blocked+" "+(it?"bloccati":"blocked"):""}</small>{total>0&&<progress aria-label={it?"Copertura della risorsa":"Resource coverage"} value={r.counts.translated} max={total}/>}</div>
-              <div className="aca-ts-resource-actions"><span className="aca-ts-badge" data-tone={state[1]}>{state[0]}</span><button type="button" className="aca-btn" aria-expanded={expanded} onClick={()=>setSelected(expanded?"":r.resourceId)}>{expanded?(it?"Chiudi dettagli":"Hide details"):(it?"Dettagli traduzioni":"Translation details")}</button>{r.draft&&<button type="button" className="aca-btn" onClick={()=>onOpenDraft(r.draft!.id)}>{it?"Apri lavoro →":"Open job →"}</button>}</div>
+              <div className="aca-ts-resource-actions"><span className="aca-ts-badge" data-tone={state[1]}>{state[0]}</span><button type="button" className="aca-btn" aria-expanded={expanded} onClick={()=>setSelected(expanded?"":r.resourceId)}>{expanded?(it?"Chiudi dettagli":"Hide details"):(it?"Dettagli traduzioni":"Translation details")} <span className="aca-ts-chevron" aria-hidden="true"/></button>{r.draft&&<button type="button" className="aca-btn" onClick={()=>onOpenDraft(r.draft!.id)}>{it?"Apri lavoro →":"Open job →"}</button>}</div>
             </div>
             {expanded&&<div className="aca-ts-detail"><Detail key={r.resourceId} row={r} it={it} themeId={theme.id} locale={locale} read={read} onOpenDraft={onOpenDraft} onResource={updateResource} url={url({resourceId:r.resourceId})}/></div>}
           </article>;
@@ -222,6 +233,7 @@ function Detail({row,it,themeId,locale,read,onOpenDraft,onResource,url}:{row:Res
   const currentPage=Math.min(page,Math.max(0,Math.ceil(list.length/PAGE_SIZE)-1));
   const visible=groupThemeFields(list.slice(currentPage*PAGE_SIZE,(currentPage+1)*PAGE_SIZE));
   const selectable=filtered.filter(eligibleThemeField);
+  const selectableRemaining=selectable.filter(f=>!picked.includes(f.key)).length;
   const filteredKeys=new Set(filtered.map(f=>f.key));
   const hiddenCount=picked.filter(k=>!filteredKeys.has(k)).length;
   const draft=live?live.draft:row.draft;
@@ -253,7 +265,7 @@ function Detail({row,it,themeId,locale,read,onOpenDraft,onResource,url}:{row:Res
         <label>{it?"Gruppo":"Group"}<select value={group} onChange={e=>{setGroup(e.target.value);setPage(0);setExpanded(null);}}><option value="ALL">{it?"Tutti i gruppi":"All groups"}</option>{groups.map(([id,items])=><option key={id} value={id}>{themeGroupName(id,it)} ({items.length})</option>)}</select></label>
         <label>{it?"Stato":"Status"}<select value={status} onChange={e=>{setStatus(e.target.value);setPage(0);setExpanded(null);}}>{[["AVAILABLE","Da tradurre ora","Available now"],["ALL","Tutti","All"],["ASSIGNED","In un lavoro ACA","In ACA job"],["TRANSLATED","Tradotti","Translated"],["MISSING","Mancanti","Missing"],["OUTDATED","Da aggiornare","Outdated"],["EXCLUDED","Tecnici esclusi","Excluded technical"],["BLOCKED","Bloccati","Blocked"]].map(([v,a,b])=><option key={v} value={v}>{it?a:b}</option>)}</select></label>
       </div>
-      <div className="aca-ts-selection"><div><strong>{picked.length}/{THEME_SELECTION_LIMIT} {it?"selezionati":"selected"}</strong><small>{filtered.length} {it?"campi nei filtri":"matching fields"}{hiddenCount>0?" · "+hiddenCount+" "+(it?"selezionati fuori dai filtri":"selected outside filters"):""}</small></div><div className="aca-ts-resource-actions"><button type="button" className="aca-btn" disabled={disabled||picked.length>=THEME_SELECTION_LIMIT||!selectable.some(f=>!picked.includes(f.key))} onClick={()=>setPicked(old=>themeSelection(old,fields,selectable.map(f=>f.key),true))}>{it?"Seleziona disponibili (max 50)":"Select available (max 50)"}</button><button type="button" className="aca-btn" disabled={busy||!picked.length} onClick={()=>setPicked([])}>{it?"Deseleziona":"Clear"}</button></div></div>
+      <div className="aca-ts-selection"><div><strong>{picked.length}/{THEME_SELECTION_LIMIT} {it?"selezionati":"selected"} · {filtered.length} {it?"campi nei filtri":"matching fields"}{hiddenCount>0?" · "+hiddenCount+" "+(it?"selezionati fuori dai filtri":"selected outside filters"):""}</strong></div><div className="aca-ts-resource-actions"><button type="button" className="aca-btn" disabled={disabled||picked.length>=THEME_SELECTION_LIMIT||!selectable.some(f=>!picked.includes(f.key))} onClick={()=>setPicked(old=>themeSelection(old,fields,selectable.map(f=>f.key),true))}>{selectableRemaining<=THEME_SELECTION_LIMIT-picked.length?(it?"Seleziona tutti":"Select all")+" ("+selectable.length+")":(it?"Seleziona disponibili (max 50)":"Select available (max 50)")}</button><button type="button" className="aca-btn" disabled={busy||!picked.length} onClick={()=>setPicked([])}>{it?"Deseleziona":"Clear"}</button></div></div>
       <div className="aca-ts-field-list">{visible.map(([id,items])=><section className="aca-ts-field-group" key={id}>
         <header><h4>{themeGroupName(id,it)}</h4><small>{groupCounts.get(id)} {it?"campi":"fields"}</small></header>
         {items.map(f=>{
@@ -261,24 +273,28 @@ function Detail({row,it,themeId,locale,read,onOpenDraft,onResource,url}:{row:Res
           const isExpanded=expanded===f.key;
           const eligible=eligibleThemeField(f);
           const placeholders=themePlaceholderNames(f.sourcePreview);
-          return <article className="aca-ts-field" key={f.key}>
+          return <article className="aca-ts-field" key={f.key} data-expanded={isExpanded} data-selected={picked.includes(f.key)}>
             <div className="aca-ts-field-main">
               <div className="aca-ts-field-info">
                 <label>{eligible&&<input type="checkbox" aria-label={(it?"Seleziona ":"Select ")+presentation.title} checked={picked.includes(f.key)} disabled={disabled||(!picked.includes(f.key)&&picked.length>=THEME_SELECTION_LIMIT)} onChange={e=>{const checked=e.target.checked;setPicked(old=>themeSelection(old,fields,[f.key],checked));}}/>}<strong>{presentation.title}</strong></label>
                 {presentation.variant&&<small>{it?"Variante grammaticale":"Grammatical variant"} · {presentation.variant}</small>}
-                <div className="aca-ts-field-statuses"><span className="aca-ts-badge" data-tone={f.status==="TRANSLATED"?"green":f.status==="EXCLUDED"?"neutral":"orange"}>Shopify · {fieldLabel(f.status,it)}</span>{f.assigned&&<span className="aca-ts-badge" data-tone="blue">ACA · {fieldLabel(f.proposalStatus??"PENDING",it)}</span>}{!f.assigned&&f.blocked&&["MISSING","OUTDATED"].includes(f.status)&&<span className="aca-ts-badge" data-tone="orange">{it?"Non disponibile":"Unavailable"}</span>}{f.reason&&<small>{reasons[f.reason]?.[it?0:1]??f.reason}</small>}</div>
-                {f.status!=="EXCLUDED"&&<div className="aca-ts-field-snippet">{f.sourcePreview}{f.sourceTruncated?"…":""}</div>}
+                {!isExpanded&&presentation.snippet&&<div className="aca-ts-field-snippet">{presentation.snippet}</div>}
+                {f.reason&&<small>{reasons[f.reason]?.[it?0:1]??f.reason}</small>}
               </div>
-              <div className="aca-ts-field-actions">{f.status!=="EXCLUDED"&&<button type="button" className="aca-btn" aria-expanded={isExpanded} onClick={()=>setExpanded(isExpanded?null:f.key)}>{isExpanded?(it?"Chiudi confronto":"Hide comparison"):(it?"Confronta testo":"Compare text")}</button>}{f.assigned&&draft&&<button type="button" className="aca-btn" onClick={()=>onOpenDraft(draft.id,f.key)}>{it?"Apri lavoro →":"Open job →"}</button>}</div>
+              <div className="aca-ts-field-actions">
+                <div className="aca-ts-field-statuses"><span className="aca-ts-badge" data-tone={f.status==="TRANSLATED"?"green":f.status==="EXCLUDED"?"neutral":"orange"}>{f.assigned?"Shopify · ":""}{fieldLabel(f.status,it)}</span>{f.assigned&&<span className="aca-ts-badge" data-tone="blue">ACA · {fieldLabel(f.proposalStatus??"PENDING",it)}</span>}{!f.assigned&&f.blocked&&["MISSING","OUTDATED"].includes(f.status)&&<span className="aca-ts-badge" data-tone="orange">{it?"Non disponibile":"Unavailable"}</span>}</div>
+                <button type="button" className="aca-btn" aria-expanded={isExpanded} onClick={()=>setExpanded(isExpanded?null:f.key)}>{isExpanded?(it?"Chiudi":"Close"):f.status==="EXCLUDED"?(it?"Dettagli":"Details"):(it?"Confronta testo":"Compare text")} <span className="aca-ts-chevron" aria-hidden="true"/></button>
+                {f.assigned&&draft&&<button type="button" className="aca-btn" onClick={()=>onOpenDraft(draft.id,f.key)}>{it?"Apri lavoro →":"Open job →"}</button>}
+              </div>
             </div>
-            {isExpanded&&<div className="aca-ts-comparison"><FieldComparison it={it} context="theme" data={{source:f.sourceLocale,locale,sourceValue:f.sourcePreview,translatedValue:f.translatedPreview,sourceTruncated:f.sourceTruncated,translatedTruncated:f.translatedTruncated,status:f.status,scannedAt:readAt}}/>{placeholders.length>0&&<small>{it?"Variabili presenti nell’anteprima originale, da preservare:":"Variables in the source preview to preserve:"} {placeholders.join(" · ")}</small>}</div>}
-            <details><summary>{it?"Dettagli tecnici":"Technical details"}</summary><small>{f.key} · {f.type}{f.status==="EXCLUDED"?" · "+(it?"Non selezionabile":"Not selectable"):""}</small></details>
+            {isExpanded&&<div className="aca-ts-expanded-field">{f.status!=="EXCLUDED"&&<div className="aca-ts-comparison"><FieldComparison it={it} context="theme" data={{source:f.sourceLocale,locale,sourceValue:f.sourcePreview,translatedValue:f.translatedPreview,sourceTruncated:f.sourceTruncated,translatedTruncated:f.translatedTruncated,status:f.status,scannedAt:readAt}}/>{placeholders.length>0&&<small>{it?"Variabili presenti nell’anteprima originale, da preservare:":"Variables in the source preview to preserve:"} {placeholders.join(" · ")}</small>}</div>}
+            <details><summary>{it?"Dettagli tecnici":"Technical details"}</summary><small>{f.key} · {f.type}{f.status==="EXCLUDED"?" · "+(it?"Non selezionabile":"Not selectable"):""}</small></details></div>}
           </article>;
         })}
       </section>)}</div>
       {!list.length&&<p>{it?"Nessun campo in questo filtro.":"No matching fields."}</p>}
       {list.length>PAGE_SIZE&&<div className="aca-ts-pagination"><button type="button" className="aca-btn" disabled={currentPage===0} onClick={()=>{setPage(currentPage-1);setExpanded(null);}}>{it?"Precedente":"Previous"}</button><span>{currentPage+1}/{Math.max(1,Math.ceil(list.length/PAGE_SIZE))}</span><button type="button" className="aca-btn" disabled={(currentPage+1)*PAGE_SIZE>=list.length} onClick={()=>{setPage(currentPage+1);setExpanded(null);}}>{it?"Successiva":"Next"}</button></div>}
-      <div className="aca-ts-job-footer"><div><strong>{picked.length} {it?"campi selezionati":"selected fields"}</strong><small>{it?"Crea o aggiorna il lavoro senza usare DeepL. Traduzione, revisione e pubblicazione restano separate.":"Create or update the job without using DeepL. Translation, review and publishing remain separate."}</small></div><button type="button" className="aca-btn aca-btn-primary" disabled={disabled||!picked.length||!!error} onClick={()=>void create()}>{draft?(it?"Aggiungi al lavoro esistente":"Add to existing job"):(it?"Crea lavoro":"Create job")} ({picked.length})</button></div>
+      <div className="aca-ts-job-footer"><div><small>{it?"Crea o aggiorna il lavoro senza usare DeepL. Traduzione, revisione e pubblicazione restano separate.":"Create or update the job without using DeepL. Translation, review and publishing remain separate."}</small></div><button type="button" className="aca-btn aca-btn-primary" disabled={disabled||!picked.length||!!error} onClick={()=>void create()}>{draft?(it?"Aggiungi al lavoro esistente":"Add to existing job"):(it?"Crea lavoro":"Create job")} ({picked.length})</button></div>
     </>}
   </>;
 }

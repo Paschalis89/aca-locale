@@ -24,7 +24,8 @@ test('Theme audit uses Shopify locales including not published languages', () =>
   assert.match(localeField, /item\.published/);
   assert.match(localeField, /Non pubblicata/);
   assert.match(localeField, /setThemeResourcePreview\(null\)/);
-  assert.match(localeField, /setThemeSelectedFieldKeys\(\[\]\)/);
+  assert.match(localeField, /setThemeDiagnosticLocale/);
+  assert.doesNotMatch(localeField,/setScannerLocale|setScannerResult/);
 });
 test('Shop-wide scan clarifies it is Shopify content; theme category is separate', () => {
   assert.match(scanner, /Tipo contenuto Shopify/);
@@ -46,10 +47,11 @@ test('Scanner remains read-only for existing translations and preserves draft se
   const end = scanner.indexOf('{themeResourcePreview.fields.length === 0', start);
   const cards = scanner.slice(start, end);
   assert.ok(start !== -1 && end > start);
-  assert.match(cards, /isSelectableThemeText\(field\)/);
-  assert.match(cards, /setThemeSelectedFieldKeys/);
-  assert.doesNotMatch(cards, /onClick=|translationRegister|translate-next|publish\(/);
-  assert.match(scanner, /onClick=\{\(\) => void createThemeDraft\(\)\}/);
+  assert.doesNotMatch(cards, /type="checkbox"|setThemeSelectedFieldKeys|onClick=|translationRegister|translate-next/);
+  const studio=readFileSync(resolve(root,'app/lib/theme-studio.tsx'),'utf8');
+  assert.match(studio,/eligibleThemeField\(f\)/);
+  assert.match(studio,/onClick=\{\(\)=>void create\(\)\}/);
+  assert.doesNotMatch(scanner,/createThemeDraft\(/);
   assert.match(cards, /questa anteprima è in sola lettura/);
 });
 test('Cards have responsive comparison layout and legible status palette', () => {

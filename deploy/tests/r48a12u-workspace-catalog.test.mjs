@@ -11,7 +11,7 @@ const moduleUrl=(path,imports={})=>{
 };
 const idsUrl=new URL('../../app/lib/theme-resource-identity.ts',import.meta.url).href;
 const domainUrl=moduleUrl('app/lib/theme-studio-domain.ts',{'./theme-resource-identity':idsUrl});
-const {scanThemeCatalogPage,readThemeStudioDetail,readThemeParentFieldCount}=await import(moduleUrl('app/lib/theme-catalog.server.ts',{'./theme-resource-identity':idsUrl,'./theme-studio-domain':domainUrl}));
+const {scanThemeCatalogPage,readThemeStudioDetail,readThemeParentFieldCount}=await import(moduleUrl('app/lib/theme-catalog.server.ts',{'./theme-resource-identity':idsUrl,'./theme-studio-domain':domainUrl,'./theme-coverage-evidence':moduleUrl('app/lib/theme-coverage-evidence.ts')}));
 const theme='191569199431', other='191569199432', themeId='gid://shopify/OnlineStoreTheme/'+theme;
 const category='ONLINE_STORE_THEME_JSON_TEMPLATE';
 const gid=(name,id=theme)=>'gid://shopify/OnlineStoreThemeJsonTemplate/'+name+'?theme_id='+id;
@@ -137,4 +137,54 @@ test('12U: publication and system context map to existing routes; sidebar preser
  assert.match(ui,/data-market-view=\{marketView\}/);
  const css=read('app/lib/workspace-navigation.css');
  for(const color of ['#133C99','#28B58D','#F99F46','#F5F3E9'])assert.ok(css.includes(color));
+});
+
+test('12W.1 parent source evidence matches exact full source and key, not truncated previews or foreign theme fields',async()=>{
+ const evidenceUrl=moduleUrl('app/lib/theme-coverage-evidence.ts');
+ const {reconcileThemeCoverage}=await import(evidenceUrl);
+ const {readThemeParentEvidence}=await import(moduleUrl('app/lib/theme-catalog.server.ts',{'./theme-resource-identity':idsUrl,'./theme-studio-domain':domainUrl,'./theme-coverage-evidence':evidenceUrl}));
+ const shared=field('section.title','Titolo');
+ const long='a'.repeat(800);
+ const owned=[shared,field('description',long+'x'),field('link','https://shop.invalid','URI')];
+ const parent=[{...shared,digest:'different-resource-digest'},field('description',long+'y'),field('different-key','Titolo'),field('foreign-only','Un altro tema'),field('link','https://shop.invalid','URI')];
+ const mock=fake((doc,v)=>{
+  if(doc.includes('AcaThemeStudioCatalog'))return {data:{theme:{id:themeId},translatableResources:connection([{resourceId:own},{resourceId:foreign}])}};
+  if(doc.includes('AcaThemeStudioScopedDetails')){
+   assert.deepEqual(v.ids,[own]);
+   return {data:{translatableResourcesByIds:connection([resource(own,owned)])}};
+  }
+  assert.match(doc,/AcaThemeStudioParentEvidence/);
+  assert.equal(v.themeId,themeId);assert.equal(v.locale,'en');
+  return {data:{theme:{id:themeId},translatableResource:resource(themeId,parent)}};
+ });
+ const page=await scanThemeCatalogPage(mock,{...args,includeEvidence:true});
+ assert.equal(page.signatures.length,2);
+ assert.ok(page.signatures.every(s=>/^[a-f0-9]{64}$/.test(s)));
+ assert.equal(page.resources[0].fields,undefined);
+ assert.equal(page.resources[0].counts.fields,3);
+ const evidence=await readThemeParentEvidence(mock,themeId,'en');
+ assert.equal(evidence.parentFields,5);
+ assert.equal(evidence.excluded,1);
+ assert.deepEqual(reconcileThemeCoverage(evidence,new Set(page.signatures),true),{state:'complete',eligible:4,excluded:1,matched:1,unmatched:3});
+ assert.deepEqual(reconcileThemeCoverage(evidence,new Set(page.signatures),false),{state:'partial',eligible:4,excluded:1,matched:null,unmatched:null});
+ assert.equal(reconcileThemeCoverage({...evidence,eligible:999},new Set(),true),null);
+ assert.equal(reconcileThemeCoverage({...evidence,signatures:null},new Set(),true).state,'partial');
+ assert.equal(page.resources[0].counts.available,2);
+ await assert.rejects(readThemeParentEvidence(fake(()=>({data:{theme:{id:themeId},translatableResource:resource(foreign,owned)}})),themeId,'en'));
+ await assert.rejects(readThemeParentEvidence(fake(()=>({data:{theme:{id:themeId},translatableResource:resource(themeId,[shared,shared])}})),themeId,'en'));
+});
+test('12W.1 source evidence fails closed on malformed or incomplete signature lists',async()=>{
+ const {validThemeSignatures,reconcileThemeCoverage,MAX_THEME_EVIDENCE}=await import(moduleUrl('app/lib/theme-coverage-evidence.ts'));
+ const signature='a'.repeat(64);
+ assert.equal(validThemeSignatures([signature],1),true);
+ assert.equal(validThemeSignatures([signature],2),false);
+ assert.equal(validThemeSignatures(['bad'],1),false);
+ assert.equal(validThemeSignatures(Array(MAX_THEME_EVIDENCE+1).fill(signature),MAX_THEME_EVIDENCE+1),false);
+ assert.deepEqual(reconcileThemeCoverage({parentFields:0,eligible:0,excluded:0,signatures:[]},new Set(),true),{state:'complete',eligible:0,excluded:0,matched:0,unmatched:0});
+ assert.equal(reconcileThemeCoverage({parentFields:1,eligible:1,excluded:0,signatures:['bad']},new Set(),true).state,'partial');
+ const ui=read('app/lib/theme-studio.tsx');
+ assert.match(ui,/signatureCount\+expected>MAX_THEME_EVIDENCE/);
+ assert.match(ui,/evidenceComplete&&reports.length===THEME_CATEGORIES.length&&reports.every\(c=>c.complete&&c.unknown===0\)/);
+ assert.match(ui,/campi testuali diretti senza corrispondenza esatta nelle categorie/);
+ assert.match(ui,/Non è una prova di identità delle risorse Shopify/);
 });
