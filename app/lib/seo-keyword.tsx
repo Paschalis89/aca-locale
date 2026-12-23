@@ -13,7 +13,7 @@ type Scope={locale:string;country:string;marketId:string};
 type Proposal={resourceId:string;keywords:Keyword[];priority:string;reason:string;action:string};
 type Run={id:string;current:boolean;selection:string[];provider:string;model:string;status:string;createdAt:string;finishedAt:string|null;inputTokens:number|null;outputTokens:number|null;estimatedCostUsd:number|null;report:null|{resources:Proposal[];clusters:{name:string;reason:string;resourceIds:string[]}[];gaps:{topic:string;reason:string;priority:string}[]}};
 type Snapshot={scope:Scope;selected:string[];fingerprint:string;markets:{id:string;name:string;status:string}[];configured:boolean;provider:string|null;model:string|null;rates:{inputPerMillionUsd:number;outputPerMillionUsd:number}|null;truncated:boolean;sampleLimit:number;resources:Resource[];mappings:Mapping[];overlaps:{phrase:string;resourceIds:string[]}[];runs:Run[]};
-type Props={it:boolean;locale:string;read:(url:string,options?:RequestInit,debug?:boolean)=>Promise<any>;confirm:(title:string,description:string,action:string)=>Promise<boolean>;onContent:(resource:Resource)=>void;canOpenContent:(resource:Resource)=>boolean};
+type Props={it:boolean;locale:string;initialContext?:{country:string;marketId:string;resourceId:string};read:(url:string,options?:RequestInit,debug?:boolean)=>Promise<any>;confirm:(title:string,description:string,action:string)=>Promise<boolean>;onContent:(resource:Resource)=>void;canOpenContent:(resource:Resource)=>boolean};
 const endpoint="/api/backend/seo-keywords";
 const roles:Record<Role,[string,string]>={PRIMARY:["Principale","Primary"],SECONDARY:["Secondaria","Secondary"],VARIANT:["Variante","Variant"],LONG_TAIL:["Long-tail","Long-tail"]};
 const intents:Record<Intent,[string,string]>={INFORMATIONAL:["Informativo","Informational"],COMMERCIAL:["Commerciale","Commercial"],TRANSACTIONAL:["Transazionale","Transactional"],NAVIGATIONAL:["Navigazionale","Navigational"]};
@@ -23,10 +23,10 @@ const newKeyword=(role:Role):Keyword=>({phrase:"",role,intent:"COMMERCIAL"});
 const clean=(v:string)=>v.normalize("NFKC").trim().toLowerCase().replace(/\s+/gu," ");
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 
-export function SeoKeywordStudio({it,locale,read,confirm,onContent,canOpenContent}:Props){
+export function SeoKeywordStudio({it,locale,read,confirm,onContent,canOpenContent,initialContext}:Props){
  const t=(a:string,b:string)=>it?a:b, ix=it?0:1;
- const [country,setCountry]=useState(defaultCountry(locale)),[marketId,setMarketId]=useState("");
- const [selected,setSelected]=useState<string[]>([]),[focused,setFocused]=useState("");
+ const [country,setCountry]=useState(initialContext?.country??defaultCountry(locale)),[marketId,setMarketId]=useState(initialContext?.marketId??"");
+ const [selected,setSelected]=useState<string[]>([]),[focused,setFocused]=useState(initialContext?.resourceId??"");
  const [data,setData]=useState<Snapshot|null>(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState<""|"ai"|"save">(""),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [search,setSearch]=useState(""),[type,setType]=useState("ALL"),[page,setPage]=useState(1),[mappedOnly,setMappedOnly]=useState(false),[historyId,setHistoryId]=useState("");
  const [draft,setDraft]=useState<{id:string;revision:number;keywords:Keyword[]}|null>(null);

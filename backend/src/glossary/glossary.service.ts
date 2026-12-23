@@ -199,6 +199,11 @@ export class GlossaryService {
     return selectGlossaryRulesForText(await this.loadRules(shopifyDomain, sourceLocale, targetLocale), sourceValue, targetLocale);
   }
 
+  /** Read the scoped rule set once for a bounded, local SEO analysis. */
+  async resolveRulesForLanguagePair(shopifyDomain: string, sourceLocale: string, targetLocale: string): Promise<ResolvedGlossaryRule[]> {
+    return this.loadRules(shopifyDomain, sourceLocale, targetLocale);
+  }
+
   async preview(shopifyDomain: string, sourceValue: string, targetLocale: string) {
     const shop = await this.findShop(shopifyDomain);
     const locale = this.normalizeLocale(targetLocale, false);

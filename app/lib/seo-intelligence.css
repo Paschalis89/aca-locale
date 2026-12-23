@@ -1,0 +1,34 @@
+.aca-13d6-advisor{display:grid;gap:16px;min-width:0}
+.aca-13d6-advisor .advisor-header{background:linear-gradient(110deg,#fff 55%,#eaf3f7)}
+.aca-13d6-advisor .advisor-header h2{font-size:21px}
+.aca-13d6-advisor .advisor-context{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
+.aca-13d6-advisor label{font-size:12px;font-weight:650;display:grid;gap:5px;min-width:0}
+.aca-13d6-advisor select,.aca-13d6-advisor input:not([type=checkbox]){width:100%;min-width:0;box-sizing:border-box;font:inherit;color:#22374d;background:white;border:1px solid #dfe3e9;border-radius:9px;padding:10px 12px}
+.aca-13d6-advisor .advisor-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.aca-13d6-advisor .advisor-kpi{gap:7px;align-content:start;border-top:3px solid #234f91}
+.aca-13d6-advisor .advisor-kpi:first-child{border-top-color:#26967b}
+.aca-13d6-advisor .advisor-kpi:nth-child(2){border-top-color:#d89b49}
+.aca-13d6-advisor .advisor-kpi>strong{font-size:28px;color:#153b80;font-variant-numeric:tabular-nums}
+.aca-13d6-advisor .advisor-meter{height:6px;border-radius:10px;background:#e6e9ed;overflow:hidden}
+.aca-13d6-advisor .advisor-meter span{display:block;background:#26967b;height:100%;border-radius:10px}
+.aca-13d6-advisor .advisor-evidence-grid,.aca-13d6-advisor .advisor-budget-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.aca-13d6-advisor .advisor-evidence-grid>div,.aca-13d6-advisor .advisor-budget-grid>div{display:grid;gap:6px;min-width:0;padding:12px;border:1px solid #dfe4ea;background:#f7f8fa;border-radius:9px;overflow-wrap:anywhere;align-content:start}
+.aca-13d6-advisor .advisor-evidence-grid strong,.aca-13d6-advisor .advisor-budget-grid strong{font-size:14px;color:#244778}
+.aca-13d6-advisor .advisor-toggles{display:flex;gap:16px;flex-wrap:wrap}
+.aca-13d6-advisor .advisor-toggles label{display:flex;align-items:center;gap:7px}
+.aca-13d6-advisor .advisor-task-list,.aca-13d6-advisor .advisor-report,.aca-13d6-advisor .advisor-preview,.aca-13d6-advisor .advisor-history-list{display:grid;gap:10px}
+.aca-13d6-advisor .advisor-report{background:#f4f7fc;border:1px solid #dce5ef;border-radius:12px;padding:14px}
+.aca-13d6-advisor p{font-size:13px;line-height:1.55;margin:0;overflow-wrap:anywhere}
+.aca-13d6-advisor .advisor-task,.aca-13d6-advisor .advisor-preview>div,.aca-13d6-advisor .advisor-history-list>div{display:grid;gap:9px;padding:14px;border:1px solid #dfe4ea;border-radius:11px;background:white;min-width:0;overflow-wrap:anywhere}
+.aca-13d6-advisor .advisor-task h3{margin-top:4px;font-size:16px}
+.aca-13d6-advisor .advisor-tags{display:flex;gap:6px;flex-wrap:wrap}
+.aca-13d6-advisor .advisor-evidence{background:#f6f7fa;border-radius:8px;padding:10px}
+.aca-13d6-advisor .advisor-evidence dl{display:grid;gap:8px;margin:12px 0 0;font-size:12px}
+.aca-13d6-advisor .advisor-evidence dl>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,3fr);gap:10px}
+.aca-13d6-advisor .advisor-evidence dt{font-weight:650;color:#586b83}
+.aca-13d6-advisor .advisor-evidence dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.aca-13d6-advisor .advisor-filters{grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr))}
+.aca-13d6-advisor .advisor-task-edit{display:grid;gap:10px;padding:12px;background:#f2f5fa;border-radius:9px}
+.aca-13d6-advisor .advisor-task-edit .advisor-context{grid-template-columns: minmax(0,1fr) minmax(0,2fr)}
+@media(max-width:1050px){.aca-13d6-advisor .advisor-kpis,.aca-13d6-advisor .advisor-evidence-grid,.aca-13d6-advisor .advisor-budget-grid,.aca-13d6-advisor .advisor-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.aca-13d6-advisor .advisor-context,.aca-13d6-advisor .advisor-task-edit .advisor-context,.aca-13d6-advisor .advisor-evidence-grid,.aca-13d6-advisor .advisor-budget-grid,.aca-13d6-advisor .advisor-filters{grid-template-columns:1fr}.aca-13d6-advisor .advisor-task .seo-studio-panel-heading{align-items:flex-start}.aca-13d6-advisor .advisor-evidence dl>div{grid-template-columns:1fr}.aca-13d6-advisor .advisor-kpi>strong{font-size:24px}}

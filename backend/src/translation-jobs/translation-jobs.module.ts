@@ -39,6 +39,9 @@ import { SeoAuditService } from "./seo-audit.service.js";
 import { SeoAuditSourceService } from "./seo-audit-source.service.js";
 import { SeoAdvisorController } from "./seo-advisor.controller.js";
 import { SeoAdvisorService } from "./seo-advisor.service.js";
+import { SeoIntelligenceController } from "./seo-intelligence.controller.js";
+import { SeoIntelligenceService } from "./seo-intelligence.service.js";
+import { SeoIntelligenceSource } from "./seo-intelligence-source.js";
 import { SeoStudioController } from "./seo-studio.controller.js";
 import { SeoStudioService } from "./seo-studio.service.js";
 
@@ -53,9 +56,9 @@ import { SeoStudioService } from "./seo-studio.service.js";
     TranslationPublicationModule,
   ],
 
-  controllers: [TranslationJobsController, ThemeTranslationDraftsController, WorkspaceLifecycleController, SeoStudioController, SeoAdvisorController, SeoAuditController, SeoKeywordController, GscController, GscInternalController],
+  controllers: [TranslationJobsController, ThemeTranslationDraftsController, WorkspaceLifecycleController, SeoStudioController, SeoAdvisorController, SeoAuditController, SeoKeywordController, GscController, GscInternalController, SeoIntelligenceController],
 
-  providers: [ThemeManualBatchService, TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, AutomationPolicyService, ThemeAutomationService, AutomaticApprovalService, ThemeTranslationDraftsService, ThemeDraftTranslationService, ThemeAiReviewService, WorkspaceLifecycleService, SeoStudioService, SeoAdvisorService, SeoAuditService, SeoAuditSourceService, SeoKeywordService, GscService],
+  providers: [ThemeManualBatchService, TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, AutomationPolicyService, ThemeAutomationService, AutomaticApprovalService, ThemeTranslationDraftsService, ThemeDraftTranslationService, ThemeAiReviewService, WorkspaceLifecycleService, SeoStudioService, SeoAdvisorService, SeoAuditService, SeoAuditSourceService, SeoKeywordService, GscService, SeoIntelligenceService, SeoIntelligenceSource],
 
   exports: [TranslationJobsService, TranslationQueueService],
 })

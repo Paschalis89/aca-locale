@@ -66,6 +66,7 @@ enum TranslationUsageStage {
   GLOSSARY_PREVIEW
   SEO_OPTIMIZATION
   SEO_KEYWORD_STRATEGY
+  SEO_INTELLIGENCE
 }
 
 enum GlossaryRuleType {
@@ -141,6 +142,9 @@ model Shop {
   gscDays GscDay[]
   gscInspections GscInspection[]
   gscResourceLinks GscResourceLink[]
+  seoIntelligencePolicies SeoIntelligencePolicy[]
+  seoIntelligenceRuns SeoIntelligenceRun[]
+  seoIntelligenceTasks SeoIntelligenceTask[]
 
   @@index([status])
 }
@@ -993,4 +997,84 @@ model GscResourceLink {
   recordedAt DateTime @default(now())
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
   @@id([shopId, resourceId, locale])
+}
+
+// R4.8A.13D.6: independent editorial workflow; no translation or publication writes.
+model SeoIntelligencePolicy {
+  id String @id @default(cuid())
+  shopId String
+  locale String
+  country String
+  marketId String @default("")
+  mode String @default("PRE_LAUNCH")
+  useGsc Boolean @default(false)
+  frequency String @default("MANUAL")
+  enabled Boolean @default(false)
+  monthlyCapCents Int @default(0)
+  provider String?
+  model String?
+  version Int @default(1)
+  nextRunAt DateTime?
+  lastError String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  @@unique([shopId, locale, country, marketId], map: "SeoIntelligencePolicy_scope_key")
+  @@index([enabled, nextRunAt])
+}
+
+model SeoIntelligenceRun {
+  id String @id @default(cuid())
+  shopId String
+  locale String
+  country String
+  marketId String @default("")
+  mode String
+  useGsc Boolean
+  origin String
+  status String @default("RUNNING")
+  provider String
+  model String
+  usageEventId String @unique
+  reservedMicrousd Int
+  fingerprint String
+  snapshot Json
+  report Json?
+  errorCode String?
+  createdAt DateTime @default(now())
+  finishedAt DateTime?
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  @@index([shopId, locale, country, marketId, createdAt], map: "SeoIntelligenceRun_scope_idx")
+  @@index([shopId, status, createdAt])
+}
+
+model SeoIntelligenceTask {
+  id String @id @default(cuid())
+  shopId String
+  locale String
+  country String
+  marketId String @default("")
+  evidenceKey String
+  resourceId String
+  gid String
+  resourceType String
+  title String
+  kind String
+  fieldKey String
+  priority String
+  evidence Json
+  action String
+  reason String
+  impact String
+  status String @default("TODO")
+  version Int @default(1)
+  note String @default("")
+  lastRunId String
+  firstSeenAt DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  history Json @default("[]")
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  @@unique([shopId, locale, country, marketId, evidenceKey], map: "SeoIntelligenceTask_scope_key")
+  @@index([shopId, locale, country, marketId, status], map: "SeoIntelligenceTask_scope_idx")
 }
