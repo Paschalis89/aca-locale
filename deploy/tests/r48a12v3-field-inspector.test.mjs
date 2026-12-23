@@ -17,6 +17,7 @@ const root='backend/src/translation-jobs/';
 const {TranslationJobsService}=await import(moduleUrl(root+'translation-jobs.service.ts',{
   '@nestjs/common':data('export const Injectable=()=>x=>x;export class BadRequestException extends Error{};export class NotFoundException extends Error{}'),
   '../database/prisma.service.js':data('export class PrismaService{}'),
+  './metaobject-job-fields.js':moduleUrl(root+'metaobject-job-fields.ts',{'../translation-validation/shopify-rich-text.js':moduleUrl('backend/src/translation-validation/shopify-rich-text.ts')}),
   './scan-job-planner.js':moduleUrl(root+'scan-job-planner.ts'),
   '../translation-scanner/seo-resource-scope.js':moduleUrl('backend/src/translation-scanner/seo-resource-scope.ts'),
   './store-content-scope.js':moduleUrl(root+'store-content-scope.ts'),
@@ -52,8 +53,8 @@ test('12V.3 comparison is bounded, read-only and distinguishes missing or stale 
   assert.equal(missing.translatedValue,null);assert.equal(missing.translatedTruncated,false);
 });
 test('12V.3 manual METAOBJECT admission stops before transaction without deleting history',async()=>{
-  const {service,transactions}=setup();await assert.rejects(service.create('shop',{targetLocale:'en',resourceTypes:['METAOBJECT'],maxItems:1}),/Metaobjects are excluded/);assert.equal(transactions(),0);
-  const ui=read('app/routes/app._index.tsx');assert.match(ui,/standardResourceTypes=resourceTypes.filter\(type=>type!=="METAOBJECT"\)/);assert.equal((ui.match(/standardResourceTypes\.map/g)||[]).length,1);assert.match(ui,/\.\.\.reviewTypes,\.\.\.resourceTypes/);
+  const {service,transactions}=setup();await assert.rejects(service.create('shop',{targetLocale:'en',resourceTypes:['METAOBJECT'],maxItems:1}),/Metaobject manual jobs require one exact selected resource/);assert.equal(transactions(),0);
+  const ui=read('app/routes/app._index.tsx');assert.match(ui,/standardResourceTypes=resourceTypes.filter\(type=>type!=="METAOBJECT"\)/);assert.match(ui,/scopedMetaobject\?\["METAOBJECT"\]:\[\]/);assert.match(ui,/\.\.\.reviewTypes,\.\.\.resourceTypes/);
   const scan=read('app/routes/api.shopify.translatable-resources.ts').split('export async function action(')[1];
   assert.match(scan,/resourceType === "METAOBJECT" \|\| !isShopifyTranslatableResourceType/);
 });

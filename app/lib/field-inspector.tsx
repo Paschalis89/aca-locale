@@ -13,7 +13,7 @@ function languageFlag(locale:string):string {
   return flags[key]??flags[key.split("-")[0]]??"🌐";
 }
 function previewState(value:string,truncated:boolean){
-  const markup=/<[a-z!/]/i.test(value);
+  const markup=/<[a-z!/]/i.test(value)||/^\s*\{\s*"type"\s*:\s*"root"/.test(value);
   // Plain text remains readable even when its bounded preview is truncated.
   const tree=markup&&truncated?null:parseReviewPreview(value);
   return {markup,tree};

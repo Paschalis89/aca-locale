@@ -59,6 +59,23 @@ describe.skipIf(!url)('13D.2 real PostgreSQL, fake provider',()=>{
    expect((await service.get(domain,state.id)).analyses[0].current).toBe(false);
    expect(await db.translationUsageEvent.count({where:{shopId:shop.id,stage:'SEO_OPTIMIZATION'}})).toBe(1);
    expect(await db.translationJob.count({where:{shopId:shop.id}})).toBe(0);
+   const expanded=scan(gid,'d2');
+   const fields=[
+    ['title','SINGLE_LINE_TEXT_FIELD','Titolo'],['short_description','MULTI_LINE_TEXT_FIELD','Descrizione breve'],
+    ['description','RICH_TEXT_FIELD',JSON.stringify({type:'root',children:[{type:'paragraph',children:[{type:'text',value:'Descrizione'}]}]})],
+    ['hero_image','FILE_REFERENCE','gid://shopify/MediaImage/12'],['status','SINGLE_LINE_TEXT_FIELD','ACTIVE'],
+    ['ticketing_type','SINGLE_LINE_TEXT_FIELD','IN_PERSON'],['seo_description','SINGLE_LINE_TEXT_FIELD','Descrizione SEO'],
+   ];
+   expanded.resources[0].content.push(...fields.map(([key,type,value])=>({key,locale:'it',type,value,digest:'d-'+key})));
+   await scanner.sync(domain,expanded);
+   const availability=await jobs.availability(domain,{locale:'en',type:'METAOBJECT',resource:gid,group:'resources'});
+   expect(availability.counts).toMatchObject({available:5,excluded:3});
+   for(const ids of [undefined,[gid,'gid://shopify/Metaobject/101']])await expect(jobs.create(domain,{targetLocale:'en',resourceTypes:['METAOBJECT'],shopifyResourceIds:ids})).rejects.toThrow();
+   const job=await jobs.create(domain,{targetLocale:'en',resourceTypes:['METAOBJECT'],shopifyResourceIds:[gid],maxItems:100});
+   expect(job.totalItems).toBe(5);
+   const admitted=await db.translationJobItem.findMany({where:{jobId:job.id},include:{field:{include:{resource:true}}}});
+   expect(admitted.map(i=>i.field.key).sort()).toEqual(['description','seo_description','seo_title','short_description','title']);
+   expect(admitted.every(i=>i.field.resource.shopId===shop.id&&i.field.resource.shopifyResourceId===gid)).toBe(true);
   }finally{await db.shop.deleteMany({where:{id:{in:shopIds}}});await db.$disconnect();}
  },30000);
 });

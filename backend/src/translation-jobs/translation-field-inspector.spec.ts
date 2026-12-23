@@ -33,13 +33,13 @@ describe('12V.3 exact read-only field inspector',()=>{
   it.each([null,{...state,field:{...state.field,type:'URI'}},{...state,field:{...state.field,key:'handle'}},{...state,status:'EMPTY_SOURCE'}])('rejects missing or technical field',async value=>{
     const {service,findMany}=setup(value);await expect(service.inspectField('shop',scope)).rejects.toThrow();expect(findMany).not.toHaveBeenCalled();
   });
-  it('allows exact read-only metaobject inspector without enabling creation',async()=>{
+  it('allows exact read-only metaobject inspector',async()=>{
     const {service,findFirst}=setup();
     const resource='gid://shopify/Metaobject/123';
     await service.inspectField('shop',{...scope,type:'METAOBJECT',resource});
     expect(findFirst.mock.calls[0][0].where.field.resource).toEqual({shopId:'s',deletedAt:null,resourceType:{in:['METAOBJECT']},shopifyResourceId:{in:[resource]}});
   });
-  it('blocks new manual metaobject jobs before any transaction',async()=>{
-    const {service,db}=setup();await expect(service.create('shop',{targetLocale:'en',resourceTypes:['METAOBJECT'],maxItems:1} as any)).rejects.toThrow('Metaobjects are excluded');expect(db.$transaction).not.toHaveBeenCalled();
+  it('blocks unscoped manual metaobject jobs before any transaction',async()=>{
+    const {service,db}=setup();await expect(service.create('shop',{targetLocale:'en',resourceTypes:['METAOBJECT'],maxItems:1} as any)).rejects.toThrow('Metaobject manual jobs require one exact selected resource');expect(db.$transaction).not.toHaveBeenCalled();
   });
 });

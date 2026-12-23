@@ -89,3 +89,14 @@
   .aca-jx-resource-head-store .aca-sc-resource-actions{justify-self:stretch}
   .aca-jx-resource-head-store .aca-sc-resource-actions>.aca-btn{width:100%;min-width:0}
 }
+
+/* R4.8A.13D.2.2: local, explicitly guided formatting recovery. */
+.aca-html-repair{border:1px solid #e8c890;background:#fffbf2;color:#25364c;border-radius:12px;padding:16px;margin:12px 0;display:grid;gap:12px}
+.aca-html-repair p{margin:0;line-height:1.55}
+.aca-html-repair details{border:1px solid #e5dfd1;background:white;border-radius:8px;padding:12px}
+.aca-html-repair details>*+*{margin-top:12px}
+.aca-html-repair summary{cursor:pointer;color:#143d83;font-weight:700}
+.aca-html-repair textarea{display:block;width:100%;box-sizing:border-box;font:inherit;line-height:1.5;padding:12px;border:1px solid #d5d9de;border-radius:8px}
+.aca-html-repair-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #eee;flex-wrap:wrap}
+.aca-html-repair-row>div{display:grid;gap:4px;flex:1;min-width:0;overflow-wrap:anywhere}
+.aca-html-repair-code{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border-radius:8px;background:#edf3fa}

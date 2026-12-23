@@ -33,8 +33,8 @@ function ResourceFields({scope,resource,it,read,openClaim,openJob,busy}:{scope:s
   const r=state.report;
   const [opened,setOpened]=useState<{id:string;view:"compare"|"jobs"}|null>(null);
   const toggleInspector=(id:string,view:"compare"|"jobs")=>setOpened(old=>old?.id===id&&old.view===view?null:{id,view});
-  const labels={available:text(it,"Da tradurre","Available"),assigned:text(it,"Già assegnato","Assigned"),uri:text(it,"URL escluso","Excluded URL"),translated:text(it,"Tradotto","Translated"),empty:text(it,"Sorgente vuota","Empty source")};
-  const technical=(f:Report["fields"][number])=>f.type==="URI"||f.key==="handle"||f.category==="uri"||f.category==="empty";
+  const labels={available:text(it,"Da tradurre","Available"),assigned:text(it,"Già assegnato","Assigned"),uri:text(it,"URL escluso","Excluded URL"),translated:text(it,"Tradotto","Translated"),empty:text(it,"Sorgente vuota","Empty source"),excluded:text(it,"Campo escluso","Excluded field")};
+  const technical=(f:Report["fields"][number])=>f.type==="URI"||f.key==="handle"||f.category==="uri"||f.category==="empty"||f.category==="excluded";
   const name=(f:Report["fields"][number])=>f.key==="handle"?"URL":r?.type==="ARTICLE"&&["body","body_html"].includes(f.key)?text(it,"Corpo dell'articolo","Article body"):reviewFieldTitle(f.key,it?"it":"en");
   const tech=r?.fields.filter(technical)??[];
   return <div className="aca-sc-fields">
@@ -50,7 +50,7 @@ function ResourceFields({scope,resource,it,read,openClaim,openJob,busy}:{scope:s
           {f.claims.filter(claim=>["APPROVED","VALIDATED","NEEDS_REVIEW"].includes(claim.status)).map((claim,i)=><button type="button" disabled={busy} className="aca-btn" key={claim.id} onClick={()=>openClaim(claim)}>{claimLabel(claim.status,it)}{f.claims.length>1?" #"+(i+1):""} →</button>)}</div>
         {opened?.id===f.id&&<FieldInspector key={f.id+"|"+opened.view} view={opened.view} scope={scope} gid={resource.gid} fieldId={f.id} source={r.source} it={it} read={read} openJob={openJob} busy={busy}/>}
       </div>)}
-      {tech.length>0&&<details className="aca-sc-tech"><summary>{text(it,"Campi tecnici o vuoti in questa pagina","Technical or empty fields on this page")} · {tech.length}</summary>{tech.map(f=><div key={f.id} className="aca-sc-field"><b>{name(f)}</b><small>{f.category==="empty"?labels.empty:text(it,"URL tecnico · non incluso nei lavori","Technical URL · excluded from jobs")}</small></div>)}</details>}</>}
+      {tech.length>0&&<details className="aca-sc-tech"><summary>{text(it,"Campi tecnici o vuoti in questa pagina","Technical or empty fields on this page")} · {tech.length}</summary>{tech.map(f=><div key={f.id} className="aca-sc-field"><b>{name(f)}</b><small>{f.category==="empty"?labels.empty:f.category==="excluded"?text(it,"Campo tecnico o formato non supportato · escluso dai lavori","Technical field or unsupported format · excluded from jobs"):text(it,"URL tecnico · non incluso nei lavori","Technical URL · excluded from jobs")}</small></div>)}</details>}</>}
     <Pager state={state} it={it} busy={busy}/>
   </div>;
 }
@@ -82,7 +82,7 @@ export function StoreContentResults({it,scope,state,read,busy,openClaim,openJob,
   }
   const choose=(group:string)=>{setExpanded(null);setConfirm(false);state.choose(group)};
   const toggle=(resource:Resource)=>{setConfirm(false);setPicked(prev=>toggleContent(prev,resource.gid,titleOf(resource),resource.available))};
-  return <section className="aca-sc-results" aria-label={text(it,"Risultati della scansione","Scan results")}>
+  return <section className={r?.type==="METAOBJECT"&&canCreate?"aca-sc-results aca-13d22-metaobject-job":"aca-sc-results"} aria-label={text(it,"Risultati della scansione","Scan results")}>
     <header className="aca-sc-head"><div><h2>{text(it,"Risultati della scansione","Scan results")}</h2>
       <small>{r? r.source.toUpperCase()+" → "+r.locale.toUpperCase()+" · "+text(it,"Dati registrati e lavori attuali","Recorded scan data and current work"):text(it,"Verifica dei campi registrati","Checking recorded fields")}</small></div>
       <button type="button" className="aca-btn" disabled={locked} onClick={()=>{setPicked({});setConfirm(false);setExpanded(null);state.refresh()}}>{text(it,"Aggiorna disponibilità","Refresh availability")}</button>
@@ -126,7 +126,7 @@ export function StoreContentResults({it,scope,state,read,busy,openClaim,openJob,
             <span style={{width:100*r.translatedText/r.textTotal+"%"}}/><span style={{width:100*c.assigned/r.textTotal+"%"}}/><span style={{width:100*c.available/r.textTotal+"%"}}/></div>}
           <div className="aca-sc-legend"><span>{r.translatedText} {text(it,"tradotti","translated")}</span><span>{c.assigned} {text(it,"già assegnati","assigned")}</span><span>{c.available} {text(it,"disponibili","available")}</span></div>
         </div>
-        <div className="aca-sc-exclusions"><b>{c.uri} {text(it,"URL mancanti esclusi","excluded missing URLs")}</b> · {c.empty} {text(it,"sorgenti vuote","empty sources")}. {text(it,"Non entrano nei lavori.","Not included in jobs.")}</div>
+        <div className="aca-sc-exclusions"><b>{c.uri} {text(it,"URL mancanti esclusi","excluded missing URLs")}</b> · {c.empty} {text(it,"sorgenti vuote","empty sources")}. {!!c.excluded&&<>{c.excluded} {text(it,"campi tecnici o non supportati esclusi","excluded technical or unsupported fields")}. </>}{text(it,"Non entrano nei lavori.","Not included in jobs.")}</div>
         {c.available===0&&<div className="aca-sc-notice success"><div><b>{c.assigned||m.revisionOfTranslated?text(it,"Nessun nuovo lavoro necessario","No new job needed"):r.textTotal?text(it,"Tutti i testi censiti sono tradotti","All recorded texts are translated"):text(it,"Nessun testo traducibile nei dati censiti","No translatable text in recorded data")}</b>
           <small>{c.assigned||m.revisionOfTranslated?text(it,"I campi già assegnati restano nei lavori esistenti.","Assigned fields remain in their existing jobs."):text(it,"Gli URL e le sorgenti vuote non richiedono un lavoro.","URLs and empty sources do not require a job.")}</small></div>
           {!!(c.assigned||m.revisionOfTranslated)&&<button type="button" className="aca-btn" disabled={locked} onClick={()=>choose(c.assigned?"assigned":m.review?"review":m.approved?"approved":"processing")}>{text(it,"Vedi proposte esistenti","View existing proposals")} →</button>}</div>}
@@ -134,7 +134,7 @@ export function StoreContentResults({it,scope,state,read,busy,openClaim,openJob,
         {m.duplicates>0&&<div role="alert" className="aca-sc-notice warning">{m.duplicates} {text(it,"campi con più proposte attive. Controlla i duplicati nei dettagli tecnici.","fields with multiple active proposals. Check duplicates in technical details.")}</div>}
         {!canCreate&&<div className="aca-sc-notice">{text(it,"Per questo tipo di risorsa la creazione manuale del lavoro non è abilitata. Puoi controllare i campi e i lavori esistenti.","Manual job creation is not enabled for this resource type. You can inspect fields and existing jobs.")}</div>}
         <header className="aca-sc-head aca-sc-list-heading"><h3>{text(it,"Contenuti analizzati","Scanned content")}</h3>
-          {canCreate&&c.available>0&&<button className="aca-btn" type="button" disabled={locked} onClick={prepare}>{r.product||r.resource?text(it,"Lavoro per questa risorsa →","Job for this resource →"):text(it,"Lavoro per tutto il tipo →","Job for the entire type →")}</button>}</header>
+          {canCreate&&c.available>0&&<button className="aca-btn" type="button" disabled={locked} onClick={prepare}>{r.product||r.resource?text(it,"Crea lavoro per questa risorsa →","Create job for this resource →"):text(it,"Lavoro per tutto il tipo →","Job for the entire type →")}</button>}</header>
         <div className="aca-sc-tabs" role="group" aria-label={text(it,"Filtra contenuti","Filter content")}>{tabs.map(([value,label,n])=><button type="button" key={value} className="aca-btn" aria-pressed={r.group===value} disabled={locked} onClick={()=>choose(value)}>{label} <b>{n}</b></button>)}</div>
         <details className="aca-sc-tech"><summary>{text(it,"Filtra per singolo campo e stato","Filter individual fields and states")}</summary><div className="aca-sc-tabs">{fieldsTabs.map(([value,label,n])=><button type="button" key={value} className="aca-btn" aria-pressed={r.group===value} disabled={locked} onClick={()=>choose(value)}>{label} · {n}</button>)}</div></details>
         {canCreate&&byContent&&r.resources.some(item=>item.available>0)&&<div className="aca-sc-selection-tools"><button type="button" className="aca-btn" disabled={locked||Object.keys(picked).length>=STORE_MAX_CONTENTS} onClick={()=>{setConfirm(false);setPicked(prev=>r.resources.reduce((acc,item)=>acc[item.gid]?acc:toggleContent(acc,item.gid,titleOf(item),item.available),prev))}}>{text(it,"Seleziona disponibili in questa pagina","Select available on this page")}</button><small>{text(it,"La selezione resta attiva tra le pagine (max 100 contenuti).","Selection persists across pages (max 100 contents).")}</small></div>}

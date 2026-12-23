@@ -17,13 +17,13 @@ type Read = (
   debug?: boolean,
 ) => Promise<any>;
 type Shared = { it: boolean; read: Read };
-type Category = "available" | "uri" | "assigned" | "translated" | "empty";
+type Category = "available" | "uri" | "assigned" | "translated" | "empty" | "excluded";
 type Stage = "processing" | "review" | "approved";
 type Group = Category | Stage | "resources" | "all" | "duplicates" | "resource-fields" | "resources-needs-work" | "resources-assigned" | "resources-complete" | "resources-no-text";
 type Metrics = Record<Category | Stage | "translatedText" | "publishedByAca" | "textTotal" | "revisionOfTranslated" | "duplicates", number>;
 export type ExistingClaim = { id: string; jobId: string; status: string };
 export type Report = {
-  counts: Record<Category, number>;
+  counts: Record<Exclude<Category,"excluded">, number>&{excluded?:number};
   textTotal: number;
   translatedText: number;
   group: Group;
@@ -274,8 +274,8 @@ export function Availability({
     processing:"In elaborazione", review:"Da revisionare", approved:"Approvati", duplicates:"Duplicati attivi", resources:"Per contenuto", all:"Mancanti / da aggiornare" }
     : { available:"New", assigned:"Assigned (missing)", uri:"Excluded URLs", translated:"Translated (all)", empty:"Empty source",
       processing:"Processing", review:"To review", approved:"Approved", duplicates:"Active duplicates", resources:"By content", all:"Missing / outdated" };
-  const reasons = it ? { available:"Pronto per la traduzione", assigned:"Proposta già esistente", uri:"URL escluso", empty:"Nessun testo sorgente", translated:"Traduzione registrata" }
-    : { available:"Ready for translation", assigned:"Existing proposal", uri:"URL excluded", empty:"No source text", translated:"Recorded translation" };
+  const reasons = it ? { available:"Pronto per la traduzione", assigned:"Proposta già esistente", uri:"URL escluso", empty:"Nessun testo sorgente", translated:"Traduzione registrata",excluded:"Campo tecnico o non supportato" }
+    : { available:"Ready for translation", assigned:"Existing proposal", uri:"URL excluded", empty:"No source text", translated:"Recorded translation",excluded:"Technical or unsupported field" };
   const tabs: { key: keyof typeof labels; count: number }[] = [
     {key:"resources",count:totals.total}, {key:"available",count:c.available}, {key:"assigned",count:c.assigned},
     {key:"processing",count:m.processing}, {key:"review",count:m.review}, {key:"approved",count:m.approved},
@@ -312,6 +312,7 @@ export function Availability({
         : (it?"Tutti i campi testuali sono tradotti.":"All text fields are translated.")}</strong>
       <small>{it?`Testi mancanti: ${c.available+c.assigned}. URL mancanti esclusi: ${c.uri}. Sorgenti vuote: ${c.empty}.`:
         `Missing/outdated texts: ${c.available+c.assigned}. Missing excluded URLs: ${c.uri}. Empty sources: ${c.empty}.`}</small>
+      {!!c.excluded&&<small>{c.excluded} {it?"campi tecnici o non supportati esclusi":"technical or unsupported fields excluded"}</small>}
       {m.revisionOfTranslated > 0 && <small>{it?`${m.revisionOfTranslated} testi già tradotti hanno una nuova proposta aperta (non inclusi nei mancanti).`:
         `${m.revisionOfTranslated} translated texts have an open revision (not included in missing fields).`}</small>}
       {m.duplicates > 0 && <small role="alert">{it?`Attenzione: ${m.duplicates} campi hanno più proposte attive per la stessa sorgente. Nessun nuovo duplicato ammesso; apri Duplicati attivi per verificare.`:

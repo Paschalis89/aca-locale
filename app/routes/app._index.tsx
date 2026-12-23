@@ -1,3 +1,4 @@
+import { HtmlFormatRepairPanel } from "../lib/html-format-repair-panel";
 import {ContentIdentity,ContentContextCard,ContentSnippet,ContentPreviewProvider} from "../lib/content-preview";
 import { planManualBatch, batchActive, batchErrorText, type ManualBatchSnapshot, type ManualBatchPreview } from "../lib/theme-manual-batch";
 import { MarketActions, MarketsLocalizationStudio } from "../lib/markets-localization-studio";
@@ -934,7 +935,10 @@ export default function Index() {
     return ()=>{cancelled=true};
   },[activeTab,scannerMode]);
   const showingScan = (!targetedProductScan||!!singleGid)&&scannerResult?.scopeKey===scanKey;
-  const jobKey = !standardResourceTypes.includes(resourceType) || !targetLocale || (targetedProductScan && (!singleGid || resourceType!==scannerResourceType || targetLocale!==scannerLocale))
+  const scopedMetaobject = scannerResourceType==="METAOBJECT"&&targetedProductScan&&!!singleGid;
+  const canCreateScannerJob=standardResourceTypes.includes(scannerResourceType)||scopedMetaobject;
+  const canCreateJobType=standardResourceTypes.includes(resourceType)||(resourceType==="METAOBJECT"&&scopedMetaobject);
+  const jobKey = !canCreateJobType || !targetLocale || (targetedProductScan && (!singleGid || resourceType!==scannerResourceType || targetLocale!==scannerLocale))
     ? null : availabilityKey(resourceType,targetLocale);
   const scanAvailability = useAvailability(activeTab==="scanner" && scannerMode==="STORE" && showingScan ? scanKey : null,apiCall);
   const jobAvailability = useAvailability(activeTab==="jobs" && showCreateJob ? jobKey : null,apiCall);
@@ -944,7 +948,7 @@ export default function Index() {
   useEffect(()=>{setBatchMode("all");setMaxItems(10);},[jobKey]);
   useEffect(()=>{setJobCreationNotice(null);},[jobKey,showCreateJob]);
   const prepareScannedJob = () => {
-    if(!standardResourceTypes.includes(scannerResourceType)||!showingScan)return;
+    if(!canCreateScannerJob||!showingScan)return;
     clearJobDetail();setChooseJobType(false);
     setResourceType(scannerResourceType);
     setTargetLocale(scannerLocale);
@@ -2067,7 +2071,7 @@ export default function Index() {
   };
 
   const createJob = async () => {
-    if(!standardResourceTypes.includes(resourceType))return;
+    if(!canCreateJobType)return;
     const resourceId = targetedProductScan ? singleGid : null;
     if (targetedProductScan && (!resourceId||resourceType!==scannerResourceType||targetLocale!==scannerLocale)) {
       shopify.toast.show(text("Verifica la risorsa e la lingua della scansione singola.","Check the resource and language of the single scan."), { isError: true });
@@ -2131,7 +2135,7 @@ export default function Index() {
   };
 
   const createSelectedScanJob = async (ids:string[],maxItems:number):Promise<{id:string;totalItems:number}> => {
-    if(!standardResourceTypes.includes(scannerResourceType)||storeMutation.current||busyAction||!showingScan||!ids.length||ids.length>100||!Number.isInteger(maxItems)||maxItems<1||maxItems>500||
+    if(!canCreateScannerJob||storeMutation.current||busyAction||!showingScan||!ids.length||ids.length>100||!Number.isInteger(maxItems)||maxItems<1||maxItems>500||
       (targetedProductScan&&(!singleGid||ids.length!==1||ids[0]!==singleGid)))throw new Error("Invalid scan job scope.");
     storeMutation.current=true;setBusyAction("create-scoped-store-job");
     try {
@@ -2770,7 +2774,7 @@ export default function Index() {
           if(!matchesSeoScan(exact,data))throw Error("Invalid exact resource result");
           setScannerResult({summary:exactScanSummary(data),scannedAt:data.scannedAt,scopeKey:scanAvailabilityKey(exact.resourceType,exact.locale,exact.gid)});
           scanAvailability.refresh();
-          if(standardResourceTypes.includes(exact.resourceType)){setResourceType(exact.resourceType);setTargetLocale(exact.locale);}
+          if(standardResourceTypes.includes(exact.resourceType)||exact.resourceType==="METAOBJECT"){setResourceType(exact.resourceType);setTargetLocale(exact.locale);}
         }catch(error){setStoreScanError(text("Scansione singola non riuscita. Controlla identificativo e lingua; nessuna scansione generale è stata avviata.","Single scan failed. Check ID and language; no full scan was started."));throw error;}
       },uiTranslate("Shopify scan completed.",language));}finally{storeMutation.current=false;}
       return;
@@ -3507,7 +3511,7 @@ export default function Index() {
             {showingScan&&scannerResult?.summary&&<>
               {scannerResult.scannedAt&&<div className="aca-ts-note aca-scan-snapshot-note"><strong>{text("Ultima scansione","Latest scan")}: {formatDateTime(scannerResult.scannedAt)}</strong><p>{text("Risultati dell’ultima rilevazione. I lavori e le assegnazioni vengono riletti da ACA; per dati Shopify aggiornati esegui una nuova scansione.","Results of the last scan. Jobs and assignments are reloaded from ACA; run a new scan for current Shopify data.")}</p></div>}
               <StoreContentResults key={scanKey} it={language==="it"} scope={scanKey} state={scanAvailability} read={apiCall}
-                busy={!!busyAction} openClaim={openPlannerClaim} openJob={openInspectorJob} create={createSelectedScanJob} prepare={prepareScannedJob} canCreate={standardResourceTypes.includes(scannerResourceType)}/>
+                busy={!!busyAction} openClaim={openPlannerClaim} openJob={openInspectorJob} create={createSelectedScanJob} prepare={prepareScannedJob} canCreate={canCreateScannerJob}/>
               <details className="aca-sc-tech"><summary>{language==="it"?"Dettagli scansione originale · inclusi URL":"Original scan details · includes URLs"}</summary>
                 <div className="aca-stat-grid-4">
                   <MiniStat label={uiTranslate("Resources",language)} value={String(scannerResult.summary.resources??"—")}/>
@@ -4074,7 +4078,7 @@ export default function Index() {
                       onChange={(event) => setResourceType(event.target.value)}
                       style={inputStyle}
                     >
-                      {standardResourceTypes.map((value) => (
+                      {[...standardResourceTypes,...(scopedMetaobject?["METAOBJECT"]:[])].map((value) => (
                         <option key={value} value={value}>
                           {scannerContentLabel(value,language)}
                         </option>
@@ -4582,6 +4586,7 @@ export default function Index() {
                 {selectedThemeReview.field.expectedTargetDigest?<InfoCallout tone="blue">{language==="it"?"La versione precedente resta pubblicata su Shopify fino alla nuova pubblicazione esplicita.":"The previous version stays live until explicit publication."}</InfoCallout>:null}
                 {selectedThemeReview.draft.status==="PUBLISHING"?<InfoCallout tone="orange">{language==="it"?"Pubblicazione da verificare. Ricarica e verifica su Shopify: non verrà ripetuta una scrittura incerta.":"Publication requires verification. Reload and verify on Shopify; an uncertain write will not be repeated."}</InfoCallout>:null}
                 {themeEditable?<div className="aca-review-history">
+                  <HtmlFormatRepairPanel key={reviewSelection+"|"+editor.value} source={selectedThemeReview.field.sourceValue??""} value={editor.value} it={language==="it"} disabled={!!busyAction||guideDraftDirty||guideDecisions.length>0} onApply={value=>{if(!updateReviewValue(value))return;if(selectedThemeReview)checkThemeGlossary(value,null);else checkReviewValue(value,null);}}/>
                   <Field label={language==="it"?"Testo tema da approvare":"Theme text to approve"}><textarea ref={reviewTextArea} value={editor.value} disabled={Boolean(busyAction)||guideDraftDirty} onChange={event=>updateReviewValue(event.target.value)} style={{...inputStyle,minHeight:140,resize:"vertical"}} maxLength={25000}/></Field>
                   {protectedWarning?<InfoCallout tone="orange">{language==="it"?"Modifica bloccata: mantieni le variabili e i termini protetti presenti.":"Edit blocked: preserve existing variables and protected terms."}</InfoCallout>:null}
                   <Field label={language==="it"?"Nota di revisione (facoltativa)":"Review note (optional)"}><textarea value={editor.note} maxLength={5000} disabled={Boolean(busyAction)} onChange={event=>setReviewEditor({...editor,note:event.target.value})} style={{...inputStyle,minHeight:65,resize:"vertical"}}/></Field>
@@ -4598,7 +4603,7 @@ export default function Index() {
                     <strong>{language==="it"?"Regole applicabili":"Applicable rules"}: {activeThemeCheck.rules.length}</strong>
                     {activeThemeCheck.rules.map((rule,index)=><div key={index}><strong>{rule.sourceTerm}</strong> → {rule.targetTerm??(language==="it"?"Mantieni originale":"Keep original")} · {language==="it"?({PREFERRED_TRANSLATION:"Obbligatoria",DO_NOT_TRANSLATE:"Protetta",FORBIDDEN_TRANSLATION:"Vietata"} as Record<string,string>)[rule.ruleType]??rule.ruleType:rule.ruleType}</div>)}
                     {!activeThemeCheck.rules.length?<p>{language==="it"?"Nessuna regola esatta o variante corrispondente.":"No matching exact rule or variant."}</p>:null}
-                    {activeThemeCheck.validation.issues.map((issue,index)=><p key={index}>{issue.severity} · {issue.message}</p>)}
+                    {activeThemeCheck.validation.issues.map((issue,index)=><p key={index}>{issue.severity} · {language==="it"&&issue.message==="HTML structure was changed during translation."?"La struttura HTML della traduzione non corrisponde all’originale. Ripristina i tag richiesti.":issue.message}</p>)}
                   </div>:null}
                 </div>
                 {selectedThemeReview.field.reviewNote?<p><strong>{language==="it"?"Nota di revisione":"Review note"}:</strong> {selectedThemeReview.field.reviewNote}</p>:null}
@@ -4654,6 +4659,7 @@ export default function Index() {
                 </div></div>:reviewItem.aiReviewedAt?<InfoCallout tone="blue">{text("Nessuna correzione validata disponibile. Puoi mantenere la traduzione o modificarla manualmente.","No validated correction available. You can keep or manually edit the translation.")}</InfoCallout>:null}</div>
                 {manualRevision?<InfoCallout tone="blue">{language==="it"?"Revisione manuale di una traduzione precedente. La nuova versione va approvata e pubblicata separatamente; lo storico resta disponibile.":"Manual revision of a previous translation. The new version must be approved and published separately; history remains available."}</InfoCallout>:null}
                 {canApproveItem?<div className="aca-review-editor">
+                  <HtmlFormatRepairPanel key={reviewSelection+"|"+editor.value} source={reviewItem.sourceValue} value={editor.value} it={language==="it"} disabled={!!busyAction||guideDraftDirty||guideDecisions.length>0} onApply={value=>{if(!updateReviewValue(value))return;if(selectedThemeReview)checkThemeGlossary(value,null);else checkReviewValue(value,null);}}/>
                   <Field label={language==="it"?"Testo da approvare":"Text to approve"}><textarea ref={reviewTextArea} value={editor.value} disabled={Boolean(busyAction)||guideDraftDirty} onChange={event=>updateReviewValue(event.target.value)} style={{...inputStyle,minHeight:140,resize:"vertical"}}/></Field>
                   {protectedWarning?<InfoCallout tone="orange">{language==="it"?"Modifica bloccata: mantieni le variabili e i termini protetti presenti.":"Edit blocked: preserve existing variables and protected terms."}</InfoCallout>:null}
                   <div className="aca-actions"><ActionButton label={language==="it"?"Controlla testo attuale":"Check current text"} actionKey="check-review-value" busyAction={busyAction} onClick={()=>checkReviewValue()} disabled={!editor.value.trim()||guideDraftDirty}/>{currentStandardCheck?<span className="aca-muted-small" role="status">{language==="it"?"Controllo effettuato sul testo nell’editor; nessuna modifica salvata.":"Checked editor text; no changes saved."}</span>:null}</div>

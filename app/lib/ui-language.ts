@@ -665,6 +665,7 @@ const GLOSSARY_LABELS: Record<string,[string,string]> = {
   PLACEHOLDER_MISMATCH: ["Placeholders do not match", "Segnaposto non corrispondenti"],
   URL_MISMATCH: ["URL mismatch", "URL non corrispondenti"],
   EMAIL_MISMATCH: ["Email mismatch", "Email non corrispondenti"],
+  RICH_TEXT_STRUCTURE_MISMATCH: ["Shopify rich text structure mismatch", "Struttura rich text Shopify non corrispondente"],
   HTML_STRUCTURE_MISMATCH: ["HTML structure mismatch", "Struttura HTML non corrispondente"],
   HTML_ESCAPED_MARKUP: ["Escaped HTML detected", "HTML con escape rilevato"],
   HTML_CODE_ONLY: ["HTML contains only code", "HTML contiene solo codice"],

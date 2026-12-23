@@ -1,3 +1,4 @@
+import { isRichTextJson, richTextStructureMatches } from './shopify-rich-text.js';
 import { Injectable } from '@nestjs/common';
 
 import { analyzeGlossaryText, glossaryTermSpans, glossaryRuleMode, glossaryAllowedTargets, glossaryTermMatches, glossaryVisibleText, decodeGlossaryEntity, glossaryRequirementKey } from '../glossary/glossary-rule.utils.js';
@@ -40,6 +41,9 @@ export class TranslationValidatorService {
       return this.result(issues);
     }
 
+    if (isRichTextJson(source,input.contentType) && !richTextStructureMatches(source,translated)) {
+      issues.push({code:'RICH_TEXT_STRUCTURE_MISMATCH',severity:'ERROR',message:'Shopify rich text JSON structure was changed during translation.'});
+    }
     this.validateLiquid(source, translated, issues);
 
     this.validatePlaceholders(source, translated, issues);
@@ -48,7 +52,7 @@ export class TranslationValidatorService {
 
     this.validateEmails(source, translated, issues);
 
-    if (input.contentType?.toUpperCase() === 'HTML') {
+    if (input.contentType?.toUpperCase() === 'HTML' || (input.resourceType==='METAOBJECT' && input.contentType?.toUpperCase()==='RICH_TEXT_FIELD' && /^\s*</.test(source))) {
       for (const problem of inspectShopifyHtml(source, { source: true })) {
         issues.push({ code: problem.code, severity: 'ERROR', message: `Source: ${problem.message}` });
       }

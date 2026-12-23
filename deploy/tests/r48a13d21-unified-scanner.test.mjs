@@ -25,7 +25,7 @@ test('13D.2.1 no broad fallback, matching persisted scope before showing normal 
 test('13D.2.1 exact job scopes are preserved and restricted resources stay read only',()=>{
  assert.match(ui,/shopifyResourceIds:\[resourceId\]/);
  assert.match(ui,/targetedProductScan&&\(!singleGid\|\|ids.length!==1\|\|ids\[0\]!==singleGid\)/);
- assert.match(ui,/canCreate=\{standardResourceTypes.includes\(scannerResourceType\)\}/);
+ assert.match(ui,/canCreate=\{canCreateScannerJob\}/);
  assert.match(results,/if\(!canCreate\|\|lock.current/);
  assert.match(results,/canCreate&&<input type="checkbox"/);
  assert.match(results,/canCreate&&c.available>0/);

@@ -1,3 +1,4 @@
+import { metaobjectJobFieldEligible } from './metaobject-job-fields.js';
 import {isSeoScanResource} from '../translation-scanner/seo-resource-scope.js';
 import {
   BadRequestException,
@@ -20,6 +21,8 @@ type TranslationCandidateState = {
     id: string;
     sourceValue: string;
     sourceDigest: string;
+    key?: string;
+    type?: string;
     sourceLocale?: string;
     resource?: { resourceType: string; shopifyResourceId: string };
   };
@@ -69,23 +72,24 @@ export class TranslationJobsService {
       const field = this.fieldScope(shop.id, source, [type], product, resource ? [resource] : undefined);
       const where = { targetLocale: locale, field };
       // One consistent read of all scanned field signatures, without body/translation values.
-      const states = await tx.translationState.findMany({
+      const rawStates = await tx.translationState.findMany({
         where,
-        select: { status: true, field: { select: { id: true, key: true, sourceDigest: true, type: true,
+        select: { status: true, field: { select: { id: true, key: true, sourceDigest: true, type: true, ...(type==='METAOBJECT'?{sourceValue:true}:{}),
           resource: { select: { shopifyResourceId: true } } } } },
         orderBy: [{ updatedAt: 'asc' }, { fieldId: 'asc' }],
       });
-      const texts = states.filter(s => s.field.type !== 'URI' && ['MISSING','OUTDATED'].includes(s.status));
+      const states = rawStates.map(s => ({...s, field:{...s.field,translationExcluded:type==='METAOBJECT' && s.status!=='EMPTY_SOURCE' && !metaobjectJobFieldEligible(s.field)}}));
+      const texts = states.filter(s => !s.field.translationExcluded && s.field.type !== 'URI' && ['MISSING','OUTDATED'].includes(s.status));
       const claims = await this.findSnapshotClaims(tx, shop.id, locale,
         states.filter(s => s.field.type !== 'URI').map(s => s.field.id), true);
       const available = new Set((await this.filterUnclaimedSnapshots(tx, shop.id, locale, texts, claims))
         .map(row => row.field.id));
       const plan = buildScanPlanner(states, claims, available);
       const m = plan.metrics;
-      const counts = { available: m.available, assigned: m.assigned, uri: m.uri, translated: m.translated, empty: m.empty };
+      const counts = { available: m.available, assigned: m.assigned, uri: m.uri, translated: m.translated, empty: m.empty, ...(type==='METAOBJECT'?{excluded:m.excluded}:{}) };
       const byContent = isResourceGroup(group);
       const contentRows = byContent ? filterResourceGroup(plan.resources, group) : [];
-      const matching = plan.fields.filter(f => group === 'resource-fields' ? true : group === 'all' ? ['available','assigned','uri'].includes(f.category)
+      const matching = plan.fields.filter(f => group === 'resource-fields' ? true : group === 'all' ? ['available','assigned','uri','excluded'].includes(f.category)
         : group === 'duplicates' ? f.duplicate : f.category === group || f.stage === group);
       const total = byContent ? contentRows.length : matching.length;
       const size = 10;
@@ -204,9 +208,7 @@ export class TranslationJobsService {
       ),
     );
 
-    if (!internalAutomation && resourceTypes.includes('METAOBJECT')) {
-      throw new BadRequestException('Metaobjects are excluded from new manual translation jobs.');
-    }
+
 
     // A targeted job must be restricted to one canonical Shopify Product GID.
     // Validate before acquiring a DB transaction/lock to prevent a malformed
@@ -230,6 +232,10 @@ export class TranslationJobsService {
       if (internalAutomation && selectedIds) throw new Error('Selection not allowed for automation.');
     } catch {
       throw new BadRequestException('Invalid selected Shopify content scope.');
+    }
+    const manualMetaobject = !internalAutomation && resourceTypes.includes('METAOBJECT');
+    if (manualMetaobject && (resourceTypes.length!==1 || selectedIds?.length!==1)) {
+      throw new BadRequestException('Metaobject manual jobs require one exact selected resource.');
     }
     const maxItems = body.maxItems ?? 100;
 
@@ -262,6 +268,8 @@ export class TranslationJobsService {
               id: true,
 
               sourceLocale: true,
+              key: true,
+              type: true,
 
               sourceValue: true,
 
@@ -294,11 +302,12 @@ export class TranslationJobsService {
 
       })) as TranslationCandidateState[];
 
+      const candidates = manualMetaobject ? states.filter(state=>metaobjectJobFieldEligible(state.field)) : states;
       let eligibleStates = await this.filterUnclaimedSnapshots(
         tx,
         shop.id,
         targetLocale,
-        states,
+        candidates,
       );
       if (internalAutomation) {
         // lockTranslationScope above serializes admissions for this shop/locale.
@@ -339,13 +348,13 @@ export class TranslationJobsService {
           },
         });
         throw new BadRequestException({
-          code: states.length > 0
+          code: candidates.length > 0
             ? 'TRANSLATION_FIELDS_ALREADY_ASSIGNED'
             : 'NO_ELIGIBLE_TRANSLATION_FIELDS',
-          message: states.length > 0
+          message: candidates.length > 0
             ? 'Eligible translation fields are already assigned to existing jobs.'
             : 'No eligible MISSING or OUTDATED translatable text fields are available.',
-          blockedCount: states.length,
+          blockedCount: candidates.length,
           excludedUriCount,
         });
       }

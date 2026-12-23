@@ -154,3 +154,17 @@ describe('13C.1 quota fallback consent',()=>{
     if(!allowed) expect(prisma.translationJobItem.updateMany).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({status:'FAILED',errorMessage:expect.stringContaining('DEEPL_QUOTA_EXCEEDED')})}));
   });
 });
+
+it('13D.2.2 translates rich text leaves and stores reconstructed Shopify JSON',async()=>{
+  const rich=JSON.stringify({type:'root',children:[{type:'paragraph',children:[{type:'text',value:'Ceramica dipinta',bold:true}]}]});
+  const resultValue=JSON.stringify({type:'root',children:[{type:'paragraph',children:[{type:'text',value:'Painted ceramics',bold:true}]}]});
+  const job={id:'job',shopId:'shop',sourceLocale:'it',targetLocale:'en',status:'QUEUED',provider:'OPENAI',model:'fake',startedAt:null,items:[{id:'item',status:'PENDING',sourceValue:rich,field:{key:'description',type:'RICH_TEXT_FIELD',sourceLocale:'it',resource:{resourceType:'METAOBJECT',shopifyResourceId:'gid://shopify/Metaobject/1'}}}]};
+  const prisma={translationJob:{findFirst:vi.fn().mockResolvedValue(job),findUnique:vi.fn().mockResolvedValue({status:'RUNNING'}),updateMany:vi.fn().mockResolvedValue({count:1}),update:vi.fn().mockResolvedValue(job)},
+    translationJobItem:{updateMany:vi.fn().mockResolvedValue({count:1})},usagePricingProfile:{findUnique:vi.fn().mockResolvedValue(null)},translationUsageEvent:{create:vi.fn().mockResolvedValue({})}};
+  const adapter={translate:vi.fn().mockResolvedValue({text:'<p>Painted ceramics</p>',provider:'OPENAI',model:'fake',inputTokens:10,outputTokens:5})};
+  const {TranslationValidatorService}=await import('../translation-validation/translation-validator.service.js');
+  const service=new TranslationExecutorService(prisma as any,{getProvider:()=>adapter} as any,new TranslationValidatorService(),{resolveRulesForText:async()=>[]} as any);
+  await service.execute('shop.myshopify.com','job');
+  expect(adapter.translate).toHaveBeenCalledWith(expect.objectContaining({text:'<p>Ceramica dipinta</p>',contentType:'HTML'}));
+  expect(prisma.translationJobItem.updateMany).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({translatedValue:resultValue,status:'VALIDATED'})}));
+});

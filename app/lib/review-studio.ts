@@ -17,6 +17,24 @@ export function decodePreviewEntities(value: string) {
  * Unsupported/malformed markup is shown as escaped source, never partially interpreted. */
 export function parseReviewPreview(value: string): PreviewNode[] | null {
   if (value.length > 100_000) return null;
+  if (/^\s*\{\s*"type"\s*:\s*"root"/.test(value)) {
+    try {
+      const parsed=JSON.parse(value);let count=0;
+      function rich(n:any,depth:number):PreviewNode {
+        if(++count>500||depth>32||!n||typeof n!=="object")throw Error();
+        if(n.type==="text"&&typeof n.value==="string"){
+          let result:PreviewNode=n.value;
+          if(n.bold===true)result={tag:"strong",children:[result]};
+          if(n.italic===true)result={tag:"em",children:[result]};
+          return result;
+        }
+        const tag=({root:"div",paragraph:"p",heading:"h3",list:n.listType==="ordered"?"ol":"ul","list-item":"li",link:"a"} as Record<string,string>)[n.type];
+        if(!tag||!tags.has(tag)||!Array.isArray(n.children))throw Error();
+        return {tag,children:n.children.map((c:any)=>rich(c,depth+1))};
+      }
+      return [rich(parsed,0)];
+    }catch{return null;}
+  }
   if (!/<[a-z!/]/i.test(value)) return [decodePreviewEntities(value)];
   const root: PreviewNode[] = [];
   const stack: {tag:string; children:PreviewNode[]}[] = [{ tag:"", children:root }];
@@ -77,7 +95,7 @@ export function reviewExcerpt(value: string, limit = 110): string {
 export function reviewFieldTitle(key: string | undefined, language: "it" | "en") {
   const labels: Record<string,[string,string]> = {
     title:["Titolo","Title"], body_html:["Descrizione","Description"], summary_html:["Sommario","Summary"],
-    meta_title:["Titolo SEO","SEO title"], meta_description:["Descrizione SEO","SEO description"],
+    short_description:["Descrizione breve","Short description"], seo_title:["Titolo SEO","SEO title"], seo_description:["Descrizione SEO","SEO description"], hero_image:["Immagine principale","Hero image"], status:["Stato","Status"], ticketing_type:["Tipo di biglietteria","Ticketing type"], meta_title:["Titolo SEO","SEO title"], meta_description:["Descrizione SEO","SEO description"],
     product_type:["Tipo prodotto","Product type"], handle:["Handle","Handle"],
   };
   return labels[key ?? ""]?.[language === "it" ? 0 : 1] ?? (key?.includes(".") ? (language==="it"?"Campo del tema":"Theme field") : key || (language==="it"?"Campo traduzione":"Translation field"));

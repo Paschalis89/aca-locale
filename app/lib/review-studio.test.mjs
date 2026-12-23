@@ -43,3 +43,8 @@ test('diff is presentation only, retains original strings',()=>{
   assert.equal(result.prefix+result.changed+result.suffix,'hand-painted ceramics');
   assert.equal(result.changed,'-');
 });
+test('13D.2.2 Shopify rich text preview renders text and formatting, never metadata or live links',()=>{
+  const rich=JSON.stringify({type:'root',children:[{type:'paragraph',children:[{type:'text',value:'Ceramica',bold:true},{type:'link',url:'javascript:alert(1)',children:[{type:'text',value:'Scopri'}]}]}]});
+  assert.deepEqual(parseReviewPreview(rich),[{tag:'div',children:[{tag:'p',children:[{tag:'strong',children:['Ceramica']},{tag:'a',children:['Scopri']}]}]}]);
+  assert.equal(parseReviewPreview('{"type":"root","children":[{"type":"script"}]}'),null);
+});

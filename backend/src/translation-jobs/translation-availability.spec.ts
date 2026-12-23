@@ -132,4 +132,18 @@ describe('12P · smart availability', () => {
       await expect(service.availability('shop',invalid)).rejects.toThrow('Invalid availability scope');
     }
   });
+  it('13D.2.2 reports only editorial metaobject texts as available',async()=>{
+    const gid='gid://shopify/Metaobject/123';
+    const rows=['title','short_description','description','seo_title','seo_description','hero_image','status','ticketing_type'].map(key=>({
+      status:'MISSING',field:{id:key,sourceDigest:'current',key,type:'SINGLE_LINE_TEXT_FIELD',sourceValue:'Testo',
+        resource:{shopifyResourceId:gid}}
+    }));
+    const {service,states}=setup(rows);
+    const report=await service.availability('shop',{locale:'en',type:'METAOBJECT',resource:gid,group:'resource-fields'});
+    expect(report.counts).toMatchObject({available:5,excluded:3});
+    expect(report.textTotal).toBe(5);
+    expect(report.fields.filter(f=>f.category==='excluded').map(f=>f.key)).toEqual(['hero_image','status','ticketing_type']);
+    expect(states.mock.calls[0][0].where.field.resource).toMatchObject({shopId:'s',shopifyResourceId:{in:[gid]}});
+  });
+
 });

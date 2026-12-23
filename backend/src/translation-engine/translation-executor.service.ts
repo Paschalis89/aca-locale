@@ -1,3 +1,4 @@
+import { isRichTextJson, richTextProjection, restoreRichTextProjection } from '../translation-validation/shopify-rich-text.js';
 import { DeepLQuotaExceededError } from './deepl-translation.service.js';
 import {
   BadRequestException,
@@ -237,6 +238,9 @@ export class TranslationExecutorService {
             )
           : [];
 
+        const richJson=item.field.resource.resourceType==='METAOBJECT' && isRichTextJson(item.sourceValue,item.field.type);
+        const providerText=richJson?richTextProjection(item.sourceValue):item.sourceValue;
+        const providerContentType=richJson || (item.field.resource.resourceType==='METAOBJECT' && item.field.type==='RICH_TEXT_FIELD' && /^\s*</.test(item.sourceValue))?'HTML':item.field.type;
         let result: TranslationProviderResult;
 
         let primaryError: string | null = null;
@@ -245,13 +249,13 @@ export class TranslationExecutorService {
 
         try {
           result = await primaryAdapter.translate({
-            text: item.sourceValue,
+            text: providerText,
 
             sourceLocale: job.sourceLocale,
 
             targetLocale: job.targetLocale,
 
-            contentType: item.field.type,
+            contentType: providerContentType,
 
             resourceType: item.field.resource.resourceType,
 
@@ -329,13 +333,13 @@ export class TranslationExecutorService {
 
           try {
             result = await fallbackAdapter.translate({
-              text: item.sourceValue,
+              text: providerText,
 
               sourceLocale: job.sourceLocale,
 
               targetLocale: job.targetLocale,
 
-              contentType: item.field.type,
+              contentType: providerContentType,
 
               resourceType: item.field.resource.resourceType,
 
@@ -417,6 +421,7 @@ export class TranslationExecutorService {
 
         outputTokens += result.outputTokens ?? 0;
 
+        if(richJson)result={...result,text:restoreRichTextProjection(item.sourceValue,result.text)};
         const validation = this.validator.validate({
           sourceValue: item.sourceValue,
 

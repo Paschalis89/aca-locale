@@ -1,17 +1,17 @@
 /** Planner metadata only: no translation bodies, provider calls or mutations. */
 export type PlannerState = {
   status: string;
-  field: { id: string; key: string; type: string; sourceDigest: string;
+  field: { id: string; key: string; type: string; sourceDigest: string; translationExcluded?: boolean;
     resource: { shopifyResourceId: string } };
 };
 export type PlannerClaim = { id: string; jobId: string; fieldId: string; sourceDigest: string; status: string };
-export const plannerGroups = ['resources', 'all', 'available', 'assigned', 'uri', 'translated', 'empty',
+export const plannerGroups = ['resources', 'all', 'available', 'assigned', 'uri', 'translated', 'empty', 'excluded',
   'processing', 'review', 'approved', 'duplicates', 'resource-fields',
   'resources-needs-work', 'resources-assigned', 'resources-complete', 'resources-no-text'] as const;
-type Category = 'available' | 'assigned' | 'uri' | 'translated' | 'empty';
+type Category = 'available' | 'assigned' | 'uri' | 'translated' | 'empty' | 'excluded';
 type Stage = 'processing' | 'review' | 'approved';
 type Metrics = Record<Category | Stage | 'translatedText' | 'publishedByAca' | 'textTotal' | 'revisionOfTranslated' | 'duplicates', number>;
-const zero = (): Metrics => ({ available: 0, assigned: 0, uri: 0, translated: 0, empty: 0,
+const zero = (): Metrics => ({ available: 0, assigned: 0, uri: 0, translated: 0, empty: 0, excluded: 0,
   processing: 0, review: 0, approved: 0, translatedText: 0, publishedByAca: 0, textTotal: 0,
   revisionOfTranslated: 0, duplicates: 0 });
 
@@ -40,9 +40,9 @@ export function buildScanPlanner(states: PlannerState[], claims: PlannerClaim[],
     const matches = allClaims.get(snapshotKey(field.id, field.sourceDigest)) ?? [];
     const active = matches.filter(c => claimStage(c.status) !== null)
       .sort((a,b) => stages[claimStage(a.status)!] - stages[claimStage(b.status)!] || a.id.localeCompare(b.id));
-    const text = field.type !== 'URI';
+    const text = field.type !== 'URI' && !field.translationExcluded;
     const stage = text && active.length ? claimStage(active[0].status) : null;
-    const category: Category = status === 'EMPTY_SOURCE' ? 'empty' : status === 'TRANSLATED' ? 'translated'
+    const category: Category = status === 'EMPTY_SOURCE' ? 'empty' : field.translationExcluded ? 'excluded' : status === 'TRANSLATED' ? 'translated'
       : !text ? 'uri' : availableIds.has(field.id) ? 'available' : 'assigned';
     const resource = byResource.get(gid) ?? zero();
     byResource.set(gid, resource);
