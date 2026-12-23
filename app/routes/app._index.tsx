@@ -3425,11 +3425,11 @@ export default function Index() {
       <div className="aca-workspace-frame">
         <WorkspaceNavigation page={workspacePage} language={language} pending={(reviewPendingCount ?? reviewQueue.length) + themeDrafts.reduce((sum, draft) => sum + draft.selectedFields.filter(field => field.itemStatus === "NEEDS_REVIEW").length, 0)} disabled={navigationLocked} onNavigate={navigateWorkspace}/>
         <div className="aca-workspace-body">
-          <WorkspaceHeading page={workspacePage} language={language} actions={contextualActions}>
+          {activeTab!=="seo"&&<WorkspaceHeading page={workspacePage} language={language} actions={contextualActions}>
             {activeTab==="automations"&&<button type="button" className="aca-btn" disabled={automationMonitorLoading||automationBusy} onClick={async()=>{if(await askProjectConfirmation(text("Aggiorna dati","Refresh data"),text("Le modifiche non salvate saranno perse.","Unsaved changes will be lost."),text("Ricarica","Reload"))){void loadAutomationMonitor();void loadAutomationPolicy();}}}>{text("Aggiorna dati","Refresh data")}</button>}
             {activeTab==="markets"&&<MarketActions language={language} loading={marketsLoading} syncing={busyAction==="sync-shopify"} disabled={Boolean(busyAction)} refresh={()=>void loadMarketSnapshot()} sync={()=>void syncShopifyConfiguration()}/>}
             {activeTab==="review"&&editorDirty&&<span className="aca-muted-small" role="status">{text("Modifiche non salvate: puoi navigare confermando l’uscita.","Unsaved changes: you can navigate by confirming exit.")}</span>}
-          </WorkspaceHeading>
+          </WorkspaceHeading>}
       <main className="aca-main">
         {projectConfirmation?<ReviewConfirmDialog confirmation={projectConfirmation} language={language} onCancel={()=>closeProjectConfirmation(false)} onConfirm={()=>void projectConfirmation.confirm()}/>:null}
         {activeTab === "overview" ? (

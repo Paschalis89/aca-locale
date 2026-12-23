@@ -20,7 +20,7 @@ test('13D.1 has actionable overview, grouped contents and local laboratory',()=>
 test('13D.1 discloses sample limitations and does not fetch or fabricate SEO metrics',()=>{
  assert.match(ui,/recordedDateRange\(rows\)/);
  assert.match(ui,/snapshot\?\.truncated/);
- assert.match(ui,/Non è una verifica del sito live/);
+ assert.match(ui,/non una verifica del sito pubblico/);
  assert.match(ui,/Non verifica indicizzazione, canonical, hreflang/);
  assert.match(ui,/controller.abort\(\)/);
  assert.match(ui,/ScanLoading/);

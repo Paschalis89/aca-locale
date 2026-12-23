@@ -88,15 +88,22 @@ export function SeoStudio({language,read,onScan,onReview,confirm}:Props){
     setFilters(next);setPage(Math.max(1,Math.floor(pos/PAGE)+1));setSelectedId(r.id);setTab("content");
   };
   const scopeHelp=<details className="seo-studio-panel"><summary>{t("Come leggere i controlli SEO","How to read SEO checks")}</summary><ul><li>{t("Le lunghezze sono riferimenti editoriali, non requisiti di Google; cambiano anche in base alla lingua.","Lengths are editorial guidance, not Google requirements; they also vary by language.")}</li><li>{t("URL localizzati: facoltativi. Modificare gli indirizzi può richiedere verifiche dei redirect.","Localized URLs are optional. Changing addresses may require redirect checks.")}</li><li>{t("ALT: si controlla il testo, non l’immagine. I campi con sorgente vuota non sono valutati; potrebbero avere un fallback.","ALT checks text, not the image. Empty source fields are not evaluated; fallback text may exist.")}</li></ul><small>{t("Non verifica indicizzazione, canonical, hreflang, disponibilità Markets, posizionamento o qualità semantica. I dati sono locali, non il sito live.","Does not check indexing, canonical, hreflang, Markets availability, ranking or semantic quality. Data is local, not the live site.")}</small></details>;
-  return <section className="aca-seo-studio" aria-label="International SEO Studio">
+  return <section className="aca-seo-studio" aria-label={t("SEO internazionale","International SEO")}>
     <style>{studioCss}</style>
-    <div className="aca-13d1-seo-header seo-studio-panel">
-      <div className="seo-studio-intro"><div><h2>{t("Studio SEO","SEO Studio")}</h2><p>{t("Individua le priorità e ottimizza i contenuti per lingua.","Find priorities and optimize content by language.")}</p></div>
+    <div className="aca-13d1-seo-header aca-13d41-seo-header seo-studio-panel">
+      <div className="seo-studio-intro"><div><h1>{t("SEO internazionale","International SEO")}</h1><p>{t("Individua le priorità e ottimizza i contenuti per lingua.","Find priorities and optimize content by language.")}</p></div>
         <div className="seo-header-actions"><label>{t("Lingua di destinazione","Target language")}<select style={input} value={activeLocale} disabled={loading||!knownLocales.length} onChange={e=>{setLoading(true);setLocale(e.target.value);}}>{!activeLocale&&<option value="">{t("Selezione automatica","Automatic selection")}</option>}{[...new Set([...knownLocales,...(activeLocale?[activeLocale]:[])])].map(l=><option key={l} value={l}>{fmt(l,language)} ({l})</option>)}</select></label><button className="aca-btn" onClick={()=>{setLoading(true);setRefresh(n=>n+1);}} disabled={loading}>{t("↻ Aggiorna dati","↻ Refresh data")}</button></div>
       </div>
       <nav className="seo-nav" aria-label={t("Sezioni SEO","SEO sections")}>{([["overview","Panoramica","Overview"],["content","Contenuti SEO","SEO content"],["audit","Audit tecnico","Technical audit"],["keywords","Keyword e strategia","Keywords and strategy"],["lab","Laboratorio SEO","SEO draft checker"]] as const).map(([v,a,b])=><button key={v} className={tab===v?"active":""} aria-pressed={tab===v} onClick={()=>setTab(v)}>{t(a,b)}</button>)}</nav>
     </div>
-    {tab!=="audit"&&<div className="seo-studio-scope"><div><strong>{t("Dati delle scansioni registrate · sola lettura","Recorded scan data · read only")}</strong><p>{ready&&dates?t("Rilevazioni: ","Records: ")+date(dates.first,language)+(dates.first!==dates.last?" – "+date(dates.last,language):""):t("Non è una verifica del sito live.","Not a live site audit.")}{ready&&dates&&t(" · Non è una verifica del sito live."," · Not a live site audit.")}</p></div><button className="aca-btn" onClick={()=>onScan()}>{t("Vai a Scansione","Go to Scan")} →</button></div>}
+    {tab!=="audit"&&<div className="seo-studio-scope aca-13d41-seo-source">
+      <div className="seo-source-copy">
+        <strong>{t("Dati acquisiti da Shopify Admin","Data collected from Shopify Admin")}</strong>
+        <p>{loading?t("Caricamento delle rilevazioni salvate…","Loading saved observations…"):error?t("Rilevazioni non disponibili.","Observations unavailable."):ready&&dates?(dates.first===dates.last?t("Campi rilevati il ","Fields recorded on ")+date(dates.first,language):t("Campi rilevati dal ","Fields recorded from ")+date(dates.first,language)+t(" al "," to ")+date(dates.last,language)):t("Nessuna rilevazione SEO salvata per questa lingua.","No saved SEO observations for this language.")}</p>
+        <p>{t("Sono i dati salvati dalle scansioni, non una verifica del sito pubblico. Restano utilizzabili anche con il negozio protetto da password.","These are saved scan data, not a public-site check. They remain usable even when the store is password-protected.")}</p>
+      </div>
+      <button className="aca-btn" onClick={()=>onScan()}>{t("Vai a Scansione","Go to Scan")} →</button>
+    </div>}
     {snapshot?.truncated&&<div className="seo-studio-warning" role="status">{t("Campione parziale: raggiunto il limite di "+snapshot.limit+" campi candidati più recenti per lingua. Conteggi e duplicati riguardano solo questo campione.","Partial sample: limit of "+snapshot.limit+" latest candidate fields per language reached. Counts and duplicates refer only to this sample.")}</div>}
     {loading?<ScanLoading it={it} title={t("Caricamento dei dati SEO…","Loading SEO data…")}/>:error?<div className="seo-studio-warning" role="alert">{t("Impossibile caricare i dati SEO. Premi Aggiorna dati per riprovare.","Could not load SEO data. Press Refresh data to retry.")}</div>:null}
     {ready&&tab!=="lab"&&tab!=="audit"&&tab!=="keywords"&&rows.length===0&&<div className="seo-studio-panel"><div className="seo-studio-empty">{t("Nessun campo SEO registrato per questa lingua. Esegui una scansione Shopify.","No SEO fields recorded for this language. Run a Shopify scan.")}</div><button className="aca-btn" onClick={()=>onScan()}>{t("Apri scansione","Open scan")}</button></div>}
@@ -196,7 +203,13 @@ const studioCss=`
 @media(max-width:620px){.seo-studio-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.seo-studio-filters,.seo-studio-compare{grid-template-columns:1fr}.seo-studio-row{flex-direction:column}.seo-row-meta{justify-items:start;text-align:left}}
 
 .aca-seo-studio button:focus-visible,.aca-seo-studio select:focus-visible,.aca-seo-studio input:focus-visible{outline:2px solid #2556a5;outline-offset:2px}
-.aca-13d1-seo-header{padding-bottom:0;background:linear-gradient(115deg,#fff 40%,#edf5f8)}
+.aca-13d1-seo-header{padding-bottom:0;background:#fff}
+.aca-13d41-seo-header .seo-studio-intro h1{font-size:23px;margin:0;color:#153b80}
+.aca-13d41-seo-header .seo-studio-intro p{margin:5px 0 0}
+.aca-13d41-seo-source .seo-source-copy{flex:1;min-width:0;line-height:1.55;overflow-wrap:anywhere}
+.aca-13d41-seo-source .seo-source-copy strong{font-size:13px}
+.aca-13d41-seo-source .seo-source-copy p+p{margin-top:5px}
+@media(max-width:620px){.aca-13d41-seo-source .seo-source-copy{flex-basis:100%}}
 .seo-studio-intro h2{font-size:23px;margin:0;color:#153b80}.seo-header-actions{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.seo-header-actions label{display:grid;gap:5px;font-size:12px;font-weight:650;min-width:175px}
 .seo-nav{display:flex;gap:20px;flex-wrap:wrap;border-top:1px solid #e6e9ed}.seo-nav button{background:none;border:0;border-bottom:3px solid transparent;color:#607185;font:inherit;font-size:13px;font-weight:650;padding:13px 2px 11px;cursor:pointer}.seo-nav button.active{border-color:#19448d;color:#19448d}
 .seo-studio-scope{justify-content:space-between}.seo-studio-scope p{margin:4px 0 0;color:#647487}

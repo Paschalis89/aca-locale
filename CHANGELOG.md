@@ -1,3 +1,9 @@
+## R4.8A.13D.4.1 — International SEO visual polish
+
+- One SEO heading and integrated language toolbar/navigation; explain saved scan date ranges and the distinction between Admin data and password-protected public-page audits.
+- Full-width action-plan cards, separate analysis and recommended action blocks, localized history labels; retain the responsive two-column cluster/opportunity section.
+- Frontend only; no new dependencies, migrations, provider calls, or change to workflow and publication.
+
 ## R4.8A.13D.4 — International Keyword & SEO Strategy Studio
 
 - Local keyword mapping per exact resource, target language, country and optional registered Shopify market; manually approved primary, secondary, variant and long-tail keywords, classified by intent.
