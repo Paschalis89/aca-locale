@@ -843,6 +843,7 @@ export class TranslationJobsService {
           { jobId: search },
           { sourceValue: { contains: search, mode: 'insensitive' } },
           { translatedValue: { contains: search, mode: 'insensitive' } },
+          { approvedValue: { contains: search, mode: 'insensitive' } },
           { field: { key: { contains: search, mode: 'insensitive' } } },
           { field: { resource: { shopifyResourceId: { contains: search, mode: 'insensitive' } } } },
           { field: { resource: { fields: { some: { key: 'title', deletedAt: null, sourceValue: { contains: search, mode: 'insensitive' } } } } } },

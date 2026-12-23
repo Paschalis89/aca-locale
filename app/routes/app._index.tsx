@@ -1,3 +1,4 @@
+import {ContentIdentity,ContentContextCard,ContentSnippet,ContentPreviewProvider} from "../lib/content-preview";
 import { planThemeBatch, executeThemeBatch, type ThemeBatchResult } from "../lib/theme-translation-batch";
 import { MarketActions, MarketsLocalizationStudio } from "../lib/markets-localization-studio";
 import { AutomationHistory, OriginBadge } from "../lib/automation-studio";
@@ -2985,7 +2986,7 @@ export default function Index() {
     setActiveTab(page);
   };
   const text=(it:string,en:string)=>language==="it"?it:en;
-  type StudioRow = PublicationTarget & { title:string; fieldTitle:string; sourceLocale:string; source:string; value:string;
+  type StudioRow = PublicationTarget & { title:string; fieldTitle:string; sourceLocale:string; source:string; value:string; proposal?:string|null;
     date?:string|null; themeId?:string; version:string; note?:string|null; approvedAt?:string|null;
     audit?:string; historical?:boolean; claim?:boolean; actor:Actor; approval:Actor|null; publication:Actor|null };
   const publicationRows: StudioRow[] = workspacePage==="publish" ? [
@@ -3002,7 +3003,7 @@ export default function Index() {
     ...standardReviewEntries.map(({job,item}):StudioRow=>({
       id:standardKey(item.id),kind:"STANDARD",workId:job.id,field:item.field?.key??"",resourceId:item.field?.resource?.shopifyResourceId??"",
       locale:job.targetLocale,sourceLocale:job.sourceLocale,title:reviewResourceTitle(item,language),fieldTitle:reviewFieldTitle(item.field?.key,language),
-      actor:jobCreationOrigin(job.origin,job.automationKey) as Actor,approval:approvalActor(item),publication:publicationActor(item),status:item.status,source:item.sourceValue,value:item.approvedValue??"",
+      actor:jobCreationOrigin(job.origin,job.automationKey) as Actor,approval:approvalActor(item),publication:publicationActor(item),status:item.status,source:item.sourceValue,value:item.approvedValue??"",proposal:item.translatedValue,
       version:JSON.stringify([item.id,item.approvedAt??null,item.approvedValue??""]),date:item.publishedAt??item.approvedAt,approvedAt:item.approvedAt,
       note:item.humanReviewNote,blocked:item.status==="APPROVED"&&(item.validationPassed===false||item.publicationDecision?.decision==="IN_PROGRESS"),
       audit:["FAILED","IN_PROGRESS"].includes(item.publicationDecision?.decision??"")?publicationReasonLabel(item.publicationDecision?.reason??"",language):undefined,
@@ -3163,6 +3164,7 @@ export default function Index() {
 
   return (
     <UiLanguageContext.Provider value={language}>
+    <ContentPreviewProvider key={shop} read={apiCall}>
     <div className="aca-app-shell aca-workspace-shell" lang={language}>
       <style>{responsiveCss}</style><style>{`
 .aca-13c1-tabs{display:flex;flex-wrap:wrap;gap:8px;padding:12px;background:white;border:1px solid #d7d9d4;border-radius:12px;margin-bottom:12px}
@@ -4086,7 +4088,7 @@ export default function Index() {
                     const items=group.items.filter(item=>(inspectorJobFocus?.jobId!==selectedJob.id||item.id===inspectorJobFocus.itemId)&&statusMatch(item.status));
                     if(!items.length)return null;
                     return <section className="aca-jx-resource" key={group.key}>
-                      <div className="aca-jx-resource-head aca-jx-resource-head-store"><div><span>{reviewResourceLabel(group.resourceType,language)}</span><h4>{group.title?reviewExcerpt(group.title,150):reviewResourceLabel(group.resourceType,language)} · {items.length}/{group.items.length} {text("campi","fields")}</h4></div><ResourceLinks it={language==="it"} read={apiCall} gid={group.resourceId} locale={selectedJob.targetLocale} compact/></div>
+                      <div className="aca-jx-resource-head aca-jx-resource-head-store"><div><ContentIdentity gid={group.resourceId} it={language==="it"}><span>{reviewResourceLabel(group.resourceType,language)}</span><h4>{group.title?reviewExcerpt(group.title,150):reviewResourceLabel(group.resourceType,language)} · {items.length}/{group.items.length} {text("campi","fields")}</h4></ContentIdentity></div><ResourceLinks it={language==="it"} read={apiCall} gid={group.resourceId} locale={selectedJob.targetLocale} compact/></div>
                       {items.map(item=><div key={item.id} className="aca-jx-field">
                         <div className="aca-jx-field-main"><strong>{reviewFieldTitle(item.field?.key,language)}</strong><small>{item.provider??"—"} · {text("IA","AI")}: {item.aiReviewScore==null?"—":`${item.aiReviewScore}/100`} <ContextReviewBadge item={item} language={language}/></small></div>
                         <div>{statusBadge(item.status)}</div>
@@ -4105,7 +4107,7 @@ export default function Index() {
                       const presentation=themeFieldPresentation({key:field.key,type:field.contentType??"",sourceLocale:"it",digest:field.digest,status:"MISSING",reason:null,sourcePreview:source.slice(0,800),translatedPreview:null,sourceTruncated:source.length>800,translatedTruncated:false,assigned:true,blocked:false},language==="it");
                       const status=field.itemStatus??"PENDING";
                       return <div key={field.key} className="aca-jx-field">
-                        <div className="aca-jx-field-main"><strong>{presentation.title}</strong><small>{field.provider??"—"} · {themeGroupName(presentation.group,language==="it")}{field.aiReview?` · IA: ${field.aiReview.score}/100`:""}{presentation.variant?` · ${presentation.variant}`:""} · {text("Validazione","Validation")}: {field.validationPassed===true?"PASS":field.validationPassed===false?"FAIL":"—"}</small></div>
+                        <div className="aca-jx-field-main"><ContentIdentity gid={draft.resourceGid} field={field.key} it={language==="it"} context><strong>{presentation.title}</strong><small>{field.provider??"—"} · {themeGroupName(presentation.group,language==="it")}{field.aiReview?` · IA: ${field.aiReview.score}/100`:""}{presentation.variant?` · ${presentation.variant}`:""} · {text("Validazione","Validation")}: {field.validationPassed===true?"PASS":field.validationPassed===false?"FAIL":"—"}</small></ContentIdentity></div>
                         <div>{statusBadge(status)}</div><div className="aca-jx-field-action">{status!=="PENDING"&&["NEEDS_REVIEW","FAILED","VALIDATION_FAILED","APPROVED","PUBLISHED","DISCARDED"].includes(status)?<button type="button" className="aca-btn" onClick={()=>openThemeReview(draft.id,status==="DISCARDED"?"REJECTED":status,field.key)}>{text("Apri revisione →","Open review →")}</button>:null}</div>
                         {field.errorMessage?<p className="aca-jx-error" role="alert">{field.errorMessage}</p>:null}
                         <details className="aca-jx-technical"><summary>{text("Dettagli campo","Field details")}</summary><div>{field.key}</div>{field.aiReview?<div>{field.aiReview.provider} · {field.aiReview.model} · {field.aiReview.score}/100</div>:null}{presentation.snippet?<p>{presentation.snippet}</p>:null}</details>
@@ -4133,7 +4135,7 @@ export default function Index() {
                 <p className="aca-jx-count">{archiveFilter!=="ALL"&&(!workspace||workspaceError)? "—":unifiedJobs.length} {text("risultati","results")} · {text("Temi: ultimi 100 lavori e quelli archiviati/ripristinati.","Themes: latest 100 jobs plus archived/restored jobs.")}</p>
                 <div className="aca-jx-rows">
                   {visibleUnifiedJobs.map(entry=><article key={workKey(entry.kind,entry.id)} className="aca-jx-row">
-                    <div className="aca-jx-identity"><span className="aca-jx-kind">{entry.kind==="STANDARD"?text("Contenuti negozio","Store content"):text("Tema Shopify","Shopify theme")}</span><OriginBadge actor={entry.origin} language={language}/><h3>{entry.title}</h3>{entry.kind==="STANDARD"&&standardResources(entry.job).length>1?<p className="aca-jx-resource-names">{standardResources(entry.job).slice(0,2).map(r=>r.title?reviewExcerpt(r.title,74):reviewResourceLabel(r.resourceType,language)).join(" · ")}{standardResources(entry.job).length>2?` +${standardResources(entry.job).length-2}`:""}</p>:null}<span>{entry.source.toUpperCase()} → {entry.locale.toUpperCase()} · {formatDateTime(entry.createdAt)}</span></div>
+                    <div className="aca-jx-identity"><ContentIdentity gid={entry.kind==="STANDARD"?(standardResources(entry.job).length===1?standardResources(entry.job)[0].resourceId:undefined):entry.draft.resourceGid} field={entry.kind==="THEME"&&entry.draft.selectedFields.length===1?entry.draft.selectedFields[0].key:undefined} it={language==="it"}><span className="aca-jx-kind">{entry.kind==="STANDARD"?text("Contenuti negozio","Store content"):text("Tema Shopify","Shopify theme")}</span><OriginBadge actor={entry.origin} language={language}/><h3>{entry.title}</h3>{entry.kind==="STANDARD"&&standardResources(entry.job).length>1?<p className="aca-jx-resource-names">{standardResources(entry.job).slice(0,2).map(r=>r.title?reviewExcerpt(r.title,74):reviewResourceLabel(r.resourceType,language)).join(" · ")}{standardResources(entry.job).length>2?` +${standardResources(entry.job).length-2}`:""}</p>:null}<span>{entry.source.toUpperCase()} → {entry.locale.toUpperCase()} · {formatDateTime(entry.createdAt)}</span></ContentIdentity></div>
                     <div className="aca-jx-row-progress"><JobLifecycleProgress summary={entry.summary} it={language==="it"}/></div>
                     <div className="aca-jx-row-actions"><JobLifecycleBadge summary={entry.summary} it={language==="it"}/>{workspaceReady&&isArchived(entry.kind,entry.id)?<span className="aca-workspace-tag">{text("Archiviato","Archived")}</span>:null}
                       <button type="button" className="aca-btn aca-btn-primary" disabled={!!busyAction} onClick={()=>{jobListExternalRef.current=false;setJobFieldFilter("ALL");if(entry.kind==="STANDARD"){setInspectorJobFocus(null);void loadJobDetail(entry.job.id).catch(()=>{});}else{clearJobDetail();selectedThemeDraftRef.current=entry.id;setSelectedThemeDraftId(entry.id);void loadThemeDrafts();}}}>{text("Apri lavoro →","Open job →")}</button>
@@ -4198,7 +4200,7 @@ export default function Index() {
             {!reviewReady?<p role="status">{text("Caricamento pubblicazioni…","Loading publications…")}</p>:publicationRows.length?<div className="aca-pz-list">
               {publicationRows.map(row=><article className="aca-pz-row" key={row.id}>
                 {reviewStatus==="APPROVED"?<input type="checkbox" aria-label={`${text("Seleziona","Select")} ${row.title} · ${row.fieldTitle}`} checked={publicationSelected.includes(row.id)} disabled={!!busyAction||!batchEligible(row,pubCheck(row))||(!publicationSelected.includes(row.id)&&!validPublicationBatch([...pubPicked,row]))} onChange={e=>setPublicationSelected(old=>e.target.checked?[...new Set([...old,row.id])]:old.filter(id=>id!==row.id))}/>:<span/>}
-                <div><span className="aca-pz-kind">{row.kind==="THEME"?text("Tema Shopify","Shopify theme"):text("Contenuti negozio","Store content")}</span><OriginBadge actor={row.actor} language={language}/><strong>{row.title}</strong><small>{row.fieldTitle} · {row.sourceLocale.toUpperCase()} → {row.locale.toUpperCase()}{row.themeId?` · Tema ${row.themeId}`:""}</small><small>{formatDateTime(row.date)}{pubCheck(row)?.reason?` · ${pubCheck(row)?.reason}`:""}</small></div>
+                <div><ContentIdentity gid={row.resourceId} field={row.kind==="THEME"?row.field:undefined} it={language==="it"}><span className="aca-pz-kind">{row.kind==="THEME"?text("Tema Shopify","Shopify theme"):text("Contenuti negozio","Store content")}</span><OriginBadge actor={row.actor} language={language}/><strong>{row.title}</strong><ContentSnippet source={row.source} target={row.value} proposal={row.proposal} search={reviewSearch} it={language==="it"}/><small>{row.fieldTitle} · {row.sourceLocale.toUpperCase()} → {row.locale.toUpperCase()}{row.themeId?` · Tema ${row.themeId}`:""}</small><small>{formatDateTime(row.date)}{pubCheck(row)?.reason?` · ${pubCheck(row)?.reason}`:""}</small></ContentIdentity></div>
                 <div className="aca-pz-status">{pubBadge(row)}{pubCheck(row)?.verifiedAt?<small>{formatDateTime(pubCheck(row)?.verifiedAt)}</small>:null}</div>
                 <div className="aca-pz-actions"><button type="button" className="aca-btn" disabled={!!busyAction} onClick={()=>selectReview(row.id)}>{text("Apri dettagli →","Open details →")}</button></div>
               </article>)}
@@ -4215,6 +4217,7 @@ export default function Index() {
                 <div className="aca-pz-toolbar"><ResourceLinks it={language==="it"} read={apiCall} gid={pubDetail.kind==="STANDARD"?pubDetail.resourceId:undefined} themeId={pubDetail.themeId} locale={pubDetail.locale}/>
                   <button type="button" className="aca-btn" disabled={!!busyAction} onClick={()=>pubDetail.kind==="THEME"?openThemeWork(pubDetail.workId,pubDetail.field):openInspectorJob({id:JSON.parse(pubDetail.id)[1],jobId:pubDetail.workId,status:pubDetail.status})}>{text("Apri lavoro →","Open job →")}</button>
                 </div>
+                <ContentContextCard gid={pubDetail.resourceId} field={pubDetail.kind==="THEME"?pubDetail.field:undefined} it={language==="it"}/>
                 <div className="aca-a13-provenance"><span>{text("Origine lavoro","Job origin")}: <OriginBadge actor={pubDetail.actor} language={language}/></span>{pubDetail.approval?<span>{text("Approvazione","Approval")}: <OriginBadge actor={pubDetail.approval} language={language}/></span>:null}{pubDetail.publication?<span>{text("Pubblicazione","Publication")}: <OriginBadge actor={pubDetail.publication} language={language}/></span>:null}</div><div className="aca-pz-checklist">
                   <div><small>{text("Approvazione ACA","ACA approval")}</small><strong>{text("Approvata","Approved")}</strong><small>{formatDateTime(pubDetail.approvedAt)}</small></div>
                   <div><small>{text("Controlli preliminari","Preflight checks")}</small><strong>{pubCheck(pubDetail)?.state==="READY"?text("Superati","Passed"):pubCheck(pubDetail)?.state==="ATTENTION"||pubCheck(pubDetail)?.state==="UNCERTAIN"?text("Da verificare","Needs attention"):text("Da controllare","Check required")}</strong><small>{text("Sorgente, destinazione, HTML, variabili e glossario","Source, destination, HTML, variables and glossary")}</small></div>
@@ -4326,8 +4329,8 @@ export default function Index() {
                   <span className="aca-review-selection-spacer" aria-hidden="true"/>
                   <button type="button" className={`aca-review-row ${reviewSelection===themeKey(draft.id,field.key)?"aca-review-row-active":""}`} aria-pressed={reviewSelection===themeKey(draft.id,field.key)} disabled={Boolean(busyAction)||editorDirty}
                     aria-label={`${language==="it"?"Revisiona proposta tema":"Review theme proposal"}: ${field.key}`} onClick={()=>selectReview(themeKey(draft.id,field.key))}>
-                    <div><strong className="aca-review-field-name">{reviewFieldTitle(field.key,language)}</strong>
-                      <div className="aca-review-row-preview">{reviewExcerpt(field.sourceValue??"")||"—"}</div><div className="aca-muted-small">{language==="it"?"Bozza tema Shopify":"Shopify theme draft"} · IT → {draft.targetLocale.toUpperCase()}</div></div>
+                    <div><ContentIdentity gid={draft.resourceGid} field={field.key} it={language==="it"}><strong className="aca-review-field-name">{reviewFieldTitle(field.key,language)}</strong>
+                      <div className="aca-review-row-preview">{reviewExcerpt(field.sourceValue??"")||"—"}</div><div className="aca-muted-small">{language==="it"?"Bozza tema Shopify":"Shopify theme draft"} · IT → {draft.targetLocale.toUpperCase()}</div></ContentIdentity></div>
                     <div className="aca-review-row-status"><OriginBadge actor={themeFieldOrigin(field)} language={language}/>{statusBadge(field.itemStatus??"PENDING")}<div className="aca-muted-small">QA {field.validationPassed===true?"PASS":field.validationPassed===false?"FAIL":"—"} · DeepL</div></div>
                   </button>
                 </div></div>)}
@@ -4338,9 +4341,9 @@ export default function Index() {
                     onChange={event=>setSelectedReviewIds(current=>event.target.checked?[...new Set([...current,item.id])]:current.filter(id=>id!==item.id))}/>
                   <button type="button" className={`aca-review-row ${reviewSelection===standardKey(item.id)?"aca-review-row-active":""}`} aria-pressed={reviewSelection===standardKey(item.id)} disabled={Boolean(busyAction)||editorDirty}
                     onClick={()=>selectReview(standardKey(item.id))}>
-                    <div><strong className="aca-review-field-name">{reviewResourceTitle(item,language)}</strong>
+                    <div><ContentIdentity gid={item.field?.resource?.shopifyResourceId} it={language==="it"}><strong className="aca-review-field-name">{reviewResourceTitle(item,language)}</strong>
                       <div className="aca-muted-small">{reviewFieldTitle(item.field?.key,language)} · {job.sourceLocale.toUpperCase()} → {job.targetLocale.toUpperCase()}</div>
-                      <div className="aca-review-row-preview">{reviewExcerpt(item.sourceValue)||"—"}</div></div>
+                      <div className="aca-review-row-preview">{reviewExcerpt(item.sourceValue)||"—"}</div></ContentIdentity></div>
                     <div className="aca-review-row-status"><OriginBadge actor={jobCreationOrigin(job.origin,job.automationKey)} language={language}/>{statusBadge(item.status)}<div className="aca-muted-small">QA {qualitySnapshot(item).score??"—"} · IA {item.aiReviewScore??"—"}</div>
                     <ContextReviewBadge item={item} language={language}/></div>
                   </button>
@@ -4367,6 +4370,7 @@ export default function Index() {
               {selectedThemeReview ? <div className="aca-column-stack">
                 <div className="aca-review-identity"><div><span className="aca-unified-job-origin">{language==="it"?"Bozza tema Shopify":"Shopify theme draft"}</span><h3>{themeResourceName(selectedThemeReview.draft.resourceGid,language==="it")}</h3><span>{reviewFieldTitle(selectedThemeReview.field.key,language)} · IT → {selectedThemeReview.draft.targetLocale.toUpperCase()}</span></div>{statusBadge(selectedThemeReview.field.itemStatus)}</div>
                 <div className="aca-ry-toolbar"><ResourceLinks it={language==="it"} read={apiCall} themeId={selectedThemeReview.draft.themeId} locale={selectedThemeReview.draft.targetLocale}/><button type="button" className="aca-btn" disabled={Boolean(busyAction)||editorDirty} onClick={()=>openThemeWork(selectedThemeReview.draft.id,selectedThemeReview.field.key)}>{language==="it"?"Apri lavoro →":"Open job →"}</button></div>
+                <ContentContextCard gid={selectedThemeReview.draft.resourceGid} field={selectedThemeReview.field.key} it={language==="it"}/>
                 <details className="aca-review-technical"><summary>{language==="it"?"Identificativi tecnici":"Technical identifiers"}</summary><div>{selectedThemeReview.draft.resourceGid}</div><div>{language==="it"?"Tema":"Theme"}: {selectedThemeReview.draft.themeId}</div><div>{selectedThemeReview.field.key}</div><div>{selectedThemeReview.draft.id}</div></details>
                 <div className="aca-stat-grid-3">
                   <MiniStat label={language==="it"?"Validazione tecnica":"Technical validation"} value={selectedThemeReview.field.validationPassed===true?"PASS":selectedThemeReview.field.validationPassed===false?"FAIL":"—"}/>
@@ -4434,6 +4438,7 @@ export default function Index() {
               </div> : reviewItem && focusedReviewJob ? <div className="aca-column-stack">
                 <div className="aca-review-identity"><div><span className="aca-unified-job-origin">{reviewResourceLabel(reviewItem.field?.resource?.resourceType,language)} · {focusedReviewJob.sourceLocale.toUpperCase()} → {focusedReviewJob.targetLocale.toUpperCase()}</span><h3>{reviewResourceTitle(reviewItem,language)}</h3><span>{reviewFieldTitle(reviewItem.field?.key,language)} · {reviewItem.provider??"—"}{reviewItem.model?` · ${reviewItem.model}`:""}</span></div>{statusBadge(reviewItem.status)}</div>
                 <div className="aca-ry-toolbar"><ResourceLinks it={language==="it"} read={apiCall} gid={reviewItem.field?.resource?.shopifyResourceId} locale={focusedReviewJob.targetLocale}/><button type="button" className="aca-btn" disabled={Boolean(busyAction)||editorDirty} onClick={()=>openInspectorJob({id:reviewItem.id,jobId:focusedReviewJob.id,status:reviewItem.status})}>{language==="it"?"Apri lavoro →":"Open job →"}</button></div>
+                <ContentContextCard gid={reviewItem.field?.resource?.shopifyResourceId} it={language==="it"}/>
                 <details className="aca-review-technical"><summary>{language==="it"?"Identificativi tecnici":"Shopify resource identity"}</summary><div>{reviewItem.field?.resource?.shopifyResourceId??"—"}</div><div>Job: {focusedReviewJob.id} · Item: {reviewItem.id}</div><div>{reviewItem.field?.key??"—"} · {reviewItem.field?.type??"—"}</div></details>
                 <div className="aca-stat-grid-3 aca-review-quality">
                   <MiniStat label={currentStandardCheck?(language==="it"?"Qualità tecnica (editor)":"Technical quality (editor)"):(language==="it"?"Qualità tecnica (salvata)":"Technical quality (saved)")} value={displayedQuality!.score===null?"—":`${displayedQuality!.score}/100`}/>
@@ -5566,6 +5571,7 @@ export default function Index() {
         </div>
       </div>
     </div>
+    </ContentPreviewProvider>
     </UiLanguageContext.Provider>
   );
 }

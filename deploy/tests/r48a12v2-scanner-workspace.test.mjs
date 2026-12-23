@@ -20,7 +20,7 @@ function moduleUrl(path,imports={}){
 }
 const domain=moduleUrl('app/lib/theme-studio-domain.ts',{'./theme-resource-identity':moduleUrl('app/lib/theme-resource-identity.ts')});
 const fieldInspector=moduleUrl('app/lib/field-inspector.tsx',{'./review-studio':moduleUrl('app/lib/review-studio.ts'),'./resource-destinations':moduleUrl('app/lib/resource-destinations.ts'),'./scan-loading':moduleUrl('app/lib/scan-loading.tsx')});
-const {ThemeTranslationStudio}=await import(moduleUrl('app/lib/theme-studio.tsx',{'./theme-studio-domain':domain,'./scan-loading':moduleUrl('app/lib/scan-loading.tsx'),'./theme-workspace-domain':moduleUrl('app/lib/theme-workspace-domain.ts',{'./review-studio':moduleUrl('app/lib/review-studio.ts')}),'./theme-coverage-evidence':moduleUrl('app/lib/theme-coverage-evidence.ts'),'./field-inspector':fieldInspector}));
+const {ThemeTranslationStudio}=await import(moduleUrl('app/lib/theme-studio.tsx',{'./theme-studio-domain':domain,'./scan-loading':moduleUrl('app/lib/scan-loading.tsx'),'./theme-workspace-domain':moduleUrl('app/lib/theme-workspace-domain.ts',{'./review-studio':moduleUrl('app/lib/review-studio.ts')}),'./theme-coverage-evidence':moduleUrl('app/lib/theme-coverage-evidence.ts'),'./field-inspector':fieldInspector,'./content-preview':'data:text/javascript,export function ContentIdentity({children}){return children}'}));
 const locales=[{locale:'it',primary:true,name:'Italiano'},{locale:'en',name:'English',published:true}];
 const live={id:'gid://shopify/OnlineStoreTheme/123',name:'ACA main',role:'MAIN'};
 const off={id:'gid://shopify/OnlineStoreTheme/456',name:'ACA draft',role:'UNPUBLISHED'};

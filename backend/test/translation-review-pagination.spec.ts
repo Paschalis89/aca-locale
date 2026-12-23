@@ -75,6 +75,7 @@ describe('ACA Locale review queue pagination', () => {
     const where = prisma.translationJobItem.groupBy.mock.calls[0][0].where;
     expect(where).toMatchObject({ job:{shopId:'shop-a',targetLocale:'en'}, field:{ resource:{resourceType:'PAGE'} }, status:{in:['VALIDATED','NEEDS_REVIEW','APPROVED','PUBLISHED','REJECTED']} });
     expect(where.OR).toContainEqual({jobId:'job-1'});
+    expect(where.OR).toContainEqual({approvedValue:{contains:'job-1',mode:'insensitive'}});
     expect(prisma.translationJobItem.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ status:{in:['APPROVED']} }),
       orderBy: expect.arrayContaining([{ status:'desc' }, { validationErrors:'desc' }]),

@@ -1,3 +1,4 @@
+import {ContentIdentity} from "./content-preview";
 import {MAX_THEME_EVIDENCE,validThemeSignatures,reconcileThemeCoverage,type CoverageEvidence} from "./theme-coverage-evidence";
 import {ScanLoading} from "./scan-loading";
 import { useEffect, useRef, useState } from "react";
@@ -178,7 +179,7 @@ function Scope({language,theme,locale,read,onOpenDraft,initial,remember,invalida
           const state=r.counts.available>0?[it?"Da tradurre":"Available","orange"]:r.counts.assigned>0?[it?"Già assegnato":"Assigned","blue"]:r.counts.blocked>0?[it?"Da verificare":"Needs verification","orange"]:total>0&&r.counts.translated===total?[it?"Completato":"Complete","green"]:[it?"Nessun testo traducibile":"No translatable text","neutral"];
           return <article key={r.resourceId} className="aca-ts-resource-row" data-expanded={expanded}>
             <div className="aca-ts-resource-main">
-              <div className="aca-ts-resource-info"><strong>{themeResourceName(r.resourceId,it)}</strong><small>{r.counts.translated}/{total} {it?"testi tradotti":"texts translated"} · {r.counts.available} {it?"disponibili":"available"} · {r.counts.assigned} {it?"mancanti assegnati":"untranslated assigned"} · {r.counts.excluded} {it?"esclusi":"excluded"}{r.counts.blocked>0?" · "+r.counts.blocked+" "+(it?"bloccati":"blocked"):""}</small>{total>0&&<progress aria-label={it?"Copertura della risorsa":"Resource coverage"} value={r.counts.translated} max={total}/>}</div>
+              <div className="aca-ts-resource-info"><ContentIdentity gid={r.resourceId} it={it}><strong>{themeResourceName(r.resourceId,it)}</strong><small>{r.counts.translated}/{total} {it?"testi tradotti":"texts translated"} · {r.counts.available} {it?"disponibili":"available"} · {r.counts.assigned} {it?"mancanti assegnati":"untranslated assigned"} · {r.counts.excluded} {it?"esclusi":"excluded"}{r.counts.blocked>0?" · "+r.counts.blocked+" "+(it?"bloccati":"blocked"):""}</small>{total>0&&<progress aria-label={it?"Copertura della risorsa":"Resource coverage"} value={r.counts.translated} max={total}/>}</ContentIdentity></div>
               <div className="aca-ts-resource-actions"><span className="aca-ts-badge" data-tone={state[1]}>{state[0]}</span><button type="button" className="aca-btn" aria-expanded={expanded} onClick={()=>setSelected(expanded?"":r.resourceId)}>{expanded?(it?"Chiudi dettagli":"Hide details"):(it?"Dettagli traduzioni":"Translation details")} <span className="aca-ts-chevron" aria-hidden="true"/></button>{r.draft&&<button type="button" className="aca-btn" onClick={()=>onOpenDraft(r.draft!.id)}>{it?"Apri lavoro →":"Open job →"}</button>}</div>
             </div>
             {expanded&&<div className="aca-ts-detail"><Detail key={r.resourceId} row={r} it={it} themeId={theme.id} locale={locale} read={read} onOpenDraft={onOpenDraft} onResource={updateResource} url={url({resourceId:r.resourceId})}/></div>}
@@ -275,12 +276,12 @@ function Detail({row,it,themeId,locale,read,onOpenDraft,onResource,url}:{row:Res
           const placeholders=themePlaceholderNames(f.sourcePreview);
           return <article className="aca-ts-field" key={f.key} data-expanded={isExpanded} data-selected={picked.includes(f.key)}>
             <div className="aca-ts-field-main">
-              <div className="aca-ts-field-info">
+              <div className="aca-ts-field-info"><ContentIdentity gid={row.resourceId} field={f.key} it={it} context>
                 <label>{eligible&&<input type="checkbox" aria-label={(it?"Seleziona ":"Select ")+presentation.title} checked={picked.includes(f.key)} disabled={disabled||(!picked.includes(f.key)&&picked.length>=THEME_SELECTION_LIMIT)} onChange={e=>{const checked=e.target.checked;setPicked(old=>themeSelection(old,fields,[f.key],checked));}}/>}<strong>{presentation.title}</strong></label>
                 {presentation.variant&&<small>{it?"Variante grammaticale":"Grammatical variant"} · {presentation.variant}</small>}
                 {!isExpanded&&presentation.snippet&&<div className="aca-ts-field-snippet">{presentation.snippet}</div>}
                 {f.reason&&<small>{reasons[f.reason]?.[it?0:1]??f.reason}</small>}
-              </div>
+              </ContentIdentity></div>
               <div className="aca-ts-field-actions">
                 <div className="aca-ts-field-statuses"><span className="aca-ts-badge" data-tone={f.status==="TRANSLATED"?"green":f.status==="EXCLUDED"?"neutral":"orange"}>{f.assigned?"Shopify · ":""}{fieldLabel(f.status,it)}</span>{f.assigned&&<span className="aca-ts-badge" data-tone="blue">ACA · {fieldLabel(f.proposalStatus??"PENDING",it)}</span>}{!f.assigned&&f.blocked&&["MISSING","OUTDATED"].includes(f.status)&&<span className="aca-ts-badge" data-tone="orange">{it?"Non disponibile":"Unavailable"}</span>}</div>
                 <button type="button" className="aca-btn" aria-expanded={isExpanded} onClick={()=>setExpanded(isExpanded?null:f.key)}>{isExpanded?(it?"Chiudi":"Close"):f.status==="EXCLUDED"?(it?"Dettagli":"Details"):(it?"Confronta testo":"Compare text")} <span className="aca-ts-chevron" aria-hidden="true"/></button>

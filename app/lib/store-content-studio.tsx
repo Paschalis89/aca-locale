@@ -1,3 +1,4 @@
+import {ContentIdentity} from "./content-preview";
 import {FieldInspector} from "./field-inspector";
 import {ScanLoading} from "./scan-loading";
 import { useEffect, useRef, useState } from "react";
@@ -142,16 +143,16 @@ export function StoreContentResults({it,scope,state,read,busy,openClaim,openJob,
           return <article className="aca-sc-row" key={resource.gid}>
             <div className="aca-sc-row-main">
               <input type="checkbox" checked={selected} disabled={locked||(!selected&&(!resource.available||Object.keys(picked).length>=STORE_MAX_CONTENTS))} onChange={()=>toggle(resource)} aria-label={text(it,"Seleziona ","Select ")+titleOf(resource)}/>
-              <div className="aca-sc-row-text"><strong>{titleOf(resource)}</strong><small>{resource.translatedText}/{resource.textTotal} {text(it,"testi tradotti","texts translated")}{resource.assigned>0?" · "+resource.assigned+" "+text(it,"assegnati","assigned"):""}</small>
+              <div className="aca-sc-row-text"><ContentIdentity gid={resource.gid} it={it}><strong>{titleOf(resource)}</strong><small>{resource.translatedText}/{resource.textTotal} {text(it,"testi tradotti","texts translated")}{resource.assigned>0?" · "+resource.assigned+" "+text(it,"assegnati","assigned"):""}</small>
                 {resource.textTotal>0&&<div className="aca-sc-track mini"><span style={{width:100*resource.translatedText/resource.textTotal+"%"}}/><span style={{width:100*resource.assigned/resource.textTotal+"%"}}/><span style={{width:100*resource.available/resource.textTotal+"%"}}/></div>}
-              </div>
+              </ContentIdentity></div>
               <span className="aca-sc-badge" data-bucket={resource.bucket}>{badge}</span>
               <button type="button" className="aca-btn" aria-expanded={open} disabled={locked} onClick={()=>setExpanded(open?null:resource.gid)}>{text(it,open?"Chiudi dettagli":"Dettagli traduzione",open?"Close details":"Translation details")} {open?"⌃":"⌄"}</button>
             </div>
             <div className="aca-sc-row-meta"><span>{resource.review} {text(it,"da revisionare","to review")} · {resource.approved} {text(it,"approvati","approved")} · {resource.processing} {text(it,"in elaborazione","processing")} · {resource.uri} {text(it,"URL esclusi","excluded URLs")}</span>
               <ResourceLinks gid={resource.gid} it={it} locale={r.locale} read={read} compact/></div>
             {open&&<ResourceFields key={resource.gid} scope={scope} resource={resource} it={it} read={read} openClaim={openClaim} openJob={openJob} busy={locked}/>}
-          </article>;}):r.fields.map(f=><article className="aca-sc-row" key={f.id}><strong>{f.title||"#"+f.gid.split("/").pop()}</strong><small>{f.key==="handle"?"URL":reviewFieldTitle(f.key,it?"it":"en")} · {f.status}</small><div className="aca-resource-links">{f.claims.map(claim=><button key={claim.id} disabled={locked} className="aca-btn" type="button" onClick={()=>openClaim(claim)}>{claimLabel(claim.status,it)} →</button>)}</div><ResourceLinks gid={f.gid} it={it} locale={r.locale} read={read} compact/></article>)}
+          </article>;}):r.fields.map(f=><article className="aca-sc-row" key={f.id}><ContentIdentity gid={f.gid} it={it}><strong>{f.title||"#"+f.gid.split("/").pop()}</strong><small>{f.key==="handle"?"URL":reviewFieldTitle(f.key,it?"it":"en")} · {f.status}</small></ContentIdentity><div className="aca-resource-links">{f.claims.map(claim=><button key={claim.id} disabled={locked} className="aca-btn" type="button" onClick={()=>openClaim(claim)}>{claimLabel(claim.status,it)} →</button>)}</div><ResourceLinks gid={f.gid} it={it} locale={r.locale} read={read} compact/></article>)}
           {!(byContent?r.resources.length:r.fields.length)&&<p className="aca-sc-empty">{text(it,"Nessun risultato per questo filtro.","No results for this filter.")}</p>}</div>
         <Pager state={state} it={it} busy={locked}/>
         {batch.gids.length>0&&<div className="aca-sc-selection">
