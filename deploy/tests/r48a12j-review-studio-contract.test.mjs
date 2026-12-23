@@ -47,7 +47,7 @@ test('publication remains approved-only and explicitly confirmed inside ACA',()=
 });
 test('AI suggestion is not saved until approval and history reports facts from the audit',()=>{
   assert.match(review,/correction\.state === "VALIDATED"/);
-  assert.match(review,/updateReviewValue\(reviewItem\.aiReviewSuggestedTranslation/);
+  assert.match(review,/restoreReviewChoice\(reviewItem\.aiReviewSuggestedTranslation/);
   assert.match(review,/reviewItem\.humanReviewedAt/);
   assert.match(review,/approvalActor\(reviewItem\)/);
   assert.match(review,/publicationActor\(reviewItem\)/);

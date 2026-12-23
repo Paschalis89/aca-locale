@@ -7,6 +7,7 @@ type Row = {
 export type ContextReview = {
   version: 'ACA_CONTEXT_REVIEW_V1';
   issues: Issue[];
+  historical?: boolean;
   requiresHumanReview: boolean;
   context: { totalOccurrences: number; complete: boolean; rows: Row[] };
   correction: { state: 'NONE' | 'VALIDATED' | 'BLOCKED'; score: number | null; issues: Issue[] };
@@ -24,7 +25,7 @@ export function readContextReview(value: unknown): ContextReview | null {
     (r.targetForm === null || typeof r.targetForm === 'string') &&
     Array.isArray(r.allowedForms) && r.allowedForms.every(v => typeof v === 'string'));
   if (rows.length !== context.rows.length) return null;
-  return { version: 'ACA_CONTEXT_REVIEW_V1', requiresHumanReview: value.requiresHumanReview,
+  return { version: 'ACA_CONTEXT_REVIEW_V1', historical:value.historical===true, requiresHumanReview: value.requiresHumanReview,
     issues: issueList(value.issues),
     context: { totalOccurrences: context.totalOccurrences, complete: context.complete, rows },
     correction: { state: correction.state as ContextReview['correction']['state'],

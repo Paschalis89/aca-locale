@@ -34,6 +34,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 
 import { authenticate } from "../shopify.server";
 import { formatUsageUsd, formatKnownUsageCost, usageHasUnpricedCosts } from "../lib/usage-analytics";
+import { catalogPrice } from "../lib/catalog-pricing";
 import { pricingRowsFromRules, rulesFromPricingRows, type PricingEditorRow } from "../lib/usage-pricing-editor";
 import { qualitySnapshot } from "../lib/translation-quality";
 import { SeoStudio } from "../lib/seo-studio";
@@ -722,7 +723,7 @@ export default function Index() {
     correction:{state:string;score:number|null};context:{totalOccurrences:number;complete:boolean;requiresHumanReview:boolean;
       rows:{id:string;sourceMatch:string;sourceRole:string;targetRole:string;targetForm:string|null;verdict:string;explanation:string}[]}};
   type ThemeDraftProposal = { aiAutoAttemptRevision?:string|null; aiAutoError?:string; aiReviewEligibleRevision?:string; creationOrigin?:string; automationRunId?:string; aiReview?:ThemeAiReport; key: string; digest: string; contentType?:string; sourceValue?: string; translatedValue?: string;
-    itemStatus?: string; validationPassed?: boolean; validationIssues?: unknown; errorMessage?: string; publishedAt?: string; reviewedAt?: string; discardNote?: string; reviewNote?:string; discardHistory?:Array<{value:string;status:string;note?:string;reviewedAt?:string;reopenedAt:string}>; provider?: string; reviewRevision?: string;
+    itemStatus?: string; validationPassed?: boolean; validationIssues?: unknown; errorMessage?: string; publishedAt?: string; reviewedAt?: string; discardNote?: string; reviewNote?:string; discardHistory?:Array<{value:string;status:string;note?:string;reviewedAt?:string;reopenedAt:string;aiReview?:ThemeAiReport}>; provider?: string; reviewRevision?: string;
     expectedTargetDigest?: string; publicationClaim?: { token: string };
     revisionHistory?: Array<{ value: string; status: string; reviewedAt?: string; publishedAt?: string; reopenedAt: string; reviewNote?:string }> };
   type ThemeGlossaryCheck = { glossaryMarks?:ReviewGlossaryMark[]; validation: { passed: boolean; guidance?:GuidedPlan; issues: Array<{ code: string; severity: string; message: string }> };
@@ -798,6 +799,7 @@ export default function Index() {
   const [aiProviderHealthError, setAiProviderHealthError] = useState<string | null>(null);
   const [aiProviderHealthCheckedAt, setAiProviderHealthCheckedAt] = useState<string | null>(null);
   const [aiModelCatalog, setAiModelCatalog] = useState<AiModelCatalog | null>(null);
+  const [catalogPricing, setCatalogPricing] = useState<{rules:unknown;version:number;source:string}|null>(null);
   const [aiModelCatalogError, setAiModelCatalogError] = useState<string | null>(null);
   const [aiCatalogProviderFilter, setAiCatalogProviderFilter] = useState("ALL");
   const [aiCatalogSearch, setAiCatalogSearch] = useState("");
@@ -1243,9 +1245,11 @@ export default function Index() {
 
   const browseAiModels = async () => {
     setAiModelCatalogError(null);
+    setCatalogPricing(null);
     await runAction("ai-model-catalog", async () => {
       try {
-        const data = await apiCall("/api/backend/ai-models", {}, false);
+        const [data, pricing] = await Promise.all([apiCall("/api/backend/ai-models", {}, false), apiCall("/api/backend/usage-pricing", {}, false).catch(()=>null)]);
+        if(pricing) setCatalogPricing({rules:pricing.rules,version:pricing.version??0,source:pricing.source??"ENVIRONMENT"});
         if (!Array.isArray(data?.providers)) throw new Error("Invalid model catalog response.");
         setAiModelCatalog(data as AiModelCatalog);
       } catch (error) {
@@ -1671,6 +1675,8 @@ export default function Index() {
   useEffect(()=>{setPublicationSelected([]);},[activeTab,reviewStatus,reviewPageNumber,reviewSearch,reviewOrigin,reviewLocale,reviewType,reviewSort,reviewCreationOrigin]);
   const selectedThemeReview = reviewReady ? themeReviewEntries.find(({draft,field}) => themeKey(draft.id,field.key) === reviewSelection) : undefined;
   const selectedStandardReview = reviewReady ? standardReviewEntries.find(({item}) => standardKey(item.id) === reviewSelection) : undefined;
+  const savedThemeReport=selectedThemeReview?.field.aiReview ?? selectedThemeReview?.field.discardHistory?.slice().reverse().find(entry=>entry.aiReview)?.aiReview;
+  const themeReportCurrent=!!selectedThemeReview?.field.aiReview && savedThemeReport?.revision===(selectedThemeReview.field.reviewRevision??null);
   const reviewItem = selectedStandardReview?.item;
   const focusedReviewJob = selectedStandardReview?.job;
   const initialReviewValue = reviewItem?.approvedValue ?? reviewItem?.translatedValue ?? selectedThemeReview?.field.translatedValue ?? "";
@@ -1704,6 +1710,32 @@ export default function Index() {
     setReviewEditor({...editor,value});return true;
   };
   const discardReviewEdits=()=>{autoReviewCheck.current=null;setReviewEditor(null);setGuideBaseline(null);setGuideState(null);setGuideCheckAttempt(null);setGuideDraftDirty(false);setStandardCheck(null);setThemeGlossaryCheck(null);};
+  // Reapplying a saved choice only edits the local draft; it never spends
+  // tokens or saves/approves the field. Keep the operator's note.
+  const restoreReviewChoice=(value:string)=>{
+    if(busyAction||reviewMutation.current)return;
+    const restore=()=>{
+      if(!updateReviewValue(value))return;
+      autoReviewCheck.current=null;setGuideBaseline(null);setGuideState(null);setGuideCheckAttempt(null);
+      setGuideDraftDirty(false);setStandardCheck(null);setThemeGlossaryCheck(null);
+      setReviewFeedback(language==="it"?"Testo ripristinato nell’editor. Controlla prima di approvare.":"Text restored in editor. Check before approving.");
+      focusReviewEditor();
+    };
+    if(guideDraftDirty||guideDecisions.length){
+      setReviewConfirmation({title:language==="it"?"Ripristinare il testo?":"Restore text?",
+        text:language==="it"?"Le scelte guidate non salvate verranno azzerate. La nota resta invariata.":"Unsaved guided choices will be reset. Your note is retained.",
+        action:language==="it"?"Ripristina testo":"Restore text",confirm:async()=>restore()});
+    }else restore();
+  };
+  const confirmReviewExit=(action:()=>void)=>{
+    if(busyAction||reviewMutation.current)return;
+    if(activeTab==="review"&&editorDirty){
+      setReviewConfirmation({title:language==="it"?"Modifiche non salvate":"Unsaved changes",
+        text:language==="it"?"Il testo, la nota e le scelte guidate non salvati verranno persi. Vuoi cambiare pagina o campo?":"Unsaved text, notes and guided choices will be lost. Leave this page or field?",
+        action:language==="it"?"Scarta modifiche e continua":"Discard edits and continue",destructive:true,
+        confirm:async()=>{discardReviewEdits();action();}});
+    }else action();
+  };
   const locateReviewPassage=(start:number,end:number)=>{const area=reviewTextArea.current;if(area){area.focus();area.setSelectionRange(start,end);area.scrollIntoView({block:"center",behavior:"smooth"});}};
   const selectReview = (key: string) => {
     setReviewDetailOpen(Boolean(key));setReviewMarks(null);setProtectedWarning(false);autoReviewCheck.current=null;
@@ -2934,7 +2966,7 @@ export default function Index() {
       (shopReviewSettings.aiReviewOnOpen||(!!selectedThemeReview.field.reviewRevision&&selectedThemeReview.field.aiReviewEligibleRevision===selectedThemeReview.field.reviewRevision))){
       const {draft,field}=selectedThemeReview;
       const revision=field.reviewRevision??null;
-      if(field.aiReview?.revision===revision||field.aiAutoAttemptRevision===revision||!field.sourceValue?.trim())return;
+      if(savedThemeReport||field.aiAutoAttemptRevision===revision||!field.sourceValue?.trim())return;
       const key=JSON.stringify(["theme",draft.id,field.key,revision]);
       if(autoReviewAttempts.current.has(key))return;
       autoReviewAttempts.current.add(key);
@@ -2954,7 +2986,7 @@ export default function Index() {
     }
   // Existing authenticated backend claims deduplicate across tabs and sessions.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[activeTab,reviewDetailOpen,reviewReady,shopReviewBusy,shopReviewSettings,busyAction,reviewSelection,editorDirty,initialReviewValue,selectedThemeReview?.field.aiReview,reviewItem?.aiReviewedAt]);
+  },[activeTab,reviewDetailOpen,reviewReady,shopReviewBusy,shopReviewSettings,busyAction,reviewSelection,editorDirty,initialReviewValue,savedThemeReport,reviewItem?.aiReviewedAt]);
   const manualRevision = !!reviewItem?.regeneratedFromItemId && !reviewItem.provider;
   const canRegenerateItem = !manualRevision && (
     reviewItem?.status === "VALIDATED" ||
@@ -2971,20 +3003,20 @@ export default function Index() {
   );
 
   const workspacePage=currentWorkspacePage(activeTab,reviewStatus);
-  const navigationLocked=Boolean(busyAction)||(activeTab==="review"&&editorDirty);
-  const chooseReviewStatus=(status:string, reset=false)=>{
+  const navigationLocked=Boolean(busyAction);
+  const chooseReviewStatusNow=(status:string, reset=false)=>{
     if(navigationLocked)return;
     if(reset){resetReviewFilters();setReviewOrigin("ALL");}
     else{setReviewSearch("");setReviewPageNumber(1);setSelectedReviewIds([]);selectReview("");}
     setReviewStatus(status);setActiveTab("review");
   };
-  const navigateWorkspace=(page:WorkspacePage)=>{
-    if(navigationLocked)return;
-    if(page==="publish"){chooseReviewStatus("APPROVED",true);return;}
-    if(page==="review"){chooseReviewStatus("ALL",true);return;}
+  const chooseReviewStatus=(status:string, reset=false)=>confirmReviewExit(()=>chooseReviewStatusNow(status,reset));
+  const navigateWorkspace=(page:WorkspacePage)=>confirmReviewExit(()=>{
+    if(page==="publish"){chooseReviewStatusNow("APPROVED",true);return;}
+    if(page==="review"){chooseReviewStatusNow("ALL",true);return;}
     if(page==="jobs")goJobList();
     setActiveTab(page);
-  };
+  });
   const text=(it:string,en:string)=>language==="it"?it:en;
   type StudioRow = PublicationTarget & { title:string; fieldTitle:string; sourceLocale:string; source:string; value:string; proposal?:string|null;
     date?:string|null; themeId?:string; version:string; note?:string|null; approvedAt?:string|null;
@@ -3256,7 +3288,7 @@ export default function Index() {
           <WorkspaceHeading page={workspacePage} language={language} actions={contextualActions}>
             {activeTab==="automations"&&<button type="button" className="aca-btn" disabled={automationMonitorLoading||automationBusy} onClick={async()=>{if(await askProjectConfirmation(text("Aggiorna dati","Refresh data"),text("Le modifiche non salvate saranno perse.","Unsaved changes will be lost."),text("Ricarica","Reload"))){void loadAutomationMonitor();void loadAutomationPolicy();}}}>{text("Aggiorna dati","Refresh data")}</button>}
             {activeTab==="markets"&&<MarketActions language={language} loading={marketsLoading} syncing={busyAction==="sync-shopify"} disabled={Boolean(busyAction)} refresh={()=>void loadMarketSnapshot()} sync={()=>void syncShopifyConfiguration()}/>}
-            {activeTab==="review"&&editorDirty&&<span className="aca-muted-small" role="status">{text("Approva o annulla le modifiche prima di cambiare pagina.","Approve or discard edits before changing pages.")}</span>}
+            {activeTab==="review"&&editorDirty&&<span className="aca-muted-small" role="status">{text("Modifiche non salvate: puoi navigare confermando l’uscita.","Unsaved changes: you can navigate by confirming exit.")}</span>}
           </WorkspaceHeading>
       <main className="aca-main">
         {projectConfirmation?<ReviewConfirmDialog confirmation={projectConfirmation} language={language} onCancel={()=>closeProjectConfirmation(false)} onConfirm={()=>void projectConfirmation.confirm()}/>:null}
@@ -4327,8 +4359,8 @@ export default function Index() {
                   {groupReview&&(index===0||themeGroup(themeReviewEntries[index-1])!==themeGroup({draft}))?<div className="aca-workspace-group-title">{themeResourceName(draft.resourceGid,language==="it")} · {draft.targetLocale.toUpperCase()}</div>:null}
                   <div className="aca-review-choice">
                   <span className="aca-review-selection-spacer" aria-hidden="true"/>
-                  <button type="button" className={`aca-review-row ${reviewSelection===themeKey(draft.id,field.key)?"aca-review-row-active":""}`} aria-pressed={reviewSelection===themeKey(draft.id,field.key)} disabled={Boolean(busyAction)||editorDirty}
-                    aria-label={`${language==="it"?"Revisiona proposta tema":"Review theme proposal"}: ${field.key}`} onClick={()=>selectReview(themeKey(draft.id,field.key))}>
+                  <button type="button" className={`aca-review-row ${reviewSelection===themeKey(draft.id,field.key)?"aca-review-row-active":""}`} aria-pressed={reviewSelection===themeKey(draft.id,field.key)} disabled={Boolean(busyAction)}
+                    aria-label={`${language==="it"?"Revisiona proposta tema":"Review theme proposal"}: ${field.key}`} onClick={()=>{const key=themeKey(draft.id,field.key);if(key!==reviewSelection)confirmReviewExit(()=>selectReview(key));else setReviewDetailOpen(true);}}>
                     <div><ContentIdentity gid={draft.resourceGid} field={field.key} it={language==="it"}><strong className="aca-review-field-name">{reviewFieldTitle(field.key,language)}</strong>
                       <div className="aca-review-row-preview">{reviewExcerpt(field.sourceValue??"")||"—"}</div><div className="aca-muted-small">{language==="it"?"Bozza tema Shopify":"Shopify theme draft"} · IT → {draft.targetLocale.toUpperCase()}</div></ContentIdentity></div>
                     <div className="aca-review-row-status"><OriginBadge actor={themeFieldOrigin(field)} language={language}/>{statusBadge(field.itemStatus??"PENDING")}<div className="aca-muted-small">QA {field.validationPassed===true?"PASS":field.validationPassed===false?"FAIL":"—"} · DeepL</div></div>
@@ -4339,8 +4371,8 @@ export default function Index() {
                   <div className="aca-review-choice">
                   <input type="checkbox" aria-label={`${language==="it"?"Seleziona":"Select"} ${reviewFieldTitle(item.field?.key,language)} ${item.id}`} checked={selectedReviewIds.includes(item.id)} disabled={!bulkEligible(item)||Boolean(busyAction)||editorDirty}
                     onChange={event=>setSelectedReviewIds(current=>event.target.checked?[...new Set([...current,item.id])]:current.filter(id=>id!==item.id))}/>
-                  <button type="button" className={`aca-review-row ${reviewSelection===standardKey(item.id)?"aca-review-row-active":""}`} aria-pressed={reviewSelection===standardKey(item.id)} disabled={Boolean(busyAction)||editorDirty}
-                    onClick={()=>selectReview(standardKey(item.id))}>
+                  <button type="button" className={`aca-review-row ${reviewSelection===standardKey(item.id)?"aca-review-row-active":""}`} aria-pressed={reviewSelection===standardKey(item.id)} disabled={Boolean(busyAction)}
+                    onClick={()=>{const key=standardKey(item.id);if(key!==reviewSelection)confirmReviewExit(()=>selectReview(key));else setReviewDetailOpen(true);}}>
                     <div><ContentIdentity gid={item.field?.resource?.shopifyResourceId} it={language==="it"}><strong className="aca-review-field-name">{reviewResourceTitle(item,language)}</strong>
                       <div className="aca-muted-small">{reviewFieldTitle(item.field?.key,language)} · {job.sourceLocale.toUpperCase()} → {job.targetLocale.toUpperCase()}</div>
                       <div className="aca-review-row-preview">{reviewExcerpt(item.sourceValue)||"—"}</div></ContentIdentity></div>
@@ -4358,18 +4390,18 @@ export default function Index() {
             </div>
             <div className="aca-ry-detail" hidden={!reviewDetailOpen}>
             <Card title={language==="it"?"Revisione traduzione":"Translation review"}>
-              <div className="aca-ry-toolbar"><button type="button" className="aca-btn" disabled={Boolean(busyAction)||editorDirty} onClick={()=>setReviewDetailOpen(false)}>← {language==="it"?"Torna all’elenco":"Back to list"}</button>
+              <div className="aca-ry-toolbar aca-13c4-review-toolbar"><button type="button" className="aca-btn" disabled={Boolean(busyAction)} onClick={()=>confirmReviewExit(()=>setReviewDetailOpen(false))}>← {language==="it"?"Torna all’elenco":"Back to list"}</button>
               {(themeEditable||canApproveItem)?<button type="button" className="aca-btn aca-btn-primary" disabled={Boolean(busyAction)} onClick={focusReviewEditor}>{language==="it"?"Apri editor":"Open editor"}</button>:null}</div>
               {reviewReady && reviewSelection ? <div className="aca-review-detail-nav">
                 <span className="aca-muted-small">{language==="it"?"Elemento nella lista":"Item in list"} {Math.max(0,reviewKeys.indexOf(reviewSelection)+1)}/{reviewKeys.length}</span>
                 <div className="aca-actions">
-                  <button type="button" className="aca-btn" disabled={Boolean(busyAction)||editorDirty||reviewKeys.indexOf(reviewSelection)<=0} onClick={()=>selectReview(reviewKeys[reviewKeys.indexOf(reviewSelection)-1])}>← {language==="it"?"Precedente":"Previous"}</button>
-                  <button type="button" className="aca-btn" disabled={Boolean(busyAction)||editorDirty||reviewKeys.indexOf(reviewSelection)>=reviewKeys.length-1} onClick={()=>selectReview(reviewKeys[Math.max(0,reviewKeys.indexOf(reviewSelection)+1)])}>{language==="it"?"Successivo":"Next"} →</button>
+                  <button type="button" className="aca-btn" disabled={Boolean(busyAction)||reviewKeys.indexOf(reviewSelection)<=0} onClick={()=>confirmReviewExit(()=>selectReview(reviewKeys[reviewKeys.indexOf(reviewSelection)-1]))}>← {language==="it"?"Precedente":"Previous"}</button>
+                  <button type="button" className="aca-btn" disabled={Boolean(busyAction)||reviewKeys.indexOf(reviewSelection)>=reviewKeys.length-1} onClick={()=>confirmReviewExit(()=>selectReview(reviewKeys[Math.max(0,reviewKeys.indexOf(reviewSelection)+1)]))}>{language==="it"?"Successivo":"Next"} →</button>
                 </div>
               </div>:null}
               {selectedThemeReview ? <div className="aca-column-stack">
                 <div className="aca-review-identity"><div><span className="aca-unified-job-origin">{language==="it"?"Bozza tema Shopify":"Shopify theme draft"}</span><h3>{themeResourceName(selectedThemeReview.draft.resourceGid,language==="it")}</h3><span>{reviewFieldTitle(selectedThemeReview.field.key,language)} · IT → {selectedThemeReview.draft.targetLocale.toUpperCase()}</span></div>{statusBadge(selectedThemeReview.field.itemStatus)}</div>
-                <div className="aca-ry-toolbar"><ResourceLinks it={language==="it"} read={apiCall} themeId={selectedThemeReview.draft.themeId} locale={selectedThemeReview.draft.targetLocale}/><button type="button" className="aca-btn" disabled={Boolean(busyAction)||editorDirty} onClick={()=>openThemeWork(selectedThemeReview.draft.id,selectedThemeReview.field.key)}>{language==="it"?"Apri lavoro →":"Open job →"}</button></div>
+                <div className="aca-ry-toolbar"><ResourceLinks it={language==="it"} read={apiCall} themeId={selectedThemeReview.draft.themeId} locale={selectedThemeReview.draft.targetLocale}/><button type="button" className="aca-btn" disabled={Boolean(busyAction)} onClick={()=>confirmReviewExit(()=>openThemeWork(selectedThemeReview.draft.id,selectedThemeReview.field.key))}>{language==="it"?"Apri lavoro →":"Open job →"}</button></div>
                 <ContentContextCard gid={selectedThemeReview.draft.resourceGid} field={selectedThemeReview.field.key} it={language==="it"}/>
                 <details className="aca-review-technical"><summary>{language==="it"?"Identificativi tecnici":"Technical identifiers"}</summary><div>{selectedThemeReview.draft.resourceGid}</div><div>{language==="it"?"Tema":"Theme"}: {selectedThemeReview.draft.themeId}</div><div>{selectedThemeReview.field.key}</div><div>{selectedThemeReview.draft.id}</div></details>
                 <div className="aca-stat-grid-3">
@@ -4380,15 +4412,16 @@ export default function Index() {
                 <div className="aca-a13-provenance">{text("Origine lavoro","Job origin")}: <OriginBadge actor={themeFieldOrigin(selectedThemeReview.field)} language={language}/></div><ReviewComparison language={language} source={selectedThemeReview.field.sourceValue??""} target={editor.value} marks={activeMarks} sourceLabel={language==="it"?"Originale (IT)":"Source (IT)"} targetLabel={editor.value!==initialReviewValue?(language==="it"?"Traduzione nell’editor":"Editor translation"):(language==="it"?"Traduzione salvata":"Saved translation")}/>
                 <div className="aca-ts-card aca-13c1-ai aca-13c2-review">
                   <header className="aca-ts-head"><div><h3>{language==="it"?"Revisione IA contestuale":"Context-aware AI review"}</h3><p>{language==="it"?"Valuta significato, grammatica e regole del glossario sul testo salvato.":"Assess meaning, grammar and glossary rules on the saved text."}</p></div>
-                  {themeEditable?<button type="button" className="aca-btn" disabled={Boolean(busyAction)||editor.value!==initialReviewValue||guideDecisions.length>0||guideDraftDirty||!selectedThemeReview.field.translatedValue||!selectedThemeReview.field.sourceValue} onClick={reviewThemeWithAi}>{busyAction==="theme-ai-review"?text("Analisi in corso…","Analyzing…"):selectedThemeReview.field.aiReview?text("Riesegui analisi IA","Rerun AI review"):text("Revisiona con IA","Review with AI")}</button>:null}</header>
-                  {selectedThemeReview.field.aiReview&&selectedThemeReview.field.aiReview.revision===(selectedThemeReview.field.reviewRevision??null)?(()=>{
-                    const report=selectedThemeReview.field.aiReview!;
+                  {themeEditable?<button type="button" className="aca-btn" disabled={Boolean(busyAction)||editor.value!==initialReviewValue||guideDecisions.length>0||guideDraftDirty||!selectedThemeReview.field.translatedValue||!selectedThemeReview.field.sourceValue} onClick={reviewThemeWithAi}>{busyAction==="theme-ai-review"?text("Analisi in corso…","Analyzing…"):savedThemeReport?text("Riesegui analisi IA","Rerun AI review"):text("Revisiona con IA","Review with AI")}</button>:null}</header>
+                  {savedThemeReport?(()=>{
+                    const report=savedThemeReport;
                     return <><AiReviewOverview language={language} score={report.score} provider={report.provider} model={report.model} reviewedAt={report.reviewedAt} automatic={report.automatic} complete={report.context.complete} occurrences={report.context.totalOccurrences} analyzed={report.context.rows.length}/>
-                    {editorDirty||report.rulesChanged?<InfoCallout tone="orange">{language==="it"?"Il risultato riguarda il testo e le regole al momento dell'analisi. Ricontrolla le modifiche.":"The result refers to the text and rules at review time. Recheck changes."}</InfoCallout>:null}
+                    {!themeReportCurrent?<InfoCallout tone="orange">{text("Analisi precedente salvata: il testo o la versione è cambiata. Le osservazioni restano consultabili; riesegui l’analisi solo se necessario.","Previous saved review: text or version changed. Observations remain available; rerun only if needed.")}</InfoCallout>:null}
+                    {themeReportCurrent&&(editor.value!==initialReviewValue||report.rulesChanged)?<InfoCallout tone="orange">{language==="it"?"Il risultato riguarda il testo e le regole al momento dell'analisi. Ricontrolla le modifiche.":"The result refers to the text and rules at review time. Recheck changes."}</InfoCallout>:null}
                     {!report.context.complete?<InfoCallout tone="orange">{text("Analisi incompleta: verifica il testo manualmente.","Incomplete analysis: check text manually.")}</InfoCallout>:null}
                     {report.issues.length||report.context.complete?<AiReviewIssues issues={report.issues} language={language}/>:null}
                     {report.context.rows.length>0?<details className="aca-13c2-context"><summary>{language==="it"?"Dettaglio contesto e glossario":"Context and glossary details"}</summary>{report.context.rows.map(row=><div key={row.id} className="aca-ts-field"><strong>{row.sourceMatch} → {row.targetForm??"—"}</strong><small>{row.sourceRole} → {row.targetRole} · {row.verdict}</small><p>{row.explanation}</p></div>)}</details>:null}
-                    {report.suggestedTranslation&&report.correction.state==="VALIDATED"?<div className="aca-review-suggestion aca-13c1-suggestion"><div className="aca-13c2-batch-head"><strong>{language==="it"?"Traduzione suggerita dall’IA":"AI suggested translation"}</strong><Pill tone="green" text={text("Validata tecnicamente","Technically validated")}/></div><ReviewPreview value={report.suggestedTranslation} language={language}/><ReviewDifference before={selectedThemeReview.field.translatedValue??""} after={report.suggestedTranslation} language={language}/><div className="aca-actions">{themeEditable?<button type="button" className="aca-btn aca-btn-primary" disabled={Boolean(busyAction)||guideDraftDirty||editorDirty||report.rulesChanged||!!selectedThemeReview.field.aiAutoError} onClick={()=>{updateReviewValue(report.suggestedTranslation!);focusReviewEditor();}}>{language==="it"?"Usa suggerimento IA":"Use AI suggestion"}</button>:null}{themeEditable?<button type="button" className="aca-btn" disabled={Boolean(busyAction)||editorDirty} onClick={()=>{setReviewFeedback(text("Traduzione mantenuta. Controlla e approva quando sei pronto.","Translation retained. Check and approve when ready."));focusReviewEditor();}}>{text("Mantieni traduzione","Keep translation")}</button>:null}</div></div>:<InfoCallout tone={report.correction.state==="BLOCKED"?"orange":"blue"}>{report.correction.state==="BLOCKED"?text("Correzione non adottabile: non supera i controlli tecnici.","Correction not available: technical validation failed."):text("Nessuna correzione validata disponibile. Puoi mantenere la traduzione o modificarla manualmente.","No validated correction available. You can keep or manually edit the translation.")}</InfoCallout>}</>;
+                    {report.suggestedTranslation&&report.correction.state==="VALIDATED"?<div className="aca-review-suggestion aca-13c1-suggestion"><div className="aca-13c2-batch-head"><strong>{language==="it"?"Traduzione suggerita dall’IA":"AI suggested translation"}</strong><Pill tone={themeReportCurrent?"green":"orange"} text={themeReportCurrent?text("Validata tecnicamente","Technically validated"):text("Proposta precedente","Previous proposal")}/></div><ReviewPreview value={report.suggestedTranslation} language={language}/><ReviewDifference before={selectedThemeReview.field.translatedValue??""} after={report.suggestedTranslation} language={language}/><div className="aca-actions">{themeEditable?<button type="button" className="aca-btn aca-btn-primary" disabled={Boolean(busyAction)||!themeReportCurrent||report.rulesChanged||!!selectedThemeReview.field.aiAutoError} onClick={()=>restoreReviewChoice(report.suggestedTranslation!)}>{language==="it"?"Usa suggerimento IA":"Use AI suggestion"}</button>:null}{themeEditable?<button type="button" className="aca-btn" disabled={Boolean(busyAction)} onClick={()=>restoreReviewChoice(initialReviewValue)}>{text("Mantieni traduzione","Keep translation")}</button>:null}</div></div>:<InfoCallout tone={report.correction.state==="BLOCKED"?"orange":"blue"}>{report.correction.state==="BLOCKED"?text("Correzione non adottabile: non supera i controlli tecnici.","Correction not available: technical validation failed."):text("Nessuna correzione validata disponibile. Puoi mantenere la traduzione o modificarla manualmente.","No validated correction available. You can keep or manually edit the translation.")}</InfoCallout>}</>;
                   })():<p role="status">{busyAction==="theme-ai-review"?text("Analisi IA in corso…","AI analysis in progress…"):selectedThemeReview.field.aiAutoError?text("Analisi automatica non riuscita. Riprova manualmente.","Automatic analysis failed. Retry manually."):text("Nessuna analisi salvata per questa versione.","No analysis saved for this version.")}</p>}
                 </div>
                 {selectedThemeReview.field.errorMessage?<InfoCallout tone="orange">{selectedThemeReview.field.errorMessage}</InfoCallout>:null}
@@ -4437,7 +4470,7 @@ export default function Index() {
                 {selectedThemeReview.field.itemStatus==="PUBLISHED"?<InfoCallout tone="green">{language==="it"?"Traduzione pubblicata e riletta da Shopify.":"Translation published and read back from Shopify."}</InfoCallout>:null}
               </div> : reviewItem && focusedReviewJob ? <div className="aca-column-stack">
                 <div className="aca-review-identity"><div><span className="aca-unified-job-origin">{reviewResourceLabel(reviewItem.field?.resource?.resourceType,language)} · {focusedReviewJob.sourceLocale.toUpperCase()} → {focusedReviewJob.targetLocale.toUpperCase()}</span><h3>{reviewResourceTitle(reviewItem,language)}</h3><span>{reviewFieldTitle(reviewItem.field?.key,language)} · {reviewItem.provider??"—"}{reviewItem.model?` · ${reviewItem.model}`:""}</span></div>{statusBadge(reviewItem.status)}</div>
-                <div className="aca-ry-toolbar"><ResourceLinks it={language==="it"} read={apiCall} gid={reviewItem.field?.resource?.shopifyResourceId} locale={focusedReviewJob.targetLocale}/><button type="button" className="aca-btn" disabled={Boolean(busyAction)||editorDirty} onClick={()=>openInspectorJob({id:reviewItem.id,jobId:focusedReviewJob.id,status:reviewItem.status})}>{language==="it"?"Apri lavoro →":"Open job →"}</button></div>
+                <div className="aca-ry-toolbar"><ResourceLinks it={language==="it"} read={apiCall} gid={reviewItem.field?.resource?.shopifyResourceId} locale={focusedReviewJob.targetLocale}/><button type="button" className="aca-btn" disabled={Boolean(busyAction)} onClick={()=>confirmReviewExit(()=>openInspectorJob({id:reviewItem.id,jobId:focusedReviewJob.id,status:reviewItem.status}))}>{language==="it"?"Apri lavoro →":"Open job →"}</button></div>
                 <ContentContextCard gid={reviewItem.field?.resource?.shopifyResourceId} it={language==="it"}/>
                 <details className="aca-review-technical"><summary>{language==="it"?"Identificativi tecnici":"Shopify resource identity"}</summary><div>{reviewItem.field?.resource?.shopifyResourceId??"—"}</div><div>Job: {focusedReviewJob.id} · Item: {reviewItem.id}</div><div>{reviewItem.field?.key??"—"} · {reviewItem.field?.type??"—"}</div></details>
                 <div className="aca-stat-grid-3 aca-review-quality">
@@ -4462,8 +4495,8 @@ export default function Index() {
                   <h3>{language==="it"?"Traduzione suggerita dall’IA":"AI suggested translation"}</h3>
                   <ReviewPreview value={reviewItem.aiReviewSuggestedTranslation} language={language}/>
                   <ReviewDifference before={reviewItem.translatedValue??""} after={reviewItem.aiReviewSuggestedTranslation} language={language}/><div className="aca-actions">
-                  {canApproveItem && readContextReview(reviewItem.aiReviewIssues)?.correction.state === "VALIDATED"?<button type="button" className="aca-btn aca-btn-primary" disabled={Boolean(busyAction)||editorDirty||!!reviewItem.aiReviewErrorMessage} onClick={()=>{updateReviewValue(reviewItem.aiReviewSuggestedTranslation??"");focusReviewEditor();}}>{language==="it"?"Usa suggerimento IA":"Use AI suggestion"}</button>:null}
-                  {canApproveItem?<button type="button" className="aca-btn" disabled={Boolean(busyAction)||editorDirty} onClick={()=>{setReviewFeedback(text("Traduzione mantenuta. Controlla e approva quando sei pronto.","Translation retained. Check and approve when ready."));focusReviewEditor();}}>{text("Mantieni traduzione","Keep translation")}</button>:null}
+                  {canApproveItem && readContextReview(reviewItem.aiReviewIssues)?.correction.state === "VALIDATED"?<button type="button" className="aca-btn aca-btn-primary" disabled={Boolean(busyAction)||readContextReview(reviewItem.aiReviewIssues)?.historical===true||!!reviewItem.aiReviewErrorMessage} onClick={()=>restoreReviewChoice(reviewItem.aiReviewSuggestedTranslation??"")}>{language==="it"?"Usa suggerimento IA":"Use AI suggestion"}</button>:null}
+                  {canApproveItem?<button type="button" className="aca-btn" disabled={Boolean(busyAction)} onClick={()=>restoreReviewChoice(initialReviewValue)}>{text("Mantieni traduzione","Keep translation")}</button>:null}
                 </div></div>:reviewItem.aiReviewedAt?<InfoCallout tone="blue">{text("Nessuna correzione validata disponibile. Puoi mantenere la traduzione o modificarla manualmente.","No validated correction available. You can keep or manually edit the translation.")}</InfoCallout>:null}</div>
                 {manualRevision?<InfoCallout tone="blue">{language==="it"?"Revisione manuale di una traduzione precedente. La nuova versione va approvata e pubblicata separatamente; lo storico resta disponibile.":"Manual revision of a previous translation. The new version must be approved and published separately; history remains available."}</InfoCallout>:null}
                 {canApproveItem?<div className="aca-review-editor">
@@ -4474,7 +4507,7 @@ export default function Index() {
                   <p className="aca-muted-small">{language==="it"?"Modifica il testo mantenendo eventuali tag HTML, link e placeholder. Il salvataggio avviene solo premendo Approva.":"Edit text while preserving HTML tags, links and placeholders. Nothing is saved until you approve."}</p>
                   {editor.value!==initialReviewValue?<><ReviewPreview value={editor.value} language={language}/><ReviewDifference before={initialReviewValue} after={editor.value} language={language}/></>:null}
                   <Field label={language==="it"?"Nota di revisione (facoltativa)":"Review note (optional)"}><textarea value={editor.note} maxLength={5000} disabled={Boolean(busyAction)} onChange={event=>setReviewEditor({...editor,note:event.target.value})} style={{...inputStyle,minHeight:65,resize:"vertical"}}/></Field>
-                  {editorDirty?<div className="aca-actions"><span className="aca-muted-small">{language==="it"?"Modifiche non salvate: approva o annulla per cambiare campo.":"Unsaved changes: approve or reset to switch fields."}</span><button type="button" className="aca-btn" disabled={Boolean(busyAction)} onClick={discardReviewEdits}>{language==="it"?"Annulla modifiche":"Discard edits"}</button></div>:null}
+                  {editorDirty?<div className="aca-actions"><span className="aca-muted-small">{language==="it"?"Modifiche non salvate. Approva, annulla oppure conferma l’uscita.":"Unsaved changes. Approve, reset or confirm exit."}</span><button type="button" className="aca-btn" disabled={Boolean(busyAction)} onClick={discardReviewEdits}>{language==="it"?"Annulla modifiche":"Discard edits"}</button></div>:null}
                 </div>:null}
                 {reviewItem.approvedAt||reviewItem.publishedAt||reviewItem.humanReviewedAt?<div className="aca-review-history">
                   <h3>{language==="it"?"Storico":"History"}</h3>
@@ -5189,17 +5222,18 @@ export default function Index() {
                       </select>
                       <input aria-label={uiTranslate("Search AI models", language)} placeholder={uiTranslate("Search model ID or name", language)} style={{ ...inputStyle, maxWidth: 270 }} value={aiCatalogSearch} onChange={(event) => setAiCatalogSearch(event.target.value)} />
                     </div>
+                    <InfoCallout tone="blue">{text("Tariffe configurate in Consumi e budget (USD). Stima per una traduzione di 1.000 token in ingresso + 1.000 in uscita; DeepL: 1.000 caratteri. Non è un prezzo fisso né una tariffa live del provider.","Rates configured in Usage and budget (USD). Estimate per translation: 1,000 input + 1,000 output tokens; DeepL: 1,000 characters. Not a fixed or live provider price.")}{catalogPricing?catalogPricing.version>0?text(" · Versione "," · Version ")+catalogPricing.version:text(" · Configurazione ambiente"," · Environment configuration"):text(" · Tariffe non disponibili"," · Rates unavailable")}</InfoCallout>
                     {aiModelCatalog.providers.filter((provider) => aiCatalogProviderFilter === "ALL" || provider.provider === aiCatalogProviderFilter).map((provider) => {
                       const models = provider.models.filter((model) => model.selectable && `${model.id} ${model.name}`.toLowerCase().includes(aiCatalogSearch.trim().toLowerCase()));
                       return (
                         <div key={provider.provider} style={{ border: `1px solid ${ACA.line}`, borderRadius: 8, padding: 10 }}>
                           <strong>{provider.provider.toUpperCase()} · {provider.status} · {provider.modelCount} <UiText value="reported" /></strong>
                           {provider.status !== "OK" ? <p className="aca-muted-small"><UiText value="Catalog not available for this provider." /></p> : null}
-                          {provider.provider === "deepl" ? <p className="aca-muted-small"><UiText value="DeepL requires no model ID." /></p> : null}
+                          {provider.provider.toUpperCase() === "DEEPL" ? <div className="aca-13c4-catalog-row"><p className="aca-muted-small"><UiText value="DeepL requires no model ID." /></p><CatalogModelPrice rules={catalogPricing?.rules} provider={provider.provider} model="*" language={language}/></div> : null}
                           {models.length === 0 && provider.requiresModel && provider.status === "OK" ? <p className="aca-muted-small"><UiText value="No selectable models match the filter." /></p> : null}
                           {models.slice(0, 25).map((model) => (
-                            <div key={model.id} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: `1px solid ${ACA.line}` }}>
-                              <div style={{ flex: "1 1 190px", minWidth: 0 }}><strong>{model.name}</strong><div className="aca-muted-small">{model.id}</div></div>
+                            <div key={model.id} className="aca-13c4-catalog-row">
+                              <div className="aca-13c4-catalog-name"><strong>{model.name}</strong><div className="aca-muted-small">{model.id}</div></div><CatalogModelPrice rules={catalogPricing?.rules} provider={provider.provider} model={model.id} language={language}/>
                               <button type="button" className="aca-mini-action" disabled={!aiConfigurationLoaded || aiConfigurationLoading || Boolean(busyAction)} onClick={() => chooseAiCatalogModel(provider.provider, model.id, "translation")}><UiText value="Use for translation" /></button>
                               <button type="button" className="aca-mini-action" disabled={!aiConfigurationLoaded || aiConfigurationLoading || Boolean(busyAction)} onClick={() => chooseAiCatalogModel(provider.provider, model.id, "fallback")}><UiText value="Use as fallback" /></button>
                               <button type="button" className="aca-mini-action" disabled={!aiConfigurationLoaded || aiConfigurationLoading || Boolean(busyAction)} onClick={() => chooseAiCatalogModel(provider.provider, model.id, "review")}><UiText value="Use for review" /></button>
@@ -5894,6 +5928,12 @@ function ContextReviewBadge({ item, language }: {item: JobItem; language: UiLang
   return <div style={{ marginTop: 5 }}><Pill tone={summary.needsReview ? "orange" : "green"} text={summary.needsReview ? (language === "it" ? "Verifica umana" : "Human check") : (language === "it" ? "Contesto verificato" : "Context checked")} /> {summary.total > 0 ? <span className="aca-muted-small">{summary.compliant}/{summary.total}</span> : null}</div>;
 }
 
+function CatalogModelPrice({rules,provider,model,language}:{rules:unknown;provider:string;model:string;language:UiLanguage}){
+  const price=catalogPrice(rules,provider,model);
+  const it=language==="it";
+  const money=(n:number)=>new Intl.NumberFormat(it?"it-IT":"en-US",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:6}).format(n);
+  return <div className="aca-13c4-catalog-price">{price?<><strong>{it?"Stima":"Estimate"}: {money(price.estimatedUsd)}</strong><small>{price.kind==="tokens"?`${it?"Ingresso":"Input"} ${money(price.input)} · ${it?"Uscita":"Output"} ${money(price.output)} / 1M token`:`${money(price.rate)} / 1M ${it?"caratteri":"characters"}`}</small></>:<span className="aca-muted-small">{it?"Prezzo non reperibile":"Price unavailable"}</span>}</div>;
+}
 function AiReviewOverview({language,score,provider,model,reviewedAt,automatic,complete,occurrences,analyzed,proposedScore}:{language:UiLanguage;score?:number|null;provider?:string|null;model?:string|null;reviewedAt?:string|null;automatic?:boolean;complete?:boolean;occurrences?:number;analyzed?:number;proposedScore?:number|null}) {
   const it=language==="it";
   const valid=typeof score==="number"&&Number.isFinite(score)&&score>=0&&score<=100;
@@ -5901,7 +5941,7 @@ function AiReviewOverview({language,score,provider,model,reviewedAt,automatic,co
   const reviewDateLabel=reviewedDate&&!Number.isNaN(reviewedDate.getTime())?reviewedDate.toLocaleString(it?"it-IT":"en-GB"):"—";
   return <div className="aca-13c2-overview">
     <div className="aca-13c2-score"><small>{it?"Qualità stimata IA":"AI quality estimate"}</small><strong>{valid?score:"—"}<small>{valid?"/100":""}</small></strong>{valid?<progress max={100} value={score!} aria-label={it?"Punteggio qualità stimata":"Estimated quality score"}/>:null}{proposedScore!=null?<small>{it?"Proposta":"Proposal"}: {proposedScore}/100</small>:null}</div>
-    <div className="aca-13c2-meta"><div className="aca-actions"><Pill tone={complete===false?"orange":"green"} text={complete===false?(it?"Analisi parziale":"Partial analysis"):automatic?(it?"Analisi automatica":"Automatic analysis"):(it?"Analisi completata":"Analysis completed")}/></div><strong>{provider??"IA"}{model?" · "+model:""}</strong><small>{reviewDateLabel}</small>{occurrences!==undefined?<small>{occurrences===0?(it?"Nessuna occorrenza del glossario da analizzare":"No glossary occurrences to analyze"):`${analyzed??0}/${occurrences} ${it?"occorrenze del glossario analizzate":"glossary occurrences analyzed"}`}</small>:null}</div>
+    <div className="aca-13c2-meta"><div className="aca-actions"><Pill tone={complete===false?"orange":"green"} text={complete===false?(it?"Analisi parziale":"Partial analysis"):automatic?(it?"Analisi automatica":"Automatic analysis"):(it?"Analisi completata":"Analysis completed")}/></div><strong>{provider??"IA"}{model?" · "+model:""}</strong><small className="aca-13c4-saved-review">{it?"Ultima revisione IA":"Last AI review"}: <strong>{reviewDateLabel}</strong></small>{reviewDateLabel!=="—"?<small>{it?"Analisi salvata nel database":"Review saved in database"}</small>:null}{occurrences!==undefined?<small>{occurrences===0?(it?"Nessuna occorrenza del glossario da analizzare":"No glossary occurrences to analyze"):`${analyzed??0}/${occurrences} ${it?"occorrenze del glossario analizzate":"glossary occurrences analyzed"}`}</small>:null}</div>
   </div>;
 }
 function AiReviewIssues({issues,language}:{issues:{code:string;severity:string;message:string}[];language:UiLanguage}){
@@ -5924,7 +5964,8 @@ function ContextReviewPanel({ item, language, embedded=false }: {item: JobItem; 
   if (!report && !item.aiReviewedAt && !item.aiReviewErrorMessage) return null;
   return <div className="aca-column-stack" style={embedded?{gap:12,overflowWrap:"anywhere"}:{border:"1px solid #d4d9e1",borderRadius:10,padding:14,marginTop:10,overflowWrap:"anywhere"}}>
     {!embedded?<h3 style={sectionHeadingStyle}>{it ? "Revisione IA contestuale" : "Contextual AI review"}</h3>:null}
-    {embedded&&item.aiReviewedAt?<AiReviewOverview language={language} score={item.aiReviewScore} provider={item.aiReviewProvider} model={item.aiReviewModel} reviewedAt={item.aiReviewedAt} complete={report?.context.complete} occurrences={report?.context.totalOccurrences} analyzed={report?.context.rows.length} proposedScore={report?.correction.score}/>:null}
+    {item.aiReviewedAt?<AiReviewOverview language={language} score={item.aiReviewScore} provider={item.aiReviewProvider} model={item.aiReviewModel} reviewedAt={item.aiReviewedAt} complete={report?.context.complete} occurrences={report?.context.totalOccurrences} analyzed={report?.context.rows.length} proposedScore={report?.correction.score}/>:null}
+    {report?.historical?<InfoCallout tone="orange">{it?"Analisi precedente salvata: riguarda una versione diversa del testo. Le osservazioni restano consultabili.":"Previous saved review: it refers to a different text version. Observations remain available."}</InfoCallout>:null}
     {item.aiReviewErrorMessage ? <InfoCallout tone="orange">{item.aiReviewErrorMessage === "AI_REVIEW_IN_PROGRESS" ? (it ? "Revisione IA in corso. Ricarica il lavoro dopo il completamento." : "AI review in progress. Refresh the job after completion.") : (it ? "Revisione IA non completata. Riprova dal lavoro." : "AI review not completed. Retry from Jobs.")}</InfoCallout> : null}
     {!report ? (item.aiReviewedAt ? <p className="aca-muted-small">{it ? "Revisione precedente: nessuna analisi contestuale salvata." : "Previous review: no saved context analysis."}</p> : null) : <>
       {!embedded?<div className="aca-stat-grid-3">
@@ -5945,7 +5986,7 @@ function ContextReviewPanel({ item, language, embedded=false }: {item: JobItem; 
         <p className="aca-muted-small">{it ? "Forme ammesse" : "Allowed forms"}: {row.allowedForms.join(" · ") || "—"}</p>
         <p style={{ margin: "6px 0 0", fontSize: 13 }}>{row.explanation}</p>
       </div>)}
-      {report.correction.state === "VALIDATED" ? <InfoCallout tone="green">{it ? "Proposta verificata dal validatore tecnico. Il punteggio è una stima IA, non una seconda revisione. Serve l’approvazione umana." : "Proposal checked by the technical validator. The score is an AI estimate, not a second review. Human approval is required."}</InfoCallout> : null}
+      {report.correction.state === "VALIDATED" && !report.historical ? <InfoCallout tone="green">{it ? "Proposta verificata dal validatore tecnico. Il punteggio è una stima IA, non una seconda revisione. Serve l’approvazione umana." : "Proposal checked by the technical validator. The score is an AI estimate, not a second review. Human approval is required."}</InfoCallout> : null}
       {report.correction.state === "BLOCKED" ? <InfoCallout tone="orange">{it ? "Proposta bloccata dal validatore tecnico; non può essere copiata nell’editor." : "Proposal blocked by the technical validator; cannot be copied to the editor."}</InfoCallout> : null}
       {report.correction.issues.map((issue,index) => <p key={index} className="aca-muted-small">{issue.code}: {issue.message}</p>)}
     </>}

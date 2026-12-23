@@ -52,6 +52,17 @@ describe('13C.1 automatic theme AI consent',()=>{
     expect(f.reviewer.review).toHaveBeenCalledOnce();
     expect(f.prisma.themeTranslationDraft.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({data:expect.objectContaining({status:'NEEDS_REVIEW',selectedFields:[expect.objectContaining({translatedValue:'Ceramic',aiAutoAttemptRevision:'r1'})]})}));
   });
+  it.each(['active','discardHistory'])('opening saved %s observations does not spend even with a mismatched revision',async where=>{
+    const f=setup();enable(f,true);
+    const snapshot={revision:'old',reviewedAt:'2026-12-23T09:00:00Z',issues:[{message:'Testo già analizzato'}]};
+    const stored=await f.prisma.themeTranslationDraft.findFirst();
+    Object.assign(stored.selectedFields[0],where==='active'?{aiReview:snapshot}:{discardHistory:[{aiReview:snapshot}]});
+    expect(await f.service.run('shop','d1',auto)).toBeNull();
+    expect(f.reviewer.review).not.toHaveBeenCalled();
+    expect(f.prisma.translationUsageEvent.create).not.toHaveBeenCalled();
+    expect(await f.service.run('shop','d1',{key:'title',revision:'r1',confirm:true})).toMatchObject({automatic:false});
+    expect(f.reviewer.review).toHaveBeenCalledOnce();
+  });
   it('does not replay a failed automatic call, but permits explicit manual retry',async()=>{
     const f=setup();enable(f,true);
     f.reviewer.review.mockRejectedValueOnce(new Error('provider failed'));

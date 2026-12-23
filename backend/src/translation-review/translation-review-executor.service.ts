@@ -197,9 +197,9 @@ export class TranslationReviewExecutorService {
         const rulesChanged = JSON.stringify(glossaryRules) !== JSON.stringify(liveRules);
         const correction = checkCorrection(item.translatedValue, suggestion, result.suggestedScore, rulesChanged?null:candidateValidation);
         const issues = [...result.issues];
-        if (rulesChanged) issues.push({ code: 'GLOSSARY_CHANGED_DURING_REVIEW', severity: 'WARNING', message: 'Glossary rules changed during AI review; human verification is required.' });
-        if (!liveValidation.passed || !isReviewableValidation(liveValidation)) issues.push({ code: 'DETERMINISTIC_VALIDATION_NOT_PASSED', severity: 'ERROR', message: 'The original translation does not pass current deterministic validation.' });
-        if (correction.state === 'BLOCKED') issues.push({ code: 'AI_CORRECTION_BLOCKED', severity: 'WARNING', message: 'The suggested correction failed deterministic validation and was not saved.' });
+        if (rulesChanged) issues.push({ code: 'GLOSSARY_CHANGED_DURING_REVIEW', severity: 'WARNING', message: 'Le regole del glossario sono cambiate durante la revisione IA; è necessaria una verifica umana.' });
+        if (!liveValidation.passed || !isReviewableValidation(liveValidation)) issues.push({ code: 'DETERMINISTIC_VALIDATION_NOT_PASSED', severity: 'ERROR', message: 'La traduzione originale non supera la validazione tecnica attuale.' });
+        if (correction.state === 'BLOCKED') issues.push({ code: 'AI_CORRECTION_BLOCKED', severity: 'WARNING', message: 'La correzione suggerita non ha superato la validazione tecnica e non è stata salvata.' });
         const passed = result.approved && issues.length === 0 && liveValidation.passed;
         // A contextual rule remains human-reviewed even when linguistically
         // compliant. A previously NEEDS_REVIEW item is never promoted by AI.

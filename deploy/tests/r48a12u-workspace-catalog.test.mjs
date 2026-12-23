@@ -129,7 +129,9 @@ test('12U: publication and system context map to existing routes; sidebar preser
  assert.ok(!matchesJobStatus('THEME','APPROVED','DONE'));
  assert.ok(matchesJobStatus('THEME','FAILED','FAILED'));
  const ui=read('app/routes/app._index.tsx');
- assert.match(ui,/navigationLocked=Boolean\(busyAction\)\|\|\(activeTab==="review"&&editorDirty\)/);
+ assert.match(ui,/navigationLocked=Boolean\(busyAction\)/);
+ assert.match(ui,/const navigateWorkspace=\(page:WorkspacePage\)=>confirmReviewExit/);
+ assert.match(ui,/activeTab==="review"&&editorDirty/);
  assert.match(ui,/contextAction\("published"/);
  assert.match(ui,/contextAction\("approved"/);
  assert.match(ui,/contextAction\("theme"/);

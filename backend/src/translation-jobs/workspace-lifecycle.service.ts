@@ -117,8 +117,13 @@ export class WorkspaceLifecycleService {
             (Array.isArray(item.revisionHistory) && item.revisionHistory.length > 0)) {
           throw new ConflictException('Only unapproved, unpublished theme proposals can be discarded.');
         }
+        const revision = randomUUID();
+        const report = item.aiReview;
+        const currentReport = report && typeof report==='object' && !Array.isArray(report) &&
+          report.revision === (item.reviewRevision??null);
         const updatedFields = fields.map(row => row === item
-          ? { ...row, itemStatus: 'DISCARDED', reviewRevision:randomUUID(), reviewedAt: new Date().toISOString(), discardNote: reason } : row);
+          ? { ...row, itemStatus: 'DISCARDED', reviewRevision:revision,
+              ...(currentReport?{aiReview:{...report,revision}}:{}),reviewedAt: new Date().toISOString(), discardNote: reason } : row);
         // Keep underlying text, digest, validation and provider history.
         const hasPending = updatedFields.some(row => !['NEEDS_REVIEW','APPROVED','PUBLISHED','DISCARDED'].includes(String(row.itemStatus ?? '')));
         const updated = await tx.themeTranslationDraft.updateMany({
@@ -196,12 +201,26 @@ export class WorkspaceLifecycleService {
       const now=new Date();
       // Existing jobs retain their model; newly opened manual jobs use the current configured reviewer.
       const configured = reopeningDiscard?await tx.aiConfiguration.findUnique({where:{shopId:shop.id},select:{reviewProvider:true,reviewModel:true}}):null;
+      // The preceding item remains untouched for audit. Carry the last paid
+      // review into the reopened item, but never carry automatic approval.
+      const unchanged = candidateValue === item.translatedValue;
+      const previousReport = item.aiReviewIssues;
+      const report = previousReport && typeof previousReport === 'object' && !Array.isArray(previousReport)
+        ? {...previousReport, historical: !unchanged || previousReport.historical === true}
+        : previousReport;
+      const copiedReview = item.aiReviewedAt ? {
+        aiReviewedAt:item.aiReviewedAt, aiReviewScore:item.aiReviewScore,
+        aiReviewProvider:item.aiReviewProvider, aiReviewModel:item.aiReviewModel,
+        ...(report != null ? {aiReviewIssues:report as Prisma.InputJsonValue} : {}),
+        aiReviewSuggestedTranslation:unchanged && !(report && typeof report==='object' && !Array.isArray(report) && report.historical===true)
+          ? item.aiReviewSuggestedTranslation : null,
+      } : {};
       const next=await tx.translationJob.create({data:{
         shopId:shop.id,sourceLocale:job.sourceLocale,targetLocale:job.targetLocale,status:'COMPLETED',origin:'MANUAL',
         totalItems:1,completedItems:1,startedAt:now,completedAt:now,
         reviewProvider:configured?.reviewProvider??job.reviewProvider,reviewModel:configured?.reviewModel??job.reviewModel,
         items:{create:{fieldId:item.fieldId,sourceDigest:item.sourceDigest,sourceValue:item.sourceValue,
-          translatedValue:candidateValue,status:'NEEDS_REVIEW',regeneratedFromItemId:item.id}},
+          translatedValue:candidateValue,status:'NEEDS_REVIEW',regeneratedFromItemId:item.id,...copiedReview}},
       },select:{id:true,items:{select:{id:true}}}});
       // Store only IDs and a hash of the current target (never its content) for overwrite protection.
       const expectedTargetDigest=current.translatedValue==null?null:createHash('sha256').update(current.translatedValue).digest('hex');

@@ -36,5 +36,8 @@ describe('AiTranslationReviewerService glossary prompt', () => {
     expect(prompt).toContain('suggestedTranslation');
     expect(prompt).toContain('Server-selected glossary occurrences');
     expect(prompt).toContain('Vietri');
+    expect(prompt).toContain('Italian (it-IT)');
+    expect((service as any).buildSystemPrompt()).toContain('exclusively in Italian (it-IT)');
+    expect((service as any).buildSystemPrompt()).toContain('Keep suggestedTranslation in the requested target language');
   });
 });

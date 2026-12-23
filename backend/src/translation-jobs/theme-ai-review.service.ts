@@ -42,6 +42,10 @@ export class ThemeAiReviewService {
       throw new ConflictException('The selected field cannot be reviewed or has changed.');
     const newlyTranslated=typeof item.reviewRevision==='string' && item.aiReviewEligibleRevision===item.reviewRevision;
     if(automatic && input.onOpen===true && !newlyTranslated && !shop.settings?.aiReviewOnOpen) return null;
+    // Opening an existing saved report (including older discarded history)
+    // is a read operation, not a new paid request.
+    if (automatic && input.onOpen===true && (item.aiReview ||
+        (Array.isArray(item.discardHistory) && item.discardHistory.some(entry=>entry?.aiReview)))) return null;
     // Auto attempts are once per saved field revision. Explicit manual reruns
     // are still available, even after a provider failure.
     if(automatic && (item.aiAutoAttemptRevision === (item.reviewRevision??null) ||

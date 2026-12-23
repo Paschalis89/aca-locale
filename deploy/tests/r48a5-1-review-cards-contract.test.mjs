@@ -6,7 +6,7 @@ test('Theme proposals and jobs use identical actionable row component', () => {
   assert.match(src, /className=\{`aca-review-row \$\{reviewSelection===themeKey/);
   assert.match(src, /className=\{`aca-review-row \$\{reviewSelection===standardKey/);
   assert.match(src, /aria-label=\{`\$\{language==="it"\?"Revisiona proposta tema"/);
-  assert.match(src, /selectReview\(themeKey\(draft.id,field.key\)\)/);
+  assert.match(src, /const key=themeKey\(draft.id,field.key\);if\(key!==reviewSelection\)confirmReviewExit\(\(\)=>selectReview\(key\)\)/);
 });
 test('Theme proposal rows reserve checkbox width without exposing bulk selection', () => {
   assert.match(src, /className="aca-review-selection-spacer"/);

@@ -87,33 +87,33 @@ export function assessContext(plan: ContextPlan, raw: unknown, translated: strin
         !explanation || (e.targetForm !== null && targetForm === null)) {
       complete = false;
       verdict = 'AMBIGUOUS';
-      explanation = 'Context analysis missing or incomplete.';
+      explanation = 'Analisi del contesto mancante o incompleta.';
     }
     const compound = o.feature === 'HYPHENATED_COMPOUND';
     const evidence = targetForm ? glossaryTermSpans(translated, [targetForm], o.caseSensitive, compound) : [];
     if (targetForm && !evidence.length) {
       targetForm = null;
       verdict = 'AMBIGUOUS';
-      explanation = 'The cited target form was not found in the visible translation.';
+      explanation = 'La forma citata non è presente nella traduzione visibile.';
       complete = false;
     }
     if (o.forbiddenForm && glossaryTermSpans(translated, [o.forbiddenForm], o.caseSensitive).length) {
       verdict = 'FORBIDDEN';
       targetForm = o.forbiddenForm;
-      explanation = 'The translation contains a forbidden glossary form.';
+      explanation = 'La traduzione contiene una forma vietata dal glossario.';
     } else if (verdict === 'COMPLIANT') {
       if (sourceRole === 'UNKNOWN' || targetRole === 'UNKNOWN' || !targetForm) {
         verdict = 'AMBIGUOUS';
-        explanation = 'The grammatical role or translated form is uncertain.';
+        explanation = 'Il ruolo grammaticale o la forma tradotta è incerta.';
       } else if (o.ruleType !== 'FORBIDDEN_TRANSLATION') {
         const permitted = o.allowedForms.some(form => normalized(form, o.caseSensitive) === normalized(targetForm!, o.caseSensitive));
         const available = evidence.find(s => !used.some(u => u.start < s.end && s.start < u.end));
         if (!permitted) {
           verdict = 'UNLISTED_FORM';
-          explanation = 'The cited form is not an allowed glossary variant.';
+          explanation = 'La forma citata non è una variante ammessa dal glossario.';
         } else if (!available) {
           verdict = 'AMBIGUOUS';
-          explanation = 'A translated occurrence cannot satisfy multiple glossary occurrences.';
+          explanation = 'Una singola occorrenza tradotta non può soddisfare più occorrenze del glossario.';
         } else {
           used.push(available);
         }
@@ -128,8 +128,8 @@ export function assessContext(plan: ContextPlan, raw: unknown, translated: strin
 
 export function contextIssues(report: ContextReport): AiTranslationReviewIssue[] {
   const issues: AiTranslationReviewIssue[] = [];
-  if (!report.complete) issues.push({ code: 'GLOSSARY_CONTEXT_INCOMPLETE', severity: 'WARNING', message: 'Glossary context analysis is incomplete; human review is required.' });
-  if (report.rows.some(r => r.verdict !== 'COMPLIANT')) issues.push({ code: 'GLOSSARY_CONTEXT_MISMATCH', severity: 'WARNING', message: 'One or more glossary occurrences require contextual correction or verification.' });
+  if (!report.complete) issues.push({ code: 'GLOSSARY_CONTEXT_INCOMPLETE', severity: 'WARNING', message: 'Analisi del glossario incompleta; è necessaria la revisione umana.' });
+  if (report.rows.some(r => r.verdict !== 'COMPLIANT')) issues.push({ code: 'GLOSSARY_CONTEXT_MISMATCH', severity: 'WARNING', message: 'Una o più occorrenze del glossario richiedono correzione o verifica contestuale.' });
   return issues;
 }
 
@@ -142,13 +142,13 @@ export function isReviewableValidation(validation: TranslationValidationResult) 
 
 export function checkCorrection(original: string, proposed: string | null, score: number | null, validation: TranslationValidationResult | null): CorrectionCheck {
   if (!proposed || !proposed.trim() || proposed === original) return { state: 'NONE', score: null, issues: [] };
-  if (!validation) return { state: 'BLOCKED', score: null, issues: [{ code: 'CORRECTION_UNCHECKED', severity: 'ERROR', message: 'The correction could not be validated.' }] };
+  if (!validation) return { state: 'BLOCKED', score: null, issues: [{ code: 'CORRECTION_UNCHECKED', severity: 'ERROR', message: 'Non è stato possibile validare la correzione.' }] };
   const issues: CorrectionCheck['issues'] = [...validation.issues];
   // Deterministic validation also checks structure, URLs, placeholders, numbers.
   // The reviewer is not permitted to change raw tags or their attributes.
   const markup = (s: string) => s.match(/<!--[\s\S]*?-->|<(?:[^<>"']|"[^"]*"|'[^']*')*>/gu) ?? [];
   if (JSON.stringify(markup(original)) !== JSON.stringify(markup(proposed))) {
-    issues.push({ code: 'CORRECTION_MARKUP_CHANGED', severity: 'ERROR', message: 'AI correction changed HTML markup or attributes.' });
+    issues.push({ code: 'CORRECTION_MARKUP_CHANGED', severity: 'ERROR', message: 'La correzione IA ha modificato il markup HTML o gli attributi.' });
   }
   const blocked = !validation.passed || issues.some(i => i.severity === 'ERROR' || i.code === 'NUMBER_TOKEN_MISMATCH');
   return { state: blocked ? 'BLOCKED' : 'VALIDATED', score: blocked ? null : score, issues };

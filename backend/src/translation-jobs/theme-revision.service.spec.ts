@@ -77,6 +77,16 @@ ${JSON.stringify(proof)}`).digest('hex');
       expect(x.field()).toMatchObject({itemStatus:'APPROVED',reviewNote:'New note'});
     }finally{if(previous===undefined)delete process.env.SHOPIFY_API_SECRET;else process.env.SHOPIFY_API_SECRET=previous;}
   });
+  it('keeps the paid report current when reopening identical text; preserves old observations as history after editing',async()=>{
+    const report={revision:'r1',reviewedAt:'2026-12-23T09:00:00Z',issues:[{code:'STYLE',message:'Osservazione salvata'}]};
+    const x=setup({...saved,reviewRevision:'r1',aiReview:report} as any);
+    await x.service.review(shop,id,'title','REOPEN',undefined,'r1');
+    expect(x.field().aiReview).toEqual({...report,revision:x.field().reviewRevision});
+    await x.service.review(shop,id,'title','APPROVE',replacement,x.field().reviewRevision);
+    expect(x.field().aiReview).toMatchObject({reviewedAt:report.reviewedAt,issues:report.issues});
+    expect(x.field().aiReview.revision).not.toBe(x.field().reviewRevision);
+    expect(x.providers.getProvider).not.toHaveBeenCalled();
+  });
   it('reopens only the selected published field, keeps history and expected live value',async()=>{
     const x=setup();await x.service.review(shop,id,'title','REOPEN');
     expect(x.field()).toMatchObject({itemStatus:'NEEDS_REVIEW',expectedTargetDigest:digest,reviewRevision:expect.any(String),

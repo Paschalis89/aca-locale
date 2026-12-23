@@ -219,6 +219,9 @@ export class ThemeDraftTranslationService {
     if ((item.reviewRevision ?? null) !== (revision ?? null)) {
       throw new ConflictException('Theme revision changed. Reload and retry.');
     }
+    // Keep the paid review snapshot when lifecycle changes do not change the text.
+    const previousRevision = item.reviewRevision ?? null;
+    const previousText = item.translatedValue;
     let status = draft.status;
     if(decision==='REOPEN_DISCARDED') {
       const proof=verifyDiscardedReopenProof(shopDomain,reopenProof,timestamp,signature);
@@ -238,7 +241,7 @@ export class ThemeDraftTranslationService {
         ...(item.validationIssues!==undefined?{validationIssues:item.validationIssues}:{})}];
       if(proof.targetDigest!==null)item.expectedTargetDigest=proof.targetDigest;else delete item.expectedTargetDigest;
       item.itemStatus='NEEDS_REVIEW';
-      delete item.reviewedAt;delete item.discardNote;delete item.reviewNote;delete item.aiReview;delete item.validationPassed;delete item.validationIssues;delete item.errorMessage;
+      delete item.reviewedAt;delete item.discardNote;delete item.reviewNote;delete item.validationPassed;delete item.validationIssues;delete item.errorMessage;
       status=fields.some(f=>!['NEEDS_REVIEW','APPROVED','PUBLISHED','DISCARDED'].includes(f.itemStatus??''))?'PARTIAL_REVIEW':'NEEDS_REVIEW';
     } else if (decision === 'REOPEN') {
       if (!['APPROVED', 'PUBLISHED'].includes(item.itemStatus ?? '') ||
@@ -306,6 +309,13 @@ export class ThemeDraftTranslationService {
       if(typeof note==='string'&&note.trim())item.reviewNote=note.trim();else delete item.reviewNote;
     }
     item.reviewRevision = randomUUID();
+    // Only rebind a report which was current before the transition and
+    // whose reviewed translation is unchanged. Otherwise retain it as history.
+    if (item.aiReview && typeof item.aiReview === 'object' &&
+        (item.aiReview as {revision?:unknown}).revision === previousRevision &&
+        item.translatedValue === previousText) {
+      item.aiReview = {...item.aiReview, revision:item.reviewRevision};
+    }
     // Optimistic lock on updatedAt prevents concurrent review overwrites.
     const changed = await this.prisma.themeTranslationDraft.updateMany({
       where: { id: draft.id, shopId: draft.shopId, updatedAt: draft.updatedAt, status: draft.status },
@@ -402,7 +412,11 @@ export class ThemeDraftTranslationService {
     const status = item.publicationClaim.previousStatus;
     item.itemStatus = 'PUBLISHED';
     item.publishedAt = new Date().toISOString();
+    const previousRevision = item.reviewRevision ?? null;
     item.reviewRevision = randomUUID();
+    if(item.aiReview && typeof item.aiReview==='object' &&
+       (item.aiReview as {revision?:unknown}).revision===previousRevision)
+      item.aiReview={...item.aiReview,revision:item.reviewRevision};
     delete item.expectedTargetDigest;
     delete item.publicationClaim;
     const updated = await this.prisma.themeTranslationDraft.updateMany({

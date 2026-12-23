@@ -21,7 +21,7 @@ test("grouped menu preserves functional navigation and review count", () => {
   assert.match(nav,/aria-current/);
   assert.match(nav,/aca-tab-count/);
   assert.match(source,/onNavigate=\{navigateWorkspace\}/);
-  assert.match(source,/if\(page==="publish"\)\{chooseReviewStatus\("APPROVED",true\);return;/);
+  assert.match(source,/if\(page==="publish"\)\{chooseReviewStatusNow\("APPROVED",true\);return;/);
   assert.doesNotMatch(nav,/scanStore\(|publishApprovedThemeField\(|translationsRegister/);
 });
 test("responsive sidebar styling and bilingual section titles exist", () => {
