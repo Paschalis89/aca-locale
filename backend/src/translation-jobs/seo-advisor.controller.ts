@@ -10,6 +10,6 @@ import {SeoAdvisorService} from './seo-advisor.service.js';
 @Controller('translations/seo-advisor')
 export class SeoAdvisorController{
  constructor(private readonly advisor:SeoAdvisorService){}
- @Get() get(@CurrentShop() shop:ShopifyAuthContext,@Query('stateId') stateId:string){return this.advisor.get(shop.shopDomain,stateId);}
- @Post() analyze(@CurrentShop() shop:ShopifyAuthContext,@Body() body:{stateId?:unknown;fingerprint?:unknown;confirmProviderUsage?:unknown;previousAttemptId?:unknown}){return this.advisor.analyze(shop.shopDomain,body);}
+ @Get() get(@CurrentShop() shop:ShopifyAuthContext,@Query('stateId') stateId:string,@Query('contextId') contextId?:string){return this.advisor.get(shop.shopDomain,stateId,contextId);}
+ @Post() analyze(@CurrentShop() shop:ShopifyAuthContext,@Body() body:{stateId?:unknown;fingerprint?:unknown;confirmProviderUsage?:unknown;previousAttemptId?:unknown;contextId?:unknown}){return this.advisor.analyze(shop.shopDomain,body);}
 }

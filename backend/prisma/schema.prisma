@@ -65,6 +65,7 @@ enum TranslationUsageStage {
   AI_REVIEW
   GLOSSARY_PREVIEW
   SEO_OPTIMIZATION
+  SEO_KEYWORD_STRATEGY
 }
 
 enum GlossaryRuleType {
@@ -132,6 +133,8 @@ model Shop {
   workspaceEvents TranslationWorkspaceEvent[]
   seoAnalyses SeoOptimizationAnalysis[]
   seoTechnicalAudits SeoTechnicalAuditRun[]
+  seoKeywordMappings SeoKeywordMapping[]
+  seoKeywordRuns SeoKeywordStrategyRun[]
 
   @@index([status])
 }
@@ -250,6 +253,7 @@ model TranslationResource {
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
 
   fields TranslationField[]
+  seoKeywordMappings SeoKeywordMapping[]
 
   @@unique([shopId, resourceType, shopifyResourceId])
   @@index([shopId, resourceType])
@@ -872,4 +876,44 @@ model SeoTechnicalAuditRun {
   @@index([shopId, locale, createdAt])
   @@index([shopId, status])
   @@index([shopId, createdAt])
+}
+
+
+// Editorial keywords approved manually, isolated by shop, resource, locale and target market.
+model SeoKeywordMapping {
+  id String @id @default(cuid())
+  shopId String
+  resourceId String
+  locale String
+  country String
+  marketId String @default("")
+  keywords Json
+  revision Int @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  resource TranslationResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  @@unique([shopId, resourceId, locale, country, marketId], map: "SeoKeywordMapping_scope_key")
+  @@index([shopId, locale, country, marketId], map: "SeoKeywordMapping_scope_idx")
+}
+
+// Strategy proposals and usage history are separate from accepted mappings and translation jobs.
+model SeoKeywordStrategyRun {
+  id String @id @default(cuid())
+  shopId String
+  locale String
+  country String
+  marketId String @default("")
+  fingerprint String
+  selection Json
+  provider String
+  model String
+  status String
+  usageEventId String @unique
+  report Json?
+  createdAt DateTime @default(now())
+  finishedAt DateTime?
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  @@index([shopId, locale, country, marketId, createdAt], map: "SeoKeywordStrategyRun_scope_idx")
+  @@index([shopId, status, createdAt])
 }

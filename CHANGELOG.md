@@ -1,3 +1,11 @@
+## R4.8A.13D.4 — International Keyword & SEO Strategy Studio
+
+- Local keyword mapping per exact resource, target language, country and optional registered Shopify market; manually approved primary, secondary, variant and long-tail keywords, classified by intent.
+- Local literal coverage and potential repetition/primary overlap checks; distinguish uncheckable texts and bounded sample from actual search metrics.
+- Explicit billable AI strategy runs with persisted proposals, topics, content opportunities, priority, model, date and measured token/cost ledger. Rate-limited and replay-protected.
+- Adopt a current whole report only after confirmation, or edit individual mappings manually with optimistic revision checks. The SEO advisor optionally uses a selected approved keyword context, without overriding glossary or validation.
+- Two additive PostgreSQL tables and one usage-stage enum value. No new dependencies, scopes, Shopify mutations, job creation, automatic approvals or publishing.
+
 ## R4.8A.13D.1 — International SEO Studio
 
 - Redesign the read-only local SEO workspace into Overview, Content by resource and SEO Draft Checker.

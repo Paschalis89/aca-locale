@@ -1,0 +1,67 @@
+import {randomUUID} from 'node:crypto';
+import {describe,expect,it,vi} from 'vitest';
+import {PrismaPg} from '@prisma/adapter-pg';
+import {PrismaClient} from '../src/generated/prisma/client.js';
+import {SeoKeywordService} from '../src/translation-jobs/seo-keyword.service.js';
+import {SeoAdvisorService} from '../src/translation-jobs/seo-advisor.service.js';
+import {TranslationValidatorService} from '../src/translation-validation/translation-validator.service.js';
+import {generateText} from 'ai';
+vi.mock('ai',()=>({generateText:vi.fn()}));
+const url=process.env.ACA_LOCK_TEST_DATABASE_URL;
+describe.skipIf(!url)('13D.4 real PostgreSQL keyword mapping and paid reservation',()=>{
+ it('isolates shop and country, persists reports and mappings, blocks replay/stale proposal and feeds only an explicit advisor context',async()=>{
+  const db=new PrismaClient({adapter:new PrismaPg({connectionString:url!,max:8})});
+  const domain='qa-'+randomUUID()+'.myshopify.com',other='qa-'+randomUUID()+'.myshopify.com',ids:string[]=[];
+  try{
+   const language=await db.language.upsert({where:{locale:'en'},create:{locale:'en',name:'English'},update:{}});
+   const createShop=async(shopifyDomain:string)=>{
+    const s=await db.shop.create({data:{shopifyDomain,sourceLocale:'it',languages:{create:{languageId:language.id}},aiConfiguration:{create:{reviewProvider:'OPENAI',reviewModel:'qa-fake'}},usagePricingProfile:{create:{rules:{'OPENAI:qa-fake':{inputPerMillionUsd:2,outputPerMillionUsd:4}}}}}});
+    ids.push(s.id);return s;
+   };
+   const shop=await createShop(domain),otherShop=await createShop(other);
+   const createResource=async(shopId:string,n:number)=>db.translationResource.create({data:{shopId,shopifyResourceId:'gid://shopify/Product/'+n,resourceType:'PRODUCT',fields:{create:{key:'seo_title',type:'SINGLE_LINE_TEXT_FIELD',sourceLocale:'it',sourceValue:'Ceramica di Vietri',sourceDigest:'d1',states:{create:{targetLocale:'en',status:'TRANSLATED',translatedValue:'Vietri ceramics'}}}}},include:{fields:{include:{states:true}}}});
+   const a=await createResource(shop.id,1),b=await createResource(shop.id,2),foreign=await createResource(otherShop.id,1);
+   const market=await db.shopMarket.create({data:{shopId:shop.id,shopifyMarketId:'gid://shopify/Market/1',name:'USA',handle:'usa',status:'ACTIVE',type:'PRIMARY'}});
+   const scope={locale:'en',country:'US',marketId:market.id},selected=[a.id,b.id].sort();
+   const registry={getModel:vi.fn(()=>({})),getProviderAvailability:()=>[{provider:'openai',configured:true}]};
+   const service=new SeoKeywordService(db as never,registry as never);
+   const d=await service.get(domain,scope,selected);
+   expect(d.resources.map(r=>r.id).sort()).toEqual(selected);
+   await expect(service.get(other,scope,selected)).rejects.toThrow();
+   await expect(service.get(domain,scope,[foreign.id])).rejects.toThrow();
+   const keywords=[{phrase:'Vietri ceramics',role:'PRIMARY',intent:'COMMERCIAL'}];
+   const report={resources:selected.map(resourceId=>({resourceId,priority:'HIGH',reason:'Motivo',action:'Azione',keywords})),clusters:[],gaps:[]};
+   vi.mocked(generateText).mockResolvedValue({text:JSON.stringify(report),usage:{inputTokens:100,outputTokens:20}} as never);
+   const request={scope,selected,fingerprint:d.fingerprint,previousAttemptId:null,confirmProviderUsage:true};
+   const concurrent=await Promise.allSettled([service.analyze(domain,request),service.analyze(domain,request)]);
+   expect(concurrent.filter(x=>x.status==='fulfilled')).toHaveLength(1);
+   expect(generateText).toHaveBeenCalledTimes(1);
+   const done=await service.get(domain,scope,selected);
+   expect(done.runs[0]).toMatchObject({status:'COMPLETED',current:true,estimatedCostUsd:0.00028});
+   expect(await db.seoKeywordMapping.count({where:{shopId:shop.id}})).toBe(0);
+   const apply={scope,confirmMapping:true,runId:done.runs[0].id,fingerprint:d.fingerprint,resourceIds:selected};
+   await db.translationField.update({where:{id:a.fields[0].id},data:{sourceDigest:'d2'}});
+   await expect(service.apply(domain,apply)).rejects.toThrow('KEYWORD_PROPOSAL_CHANGED');
+   await db.translationField.update({where:{id:a.fields[0].id},data:{sourceDigest:'d1'}});
+   await service.apply(domain,apply);
+   await expect(service.apply(domain,apply)).rejects.toThrow();
+   const mapped=await service.get(domain,scope,selected);
+   expect(mapped.mappings).toHaveLength(2);expect(mapped.overlaps[0].resourceIds.sort()).toEqual(selected);
+   expect(mapped.mappings.every(m=>m.coverage[0].occurrences===1)).toBe(true);
+   expect((await service.get(domain,{...scope,country:'GB'})).mappings).toEqual([]);
+   expect((await service.get(other,{locale:'en',country:'US',marketId:''})).mappings).toEqual([]);
+   const advisor=new SeoAdvisorService(db as never,registry as never,{resolveRulesForText:async()=>[]} as never,new TranslationValidatorService());
+   const state=a.fields[0].states[0];
+   const initial=await advisor.get(domain,state.id);
+   expect(initial.keywordContexts).toHaveLength(1);
+   const contextId=initial.keywordContexts[0].id,contextual=await advisor.get(domain,state.id,contextId);
+   expect(contextual.fingerprint).not.toBe(initial.fingerprint);
+   await expect(advisor.get(other,foreign.fields[0].states[0].id,contextId)).rejects.toThrow();
+   await service.save(domain,{scope,resourceId:a.id,keywords:[{...keywords[0],phrase:'Italian ceramics'}],expectedRevision:1});
+   expect((await advisor.get(domain,state.id,contextId)).fingerprint).not.toBe(contextual.fingerprint);
+   expect(await db.translationUsageEvent.count({where:{shopId:shop.id,stage:'SEO_KEYWORD_STRATEGY'}})).toBe(1);
+   expect(await db.translationJob.count({where:{shopId:shop.id}})).toBe(0);
+   expect((await db.translationState.findUnique({where:{id:state.id}}))?.translatedValue).toBe('Vietri ceramics');
+  }finally{await db.shop.deleteMany({where:{id:{in:ids}}});await db.$disconnect();}
+ },45000);
+});

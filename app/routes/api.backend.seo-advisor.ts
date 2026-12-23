@@ -5,7 +5,7 @@ async function proxy(request:Request,write:boolean){
  if(!authorization)return Response.json({message:"Missing Shopify ID token."},{status:401,headers});
  if(write&&request.method!=="POST")return Response.json({message:"Method not allowed."},{status:405,headers});
  const url=new URL((process.env.ACA_LOCALE_BACKEND_URL??"http://127.0.0.1:3001")+"/api/v1/translations/seo-advisor");
- if(!write){const id=new URL(request.url).searchParams.get("stateId");if(id!==null)url.searchParams.set("stateId",id);}
+ if(!write){const q=new URL(request.url).searchParams;for(const k of ["stateId","contextId"]){const v=q.get(k);if(v!==null)url.searchParams.set(k,v);}}
  try{
   const body=write?await request.text():undefined;
   if(body&&body.length>4000)return Response.json({message:"Invalid SEO request."},{status:400,headers});

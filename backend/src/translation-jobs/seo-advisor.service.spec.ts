@@ -8,7 +8,7 @@ function setup(){
  const shop={id:'shop-a',status:'ACTIVE',sourceLocale:'it',languages:[{primary:false,language:{locale:'en'}}]};
  const analyses:any[]=[],events:any[]=[];
  const prisma:any={
-  shop:{findUnique:vi.fn(async()=>shop)},translationState:{findFirst:vi.fn(async()=>state)},
+  shop:{findUnique:vi.fn(async()=>shop)},seoKeywordMapping:{findMany:vi.fn(async()=>[])},translationState:{findFirst:vi.fn(async()=>state)},
   aiConfiguration:{findUnique:vi.fn(async()=>({reviewProvider:'OPENAI',reviewModel:'qa-fake'}))},
   usagePricingProfile:{findUnique:vi.fn(async()=>({version:1,rules:{'OPENAI:qa-fake':{inputPerMillionUsd:2,outputPerMillionUsd:4}}}))},
   seoOptimizationAnalysis:{
