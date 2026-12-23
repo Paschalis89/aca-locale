@@ -6,7 +6,7 @@ import {
   type StorefrontPreview,
 } from "../lib/resource-destinations";
 
-const query = `#graphql
+export const query = `#graphql
 query AcaResourceLinks($id: ID!, $locale: String!, $withMarkets: Boolean!) {
   shop { primaryDomain { url } }
   shopLocales { locale primary published }

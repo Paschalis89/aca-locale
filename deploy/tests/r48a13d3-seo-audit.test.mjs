@@ -1,0 +1,41 @@
+import {readFileSync as file} from 'node:fs';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+const read=p=>file(p,'utf8');
+test('13D.3 public reads are resolved server-side from authenticated Shopify data, with no arbitrary URL or locale fallback',()=>{
+ const route=read('app/routes/internal.shopify.seo-audit-links.ts');
+ for(const match of [/timingSafeEqual/,/unauthenticated.admin\(v.shopifyDomain\)/,/resolveStorefrontPreview\(json.data,v.gid,v.locale\)/,/x.locale===v.locale&&!sourceUrls.has\(x.url\)/])assert.match(route,match);
+ assert.doesNotMatch(route,/mutation|translationsRegister/);
+ const source=read('backend/src/translation-jobs/seo-audit-source.service.ts');
+ assert.match(source,/redirect:'error'/);assert.match(source,/links.slice\(0,MARKET_LIMIT\)/);assert.match(source,/safeAuditUrl\(url\)/);
+ const http=read('backend/src/translation-jobs/seo-audit-http.ts');
+ assert.match(http,/addresses.some\(x=>!isPublicIpv4\(x.address\)\)/);
+ assert.match(http,/lookup:\(_host,_options,cb\)=>cb\(null,addresses\[0\].address,4\)/);
+ assert.match(http,/agent:false,family:4/);
+ assert.match(http,/res.destroy\(\);return/);
+ assert.match(http,/AbortSignal.timeout\(9000\)/);
+ assert.doesNotMatch(http,/fetch\(/);
+});
+test('13D.3 audit is shop scoped, bounded, durable and never edits translation or usage records',()=>{
+ const controller=read('backend/src/translation-jobs/seo-audit.controller.ts');
+ assert.match(controller,/@UseGuards\(ShopifyAuthGuard\)/);
+ const service=read('backend/src/translation-jobs/seo-audit.service.ts');
+ for(const match of [/pg_advisory_xact_lock/,/shopId:shop.id,deletedAt:null/,/claimToken:token/,/status:'STOPPED'/,/DAILY_RESOURCES=60/,/MAX_RESOURCES=10/,/status:'INTERRUPTED'/,/row.status==='STOPPED'\?'STOPPED'/])assert.match(service,match);
+ assert.doesNotMatch(service,/translation(?:Job|Field|State|UsageEvent)\.(?:create|update|delete)|generateText|translationsRegister|publishApproved|\.enqueue\(/);
+ const sql=read('backend/prisma/migrations/20261223200000_seo_technical_audit/migration.sql');
+ assert.match(sql,/CREATE TABLE "SeoTechnicalAuditRun"/); assert.doesNotMatch(sql,/UPDATE "|"DROP TABLE|DELETE FROM/);
+});
+test('13D.3 history auto-load is read-only; explicit start, cancellation and scoped editorial actions',()=>{
+ const panel=read('app/lib/seo-audit.tsx');
+ assert.match(panel,/void load\(\).catch/);
+ assert.match(panel,/await confirm\(/);
+ assert.match(panel,/action:"start",locale,gids/);
+ assert.match(panel,/action:"step",runId:run.id/);
+ assert.match(panel,/driving.current=false;setStopping\(true\)/);
+ assert.match(panel,/onContent\(r.gid,c.code\)/);
+ assert.match(panel,/onScan\(\{\.\.\.r,locale\}\)/);
+ assert.match(panel,/ScanLoading/);
+ const studio=read('app/lib/seo-studio.tsx');
+ assert.match(studio,/\["audit","Audit tecnico","Technical audit"\]/);
+ assert.match(studio,/onContent=\{openAuditContent\}/);
+});

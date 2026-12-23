@@ -131,6 +131,7 @@ model Shop {
   publicationDecisions AutomationPublicationDecision[]
   workspaceEvents TranslationWorkspaceEvent[]
   seoAnalyses SeoOptimizationAnalysis[]
+  seoTechnicalAudits SeoTechnicalAuditRun[]
 
   @@index([status])
 }
@@ -849,5 +850,26 @@ model SeoOptimizationAnalysis {
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
   state TranslationState @relation(fields: [stateId], references: [id], onDelete: Cascade)
   @@index([shopId, stateId, createdAt])
+  @@index([shopId, createdAt])
+}
+
+// Bounded, read-only public storefront audit history; unrelated to translation jobs.
+model SeoTechnicalAuditRun {
+  id String @id @default(cuid())
+  shopId String
+  locale String
+  status String
+  plan Json
+  results Json
+  total Int
+  completed Int @default(0)
+  claimToken String?
+  claimedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  finishedAt DateTime?
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  @@index([shopId, locale, createdAt])
+  @@index([shopId, status])
   @@index([shopId, createdAt])
 }
