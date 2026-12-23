@@ -87,7 +87,7 @@ export async function action({ request }: ActionFunctionArgs) {
         method: "POST",
         headers: { Authorization: authorization, "Content-Type": "application/json",
           "X-ACA-Theme-Timestamp": timestamp, "X-ACA-Theme-Signature": signature },
-        body: JSON.stringify(payload), signal: AbortSignal.timeout(35000),
+        body: JSON.stringify(payload), signal: AbortSignal.timeout(240000),
       });
       return new Response(await backendResponse.text(), {
         status: backendResponse.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
@@ -266,14 +266,14 @@ export async function action({ request }: ActionFunctionArgs) {
     }
   }
   if (requested?.intent === "ai-review") {
-    if (requested.confirm !== true || typeof requested.draftId !== "string" || !/^c[a-z0-9]{10,40}$/.test(requested.draftId) ||
+    if ((requested.confirm !== true && requested.automatic !== true) || typeof requested.draftId !== "string" || !/^c[a-z0-9]{10,40}$/.test(requested.draftId) ||
       typeof requested.key !== "string" || requested.key.length > 300 || (requested.revision !== null && typeof requested.revision !== "string")) {
       return Response.json({message:"Invalid AI review request."},{status:400});
     }
     try {
       const result = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(requested.draftId)}/ai-review`, {
         method:"POST",headers:{Authorization:authorization,"Content-Type":"application/json"},
-        body:JSON.stringify({key:requested.key,revision:requested.revision,confirm:true}),
+        body:JSON.stringify({key:requested.key,revision:requested.revision,confirm:requested.confirm===true,automatic:requested.automatic===true}),
         signal:AbortSignal.timeout(210000),
       });
       return new Response(await result.text(),{status:result.status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});

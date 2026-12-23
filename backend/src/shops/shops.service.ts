@@ -100,6 +100,24 @@ export class ShopsService {
   // 12I: one explicit review switch per request. Translation/publication
   // controls remain inaccessible here.
   async updateReviewSettings(shopifyDomain: string, body: unknown) {
+    // Separate opt-ins; no relaxation of the approval/publication gates.
+    if (body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 1) {
+      const entry = Object.entries(body)[0];
+      const [key, value] = entry;
+      if (['enableThemeAiReview', 'aiReviewOnOpen', 'deeplQuotaFallback'].includes(key) && typeof value === 'boolean') {
+        return this.prisma.$transaction(async tx => {
+          const shop = await tx.shop.findUnique({where:{shopifyDomain},include:{settings:true,aiConfiguration:true}});
+          if (!shop?.settings) throw new ConflictException('Shop settings unavailable.');
+          if (value && (shop.status !== 'ACTIVE' || (key !== 'deeplQuotaFallback' && !shop.aiConfiguration?.reviewModel?.trim())))
+            throw new ConflictException('Configure an active shop and an AI review model first.');
+          const data = key === 'enableThemeAiReview' ? {enableThemeAiReview:value} :
+            key === 'aiReviewOnOpen' ? {aiReviewOnOpen:value} : {deeplQuotaFallback:value};
+          const updated = await tx.shopSettings.updateMany({where:{shopId:shop.id},data});
+          if (updated.count !== 1) throw new ConflictException('Settings changed. Refresh and retry.');
+          return {settings:await tx.shopSettings.findUniqueOrThrow({where:{shopId:shop.id}})};
+        });
+      }
+    }
     if (body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 1 &&
         typeof (body as { enableAiReview?: unknown }).enableAiReview === 'boolean') {
       const enableAiReview = (body as { enableAiReview: boolean }).enableAiReview;

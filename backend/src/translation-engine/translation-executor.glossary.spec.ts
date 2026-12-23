@@ -126,3 +126,31 @@ describe('TranslationExecutorService glossary integration', () => {
     );
   });
 });
+
+describe('13C.1 quota fallback consent',()=>{
+  it.each([
+    {consent:false,origin:'MANUAL',automationKey:null,allowed:false},
+    {consent:true,origin:'MANUAL',automationKey:null,allowed:true},
+    {consent:true,origin:'SHOPIFY_CHANGE',automationKey:'DEEPL_SCAN:1',allowed:false},
+  ])('does not silently spend on an alternate provider ($origin, consent=$consent)',async({consent,origin,automationKey,allowed})=>{
+    const {DeepLQuotaExceededError}=await import('./deepl-translation.service.js');
+    const job={id:'j',shopId:'s',sourceLocale:'it',targetLocale:'en',status:'QUEUED',provider:'DEEPL',fallbackProvider:'OPENAI',fallbackModel:'test',origin,automationKey,items:[
+      {id:'i',status:'PENDING',sourceValue:'Ceramica',field:{type:'TEXT',key:'title',resource:{resourceType:'PRODUCT'}}},
+      {id:'i2',status:'PENDING',sourceValue:'Pittura',field:{type:'TEXT',key:'title',resource:{resourceType:'PRODUCT'}}}
+    ]};
+    const prisma={
+      translationJob:{findFirst:vi.fn().mockResolvedValue(job),findUnique:vi.fn().mockResolvedValue({status:'RUNNING'}),updateMany:vi.fn().mockResolvedValue({count:1}),update:vi.fn().mockResolvedValue(job)},
+      translationJobItem:{updateMany:vi.fn().mockResolvedValue({count:1})},shopSettings:{findUnique:vi.fn().mockResolvedValue({deeplQuotaFallback:consent})},
+      usagePricingProfile:{findUnique:vi.fn().mockResolvedValue(null)},translationUsageEvent:{create:vi.fn().mockResolvedValue({})}
+    };
+    const primary={translate:vi.fn().mockRejectedValue(new DeepLQuotaExceededError())};
+    const fallback={translate:vi.fn().mockResolvedValue({text:'Ceramics',provider:'OPENAI',model:'test',inputTokens:10,outputTokens:5})};
+    const service=new TranslationExecutorService(prisma as any,{getProvider:(name:string)=>name==='DEEPL'?primary:fallback} as any,
+      {validate:()=>({passed:true,version:'test',errorCount:0,warningCount:0,issues:[]})} as any,
+      {resolveRulesForText:async()=>[]} as any);
+    await service.execute('shop','j');
+    expect(fallback.translate).toHaveBeenCalledTimes(allowed?2:0);
+    expect(primary.translate).toHaveBeenCalledTimes(allowed?2:1);
+    if(!allowed) expect(prisma.translationJobItem.updateMany).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({status:'FAILED',errorMessage:expect.stringContaining('DEEPL_QUOTA_EXCEEDED')})}));
+  });
+});

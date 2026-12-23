@@ -90,5 +90,5 @@ test('one provider review call, explicit opt-in, no approval or publication muta
  const queue=read('backend/src/translation-jobs/translation-queue.service.ts');
  assert.match(queue,/if \(!job.shop.settings\?\.enableAiReview\)/);
  const ui=read('app/routes/app._index.tsx');
- assert.match(ui,/Usa proposta IA nell’editor/); assert.match(ui,/Qualità proposta \(stima IA\)/); assert.match(ui,/JSON.stringify\(\{ enableAiReview: shopAutoAiReview \}\)/);
+ assert.match(ui,/Usa suggerimento IA/); assert.match(ui,/Qualità proposta \(stima IA\)/); assert.match(ui,/JSON.stringify\(\{ enableAiReview: shopAutoAiReview \}\)/);
 });

@@ -33,7 +33,7 @@ export class TranslationReviewExecutorService {
     shopifyDomain: string,
 
     jobId: string,
-    options: { automatic?: boolean; itemId?:string } = {},
+    options: { automatic?: boolean; itemId?:string; onOpen?:boolean; force?:boolean } = {},
   ) {
     const job = await this.prisma.translationJob.findFirst({
       where: {
@@ -45,7 +45,7 @@ export class TranslationReviewExecutorService {
       },
 
       include: {
-        shop: { select: { settings: { select: { enableAiReview: true } } } },
+        shop: { select: { settings: { select: { enableAiReview: true, aiReviewOnOpen: true } } } },
         items: {
           include: {
             field: {
@@ -90,6 +90,11 @@ export class TranslationReviewExecutorService {
       );
     }
 
+    if(options.onOpen){
+      const archive=await this.prisma.translationWorkspaceEvent.findFirst({where:{shopId:job.shopId,kind:'STANDARD',workId:job.id,action:{in:['ARCHIVE','RESTORE']}},orderBy:{id:'desc'}});
+      if(archive?.action==='ARCHIVE')throw new BadRequestException('Restore the archived job before automatic AI review.');
+    }
+    const force=options.force===true && !!options.itemId && !options.automatic;
     let reviewedItems = 0;
 
     let approvedItems = 0;
@@ -107,9 +112,10 @@ export class TranslationReviewExecutorService {
     for (const item of job.items) {
       if(options.itemId&&item.id!==options.itemId)continue;
       if (!['VALIDATED', 'NEEDS_REVIEW'].includes(item.status) ||
-          !item.translatedValue?.trim() || item.aiReviewedAt || item.humanReviewedAt ||
+          !item.translatedValue?.trim() || (item.aiReviewedAt && !force) || item.humanReviewedAt ||
           item.approvedAt || item.publishedAt) continue;
-      if (options.automatic && !job.shop.settings?.enableAiReview) break;
+      if (options.automatic && (!job.shop.settings?.enableAiReview || (options.onOpen && !job.shop.settings.aiReviewOnOpen))) break;
+      if(options.onOpen && item.aiReviewErrorMessage) continue;
       if (item.aiReviewErrorMessage === REVIEW_IN_PROGRESS &&
           Date.now() - item.updatedAt.getTime() < CLAIM_TIMEOUT_MS) {
         skippedConcurrent++;
@@ -121,9 +127,9 @@ export class TranslationReviewExecutorService {
       const current = {
         id: item.id, jobId: job.id, status: item.status,
         sourceDigest: item.sourceDigest, sourceValue: item.sourceValue,
-        translatedValue: item.translatedValue, aiReviewedAt: null,
+        translatedValue: item.translatedValue, aiReviewedAt: item.aiReviewedAt??null,
         approvedAt: null, humanReviewedAt: null, publishedAt: null,
-        job: { shop: { shopifyDomain, ...(options.automatic ? { settings: { is: { enableAiReview: true } } } : {}) } },
+        job: { shop: { shopifyDomain, ...(options.automatic ? { settings: { is: { enableAiReview: true, ...(options.onOpen?{aiReviewOnOpen:true}:{}) } } } : {}) } },
         field: { sourceDigest: item.sourceDigest, sourceValue: item.sourceValue, deletedAt: null, resource: { deletedAt: null } },
       };
       let claimedAt: Date | null = null;
@@ -188,8 +194,8 @@ export class TranslationReviewExecutorService {
         const candidateValidation = suggestion ? this.validator.validate({
           ...input, translatedValue: suggestion, glossaryRules: liveRules,
         }) : null;
-        const correction = checkCorrection(item.translatedValue, suggestion, result.suggestedScore, candidateValidation);
         const rulesChanged = JSON.stringify(glossaryRules) !== JSON.stringify(liveRules);
+        const correction = checkCorrection(item.translatedValue, suggestion, result.suggestedScore, rulesChanged?null:candidateValidation);
         const issues = [...result.issues];
         if (rulesChanged) issues.push({ code: 'GLOSSARY_CHANGED_DURING_REVIEW', severity: 'WARNING', message: 'Glossary rules changed during AI review; human verification is required.' });
         if (!liveValidation.passed || !isReviewableValidation(liveValidation)) issues.push({ code: 'DETERMINISTIC_VALIDATION_NOT_PASSED', severity: 'ERROR', message: 'The original translation does not pass current deterministic validation.' });
@@ -212,7 +218,7 @@ export class TranslationReviewExecutorService {
             aiReviewedAt: new Date(), aiReviewPassed: passed,
             aiReviewScore: result.score,
             aiReviewIssues: JSON.parse(JSON.stringify({
-              version: CONTEXT_REVIEW_VERSION, issues, context: result.context,
+              version: CONTEXT_REVIEW_VERSION, automatic:options.automatic===true, issues, context: result.context,
               correction, requiresHumanReview: needsHuman,
             })),
             aiReviewSuggestedTranslation: correction.state === 'VALIDATED' ? suggestion : null,

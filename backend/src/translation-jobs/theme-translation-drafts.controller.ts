@@ -36,8 +36,8 @@ export class ThemeTranslationDraftsController {
   }
 
   @Post(':id/ai-review')
-  aiReview(@CurrentShop() shop: ShopifyAuthContext, @Param('id') id: string, @Body() input: {key?:unknown;revision?:unknown;confirm?:unknown}) {
-    return this.ai.run(shop.shopDomain,id,input);
+  aiReview(@CurrentShop() shop: ShopifyAuthContext, @Param('id') id: string, @Body() input: {key?:unknown;revision?:unknown;confirm?:unknown;automatic?:unknown}) {
+    return this.ai.run(shop.shopDomain,id,{...input,onOpen:input?.automatic===true});
   }
 
   @Post(':id/translate-next')

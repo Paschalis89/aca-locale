@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ThemeAiReviewService } from './theme-ai-review.service.js';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client.js';
@@ -39,7 +40,8 @@ export class ThemeAutomationService {
   private readonly logger=new Logger(ThemeAutomationService.name);
   constructor(private readonly prisma:PrismaService,private readonly config:ConfigService,
     private readonly providers:TranslationProviderRegistryService,private readonly validator:TranslationValidatorService,
-    private readonly glossary:GlossaryService,private readonly drafts:ThemeTranslationDraftsService){}
+    private readonly glossary:GlossaryService,private readonly drafts:ThemeTranslationDraftsService,
+    @Optional() private readonly aiReview?:ThemeAiReviewService){}
   private async gateway(domain:string,themeId:string,intent:string,extra:Record<string,unknown>={},timeout=60_000):Promise<any>{
     const secret=this.config.get<string>('ACA_LOCALE_INTERNAL_SECRET');
     if(!secret||this.config.get('ACA_LOCALE_WEB_INTERNAL_URL')!=='http://web:3000')throw new Error('Internal theme gateway unavailable.');
@@ -98,8 +100,16 @@ export class ThemeAutomationService {
           sourceLocale:'it',targetLocale:'en',contentType:field.contentType,resourceType:themeCategory(c.resourceGid)!,fieldKey:c.key,glossaryRules:rules});
         Object.assign(item,{translatedValue:output.text,provider:output.provider,billedCharacters:output.billedCharacters,
           validationPassed:validated.passed,validationIssues:validated.issues,itemStatus:validated.passed?'NEEDS_REVIEW':'VALIDATION_FAILED',reviewRevision:randomUUID()});
+        item.aiReviewEligibleRevision=item.reviewRevision;
       }catch(e){failures++;item.errorMessage=e instanceof Error?e.message.slice(0,400):'Provider failed.';}
       await this.finish(reservation.id,shopId,item);
+      // Keep scheduler lease safety: never start a review near lease expiry.
+      // Fields deferred here can be analyzed when Review is first opened.
+      if(this.aiReview && item.itemStatus==='NEEDS_REVIEW' && typeof item.reviewRevision==='string' &&
+        lease.getTime()>Date.now()+240_000 && await this.policy(this.prisma,shopId,runId,themeId,lease)) {
+        try { await this.aiReview.run(domain,reservation.draftId,{key:item.key,revision:item.reviewRevision,automatic:true}); }
+        catch { this.logger.warn('Theme AI review deferred or failed; translation retained.'); }
+      }
       if(failures)break; // no retry storm following ambiguous provider failure
     }
     if(failures)throw new Error('Theme translation stopped after a failed attempt; inspect the linked draft in Jobs.');

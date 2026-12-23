@@ -1,3 +1,4 @@
+import { DeepLQuotaExceededError } from './deepl-translation.service.js';
 import {
   BadRequestException,
   Injectable,
@@ -174,6 +175,7 @@ export class TranslationExecutorService {
     let validationVersion = 'deterministic-v2-glossary';
 
     let cancelled = false;
+    let stopForQuota = false;
 
     for (const item of job.items) {
       if (item.status !== 'PENDING') {
@@ -221,6 +223,7 @@ export class TranslationExecutorService {
           item.sourceDigest,
         );
 
+        if (stopForQuota) throw new DeepLQuotaExceededError();
         if (!item.sourceValue || item.sourceValue.trim().length === 0) {
           throw new Error('Source value is empty.');
         }
@@ -311,6 +314,13 @@ export class TranslationExecutorService {
             errorMessage: primaryError,
           });
 
+          if(error instanceof DeepLQuotaExceededError) {
+            const consent=await this.prisma.shopSettings.findUnique({where:{shopId:job.shopId},select:{deeplQuotaFallback:true}});
+            if(!consent?.deeplQuotaFallback || job.origin!=='MANUAL' || job.automationKey || !hasUsefulFallback || fallbackProvider==='DEEPL') {
+              stopForQuota=true;
+              throw error;
+            }
+          }
           if (!hasUsefulFallback || !fallbackAdapter || !fallbackProvider) {
             throw error;
           }

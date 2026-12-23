@@ -74,6 +74,6 @@ test('12T: contextual AI requires confirmation, validates proposal and records t
   assert.doesNotMatch(ai,/item\.translatedValue\s*=|item\.itemStatus\s*=|translationsRegister/);
   const ui=read('app/routes/app._index.tsx');
   assert.match(ui,/ThemeTranslationStudio/);
-  assert.match(ui,/Usa proposta nell’editor/);
+  assert.match(ui,/Usa suggerimento IA/);
   assert.match(ui,/revision:field.reviewRevision\?\?null,confirm:true/);
 });

@@ -33,3 +33,32 @@ describe('Theme contextual AI review',()=>{
     expect(reviewer.review).not.toHaveBeenCalled();
   });
 });
+
+describe('13C.1 automatic theme AI consent',()=>{
+  const enable=(f:ReturnType<typeof setup>,onOpen:boolean)=>f.prisma.shop.findUnique.mockResolvedValue({
+    id:'s',status:'ACTIVE',settings:{enableThemeAiReview:true,aiReviewOnOpen:onOpen},
+    aiConfiguration:{reviewProvider:'OPENAI',reviewModel:'model'}
+  });
+  const auto={key:'title',revision:'r1',automatic:true,onOpen:true};
+  it('does not spend without consent, then saves once per version without changing the translated content',async()=>{
+    const f=setup();
+    expect(await f.service.run('shop','d1',auto)).toBeNull();
+    enable(f,false);
+    expect(await f.service.run('shop','d1',auto)).toBeNull();
+    expect(f.reviewer.review).not.toHaveBeenCalled();
+    enable(f,true);
+    expect(await f.service.run('shop','d1',auto)).toMatchObject({automatic:true,suggestedTranslation:'Ceramics'});
+    expect(await f.service.run('shop','d1',auto)).toBeNull();
+    expect(f.reviewer.review).toHaveBeenCalledOnce();
+    expect(f.prisma.themeTranslationDraft.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({data:expect.objectContaining({status:'NEEDS_REVIEW',selectedFields:[expect.objectContaining({translatedValue:'Ceramic',aiAutoAttemptRevision:'r1'})]})}));
+  });
+  it('does not replay a failed automatic call, but permits explicit manual retry',async()=>{
+    const f=setup();enable(f,true);
+    f.reviewer.review.mockRejectedValueOnce(new Error('provider failed'));
+    await expect(f.service.run('shop','d1',auto)).rejects.toThrow('provider failed');
+    expect(await f.service.run('shop','d1',auto)).toBeNull();
+    expect(f.reviewer.review).toHaveBeenCalledOnce();
+    expect(await f.service.run('shop','d1',{key:'title',revision:'r1',confirm:true})).toMatchObject({automatic:false});
+    expect(f.reviewer.review).toHaveBeenCalledTimes(2);
+  });
+});

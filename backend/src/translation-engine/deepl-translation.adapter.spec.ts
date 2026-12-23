@@ -112,3 +112,14 @@ describe('12G contextual source remains visible to DeepL', () => {
     expect(result.text).toContain('painted by hand');
   });
 });
+
+describe('13C.1 DeepL quota',()=>{
+  it('preserves a typed quota-exhausted error for the fallback policy',async()=>{
+    const {DeepLTranslationService,DeepLQuotaExceededError}=await import('./deepl-translation.service.js');
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('{"message":"Quota exceeded"}',{status:456})));
+    try {
+      const service=new DeepLTranslationService({getDeepLConfiguration:()=>({apiKey:'mock',apiUrl:'https://mock.invalid'})} as any);
+      await expect(service.translate({text:'Ceramica',sourceLocale:'it',targetLocale:'en'})).rejects.toBeInstanceOf(DeepLQuotaExceededError);
+    } finally {vi.unstubAllGlobals();}
+  });
+});

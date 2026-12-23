@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client.js';
@@ -8,6 +8,7 @@ import { guidedGlossaryReview, verifySavedGlossaryExceptions } from '../translat
 import { TranslationValidatorService } from '../translation-validation/translation-validator.service.js';
 import { reviewGlossaryMarks } from '../translation-validation/review-glossary-marks.js';
 import { verifyDiscardedReopenProof } from './discarded-reopen-proof.js';
+import { ThemeAiReviewService } from './theme-ai-review.service.js';
 import { GlossaryService } from '../glossary/glossary.service.js';
 
 type DraftField = {
@@ -26,6 +27,7 @@ type DraftField = {
   reviewNote?: string;
   discardNote?: string;
   aiReview?: unknown;
+  aiReviewEligibleRevision?:string;
   discardHistory?: Array<{value:string;status:string;note?:string;reviewedAt?:string;reopenedAt:string;actorId?:string;aiReview?:unknown;validationIssues?:unknown}>;
   publishedAt?: string;
   reviewRevision?: string;
@@ -52,6 +54,7 @@ export class ThemeDraftTranslationService {
     private readonly providers: TranslationProviderRegistryService,
     private readonly validator: TranslationValidatorService,
     private readonly glossary: GlossaryService,
+    @Optional() private readonly aiReview?: ThemeAiReviewService,
   ) {}
 
   private async ownedDraft(shopDomain: string, id: string) {
@@ -148,17 +151,25 @@ export class ThemeDraftTranslationService {
       item.billedCharacters = output.billedCharacters;
       item.itemStatus = result.passed ? 'NEEDS_REVIEW' : 'VALIDATION_FAILED';
       item.reviewRevision = randomUUID();
+      item.aiReviewEligibleRevision=item.reviewRevision;
     } catch (error) {
       item.itemStatus = 'FAILED';
       item.errorMessage = error instanceof Error ? error.message.slice(0, 400) : 'Translation provider failed';
     }
     const allTranslated = selected.every(f => ['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED', 'DISCARDED'].includes(f.itemStatus ?? ''));
-    return this.prisma.themeTranslationDraft.update({
+    const saved = await this.prisma.themeTranslationDraft.update({
       where: { id: draft.id },
       data: { selectedFields: selected as unknown as Prisma.InputJsonValue,
         status: allTranslated ? 'NEEDS_REVIEW' : 'PARTIAL_REVIEW' },
       select: { id: true, themeId: true, targetLocale: true, status: true, selectedFields: true },
     });
+    if (this.aiReview && item.itemStatus==='NEEDS_REVIEW' && item.reviewRevision) {
+      try {
+        const report=await this.aiReview.run(shopDomain,draft.id,{key:item.key,revision:item.reviewRevision,automatic:true});
+        if(report) return {...saved,selectedFields:selected.map(f=>f.key===item.key?{...f,aiReview:report}:f)};
+      } catch { /* Translation is retained, no automatic retry or publication. */ }
+    }
+    return saved;
   }
 
   private async checkCandidate(shopDomain: string, draft: { id:string; updatedAt:Date; sourceLocale: string; targetLocale: string; resourceType: string }, item: DraftField, value: unknown, exceptions?:unknown, reviewerId?:string, forPublication=false) {

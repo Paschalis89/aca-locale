@@ -430,9 +430,10 @@ export class TranslationJobsController {
   }
 
   @Post(':jobId/items/:itemId/ai-review')
-  reviewOne(@CurrentShop() shop:ShopifyAuthContext,@Param('jobId') jobId:string,@Param('itemId') itemId:string,@Body() body:{confirm?:unknown}) {
-    if(body?.confirm!==true)throw new BadRequestException('Explicit AI review confirmation required.');
-    return this.translationReviewExecutorService.reviewJob(shop.shopDomain,jobId,{itemId});
+  reviewOne(@CurrentShop() shop:ShopifyAuthContext,@Param('jobId') jobId:string,@Param('itemId') itemId:string,@Body() body:{confirm?:unknown;automatic?:unknown;force?:unknown}) {
+    const automatic=body?.automatic===true;
+    if(!automatic&&body?.confirm!==true)throw new BadRequestException('Explicit AI review confirmation required.');
+    return this.translationReviewExecutorService.reviewJob(shop.shopDomain,jobId,{itemId,automatic,onOpen:automatic,force:!automatic&&body.force===true});
   }
 
   @Post(':jobId/items/:itemId/check')

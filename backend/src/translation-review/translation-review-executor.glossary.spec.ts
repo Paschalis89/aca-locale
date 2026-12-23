@@ -104,3 +104,23 @@ describe('12I contextual review executor', () => {
     expect(f.reviewer.review).not.toHaveBeenCalled();
   });
 });
+
+describe('13C.1 first-open standard reviews',()=>{
+  it('requires both automatic and historical consent and skips an already reviewed item',async()=>{
+    for(const alreadyReviewed of [false,true]) {
+      const f=fixture(alreadyReviewed?{aiReviewedAt:new Date()}:{});
+      (f.prisma as any).translationWorkspaceEvent={findFirst:vi.fn().mockResolvedValue(null)};
+      (f.job.shop.settings as any).aiReviewOnOpen=alreadyReviewed;
+      await f.service.reviewJob('shop-a.myshopify.com','job-1',{itemId:'item-1',automatic:true,onOpen:true});
+      expect(f.reviewer.review).not.toHaveBeenCalled();
+    }
+  });
+  it('reviews eligible history with consent, preserving human approval',async()=>{
+    const f=fixture();
+    (f.prisma as any).translationWorkspaceEvent={findFirst:vi.fn().mockResolvedValue(null)};
+    (f.job.shop.settings as any).aiReviewOnOpen=true;
+    await f.service.reviewJob('shop-a.myshopify.com','job-1',{itemId:'item-1',automatic:true,onOpen:true});
+    expect(f.reviewer.review).toHaveBeenCalledOnce();
+    expect(f.prisma.translationJobItem.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({data:expect.objectContaining({status:'NEEDS_REVIEW',aiReviewSuggestedTranslation:'Ceramic bowl'})}));
+  });
+});

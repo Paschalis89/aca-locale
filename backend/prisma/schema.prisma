@@ -142,6 +142,9 @@ model ShopSettings {
   autoPublish        Boolean @default(false)
   requireHumanReview Boolean @default(true)
   enableAiReview     Boolean @default(true)
+  enableThemeAiReview Boolean @default(false)
+  aiReviewOnOpen Boolean @default(false)
+  deeplQuotaFallback Boolean @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
