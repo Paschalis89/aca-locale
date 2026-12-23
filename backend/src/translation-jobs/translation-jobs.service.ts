@@ -1,3 +1,4 @@
+import {isSeoScanResource} from '../translation-scanner/seo-resource-scope.js';
 import {
   BadRequestException,
   Injectable,
@@ -7,7 +8,7 @@ import {
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
-import { isStoreResourceId, selectedStoreResourceIds, isResourceGroup, filterResourceGroup } from './store-content-scope.js';
+import { selectedStoreResourceIds, isResourceGroup, filterResourceGroup } from './store-content-scope.js';
 import { buildScanPlanner, plannerGroups, snapshotKey, type PlannerClaim } from './scan-job-planner.js';
 import { lockTranslationScope, BLOCKING_TRANSLATION_ITEM_STATUSES } from '../translation-coordination/translation-scope-lock.js';
 
@@ -46,12 +47,13 @@ export class TranslationJobsService {
   }) {
     const { locale, type, product, resource, group = 'all', page = '1' } = query;
     if (typeof locale !== 'string' || !/^[a-zA-Z0-9_-]{2,35}$/.test(locale) ||
-        typeof type !== 'string' || !['PRODUCT','COLLECTION','ARTICLE','BLOG','PAGE','METAOBJECT'].includes(type) ||
+        typeof type !== 'string' || (!['PRODUCT','COLLECTION','ARTICLE','BLOG','PAGE','METAOBJECT'].includes(type)&&!isSeoScanResource(type,resource)) ||
         (product !== undefined && (type !== 'PRODUCT' || typeof product !== 'string' ||
           !/^gid:\/\/shopify\/Product\/[1-9]\d{0,19}$/.test(product))) ||
         typeof page !== 'string' || !/^[1-9]\d{0,6}$/.test(page) ||
         !plannerGroups.some(value => value === group) ||
-        (group === 'resource-fields' ? !isStoreResourceId(type, resource) || (product !== undefined && product !== resource) : resource !== undefined)) {
+        (group === 'resource-fields' && resource === undefined) ||
+        (resource !== undefined && (!isSeoScanResource(type, resource) || (product !== undefined && product !== resource)))) {
       throw new BadRequestException('Invalid availability scope.');
     }
     const shop = await this.prisma.shop.findUnique({
@@ -114,8 +116,7 @@ export class TranslationJobsService {
   }) {
     const {locale,type,product,resource,fieldId}=query;
     if (typeof locale !== 'string' || !/^[a-zA-Z0-9_-]{2,35}$/.test(locale) ||
-        typeof type !== 'string' || !['PRODUCT','COLLECTION','ARTICLE','BLOG','PAGE'].includes(type) ||
-        !isStoreResourceId(type,resource) || typeof fieldId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(fieldId) ||
+        typeof type !== 'string' || !isSeoScanResource(type,resource) || typeof fieldId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(fieldId) ||
         (product !== undefined && (type !== 'PRODUCT' || product !== resource))) {
       throw new BadRequestException('Invalid field inspector scope.');
     }

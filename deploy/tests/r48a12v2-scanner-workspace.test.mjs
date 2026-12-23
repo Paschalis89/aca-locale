@@ -36,11 +36,11 @@ test('12V.2 full-width preview spans the metadata and actions grid rather than s
   assert.match(links,/groupStorePreviews\(current\?\.links\?\?\[\],id\)/);
   assert.match(links,/href=\{link.url\}/);
 });
-test('12V.2 product-only scope remains explicit and default-safe; results remain matching-scan gated',()=>{
-  assert.match(source,/scannerResourceType==="PRODUCT"&&<div className="aca-sc-scope"/);
-  assert.match(source,/scannerResourceType==="PRODUCT"&&targetedProductScan&&<div className="aca-sc-product-id"/);
-  assert.match(source,/setTargetedProductScan\(event.target.value==="PRODUCT"\)/);
-  assert.match(source,/targetedProductScan&&\(!singleGid\|\|scannerResourceType!=="PRODUCT"\)/);
+test('12V.2 single-resource scope remains explicit and default-safe; results remain matching-scan gated',()=>{
+  assert.match(source,/<div className="aca-sc-scope"/);
+  assert.match(source,/targetedProductScan&&<div className="aca-sc-product-id"/);
+  assert.match(source,/setTargetedProductScan\(targetedProductScan\|\|next==="PRODUCT"\|\|!standardResourceTypes.includes\(next\)\)/);
+  assert.match(source,/targetedProductScan&&!singleGid/);
   assert.match(source,/showingScan&&scannerResult\?\.summary&&<>/);
 });
 test('12W.1 scanner retains mounted translations; diagnostic panes moved to Settings',()=>{

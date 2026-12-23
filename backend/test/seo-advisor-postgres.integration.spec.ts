@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {describe,expect,it,vi} from 'vitest';
 import {PrismaPg} from '@prisma/adapter-pg';
 import {PrismaClient} from '../src/generated/prisma/client.js';
+import {TranslationJobsService} from '../src/translation-jobs/translation-jobs.service.js';
 import {SeoAdvisorService} from '../src/translation-jobs/seo-advisor.service.js';
 import {TranslationScannerService} from '../src/translation-scanner/translation-scanner.service.js';
 import {TranslationValidatorService} from '../src/translation-validation/translation-validator.service.js';
@@ -27,6 +28,15 @@ describe.skipIf(!url)('13D.2 real PostgreSQL, fake provider',()=>{
    const states=await db.translationState.findMany({where:{field:{resource:{shopId:shop.id,deletedAt:null},deletedAt:null}},include:{field:{include:{resource:true}}}});
    expect(states).toHaveLength(2);
    const state=states.find(s=>s.field.resource.shopifyResourceId===gid)!;
+   const jobs=new TranslationJobsService(db as never);
+   for(const group of ['resources','resources-needs-work','resource-fields']){
+    const report=await jobs.availability(domain,{locale:'en',type:'METAOBJECT',resource:gid,group});
+    expect(report.planner.resources.total).toBe(1);
+    expect(report.resource).toBe(gid);
+    expect([...report.resources,...report.fields].map(row=>row.gid)).toEqual([gid]);
+   }
+   expect((await jobs.inspectField(domain,{locale:'en',type:'METAOBJECT',resource:gid,fieldId:state.fieldId})).sourceValue).toBe('Ceramica di Vietri');
+   await expect(jobs.inspectField(domain,{locale:'en',type:'METAOBJECT',resource:'gid://shopify/Metaobject/101',fieldId:state.fieldId})).rejects.toThrow();
    const registry={getModel:vi.fn(()=>({})),getProviderAvailability:()=>[{provider:'openai',configured:true}]};
    const glossary={resolveRulesForText:async()=>[]};
    const service=new SeoAdvisorService(db as never,registry as never,glossary as never,new TranslationValidatorService());

@@ -24,3 +24,21 @@ test('Shopify is queried exactly once for the content GID and never via a list',
  const mismatch={graphql:async()=>new Response(JSON.stringify({data:{translatableResource:{resourceId:'gid://shopify/Metaobject/999',translatableContent:[],translations:[]}}}))};
  await assert.rejects(fetchSingleTranslationResource(mismatch,gid,'en'));
 });
+test('normal scanner accepts exact numeric IDs, GIDs and verified product URLs',async()=>{
+ const {normalizeScanResourceId,scanAvailabilityKey,exactScanSummary}=await import('./seo-resource-scope.ts');
+ assert.equal(normalizeScanResourceId('METAOBJECT',' 123 '),'gid://shopify/Metaobject/123');
+ assert.equal(normalizeScanResourceId('COLLECTION','gid://shopify/Collection/123'),'gid://shopify/Collection/123');
+ assert.equal(normalizeScanResourceId('ARTICLE','gid://shopify/Product/123'),null);
+ assert.equal(normalizeScanResourceId('PRODUCT','https://admin.shopify.com/store/demo/products/123','demo.myshopify.com'),'gid://shopify/Product/123');
+ assert.equal(normalizeScanResourceId('PRODUCT','https://admin.shopify.com/store/other/products/123','demo.myshopify.com'),null);
+ for(const id of ['','0','001','1?x=3','https://example.com/123'])assert.equal(normalizeScanResourceId('METAOBJECT',id),null);
+ assert.equal(normalizeScanResourceId('constructor','123'),null);
+ const gid='gid://shopify/Metaobject/123';
+ const exact=new URLSearchParams(scanAvailabilityKey('METAOBJECT','fr',gid));
+ assert.deepEqual(Object.fromEntries(exact),{type:'METAOBJECT',locale:'fr',resource:gid});
+ const product=new URLSearchParams(scanAvailabilityKey('PRODUCT','en','gid://shopify/Product/123'));
+ assert.equal(product.get('product'),'gid://shopify/Product/123');
+ assert.equal(product.get('resource'),null);
+ const summary=exactScanSummary({fields:['EMPTY_SOURCE','TRANSLATED','MISSING','OUTDATED'].map(status=>({status}))});
+ assert.deepEqual(summary,{resources:1,fields:4,emptySource:1,missing:1,translated:1,outdated:1,actionableFields:3,coverage:33});
+});

@@ -5,9 +5,9 @@ const ui=file('app/lib/seo-studio.tsx','utf8'), parent=file('app/routes/app._ind
 const route=file('app/routes/api.shopify.seo-resource-scan.ts','utf8'), advisor=file('backend/src/translation-jobs/seo-advisor.service.ts','utf8');
 test('SEO resource action passes exact GID and language, never global fallback',()=>{
  assert.match(ui,/onScan\(\{gid:focused.gid,resourceType:focused.resourceType,locale:activeLocale/);
- assert.match(parent,/setSeoScanTarget\(target\)/);
- assert.match(parent,/matchesSeoScan\(target,data\)/);
- assert.match(parent,/scannerMode!=="STORE"\|\|seoScanTarget\)return/);
+ assert.match(parent,/setScannerProductId\(target.gid\)/);
+ assert.match(parent,/matchesSeoScan\(exact,data\)/);
+ assert.match(parent,/if\(scanPinnedRef.current\)\{setScanSnapshotReady\(true\);return;\}/);
  assert.match(route,/completeScan:false,scopedResourceId:gid,resources:\[\{resourceId:gid/);
  assert.doesNotMatch(route,/fetchAllTranslationResources|fetchTranslationPage|translationsRegister|scan-snapshot/);
  assert.match(route,/l.locale===locale&&l.primary===false/);

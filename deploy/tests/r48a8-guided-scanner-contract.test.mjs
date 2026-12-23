@@ -24,7 +24,7 @@ test("safe QA mode remains default and requires an explicit product ID", () => {
   assert.match(src,/if \(targetedProductScan && \(!productId \|\| scannerResourceType !== "PRODUCT"\)\)/);
 });
 test("scan action is preserved and does not publish",()=>{
-  assert.match(scanner,/onClick=\{scanStore\}/);
+  assert.match(scanner,/onClick=\{\(\)=>void scanStore\(\)\}/);
   assert.match(scanner,/actionKey="scan-store"/);
   assert.match(scanner,/Non crea lavori né pubblica traduzioni/);
 });

@@ -106,6 +106,20 @@ describe('12P · smart availability', () => {
     const complete=await service.availability('shop',{...scope,group:'resources-complete'});
     expect(complete.resources.map(row=>row.gid)).toEqual(['gid://shopify/Collection/1']);
   });
+  it.each(['resources','resources-needs-work','all','resource-fields'])('13D.2.1 scopes %s to a single resource',async group=>{
+    const gid='gid://shopify/Collection/1';
+    const {service,states}=setup([state('field','TEXT','MISSING',1)]);
+    const report=await service.availability('shop',{...scope,group,resource:gid});
+    expect(report.resource).toBe(gid);
+    expect(states.mock.calls[0][0].where).toMatchObject({targetLocale:'en',field:{sourceLocale:'it',resource:{shopId:'s',resourceType:{in:['COLLECTION']},shopifyResourceId:{in:[gid]}}}});
+  });
+  it.each([['METAOBJECT','Metaobject'],['METAFIELD','Metafield'],['MEDIA_IMAGE','MediaImage']])('13D.2.1 exact read-only %s supports scoped availability',async (type,kind)=>{
+    const gid='gid://shopify/'+kind+'/1';
+    const {service,states}=setup([]);
+    await service.availability('shop',{...scope,type,group:'resources',resource:gid});
+    expect(states.mock.calls[0][0].where.field.resource).toMatchObject({shopId:'s',resourceType:{in:[type]},shopifyResourceId:{in:[gid]}});
+    if(type!=='METAOBJECT')await expect(service.availability('shop',{...scope,type,group:'resources'})).rejects.toThrow('Invalid availability scope');
+  });
   it('12V resource detail constrains Prisma and requires an exact GID compatible with QA scope',async()=>{
     const gid='gid://shopify/Collection/1';
     const {service,states}=setup([state('field','TEXT','MISSING',1)]);
@@ -114,7 +128,7 @@ describe('12P · smart availability', () => {
     expect(detail.fields).toHaveLength(1);
     expect(states.mock.calls[0][0].where.field.resource.shopifyResourceId).toEqual({in:[gid]});
     for(const invalid of [{...scope,group:'resource-fields'},{...scope,group:'resource-fields',resource:'gid://shopify/Product/1'},
-      {...scope,group:'resources',resource:gid},{...scope,type:'PRODUCT',product:'gid://shopify/Product/1',group:'resource-fields',resource:'gid://shopify/Product/2'}]){
+      {...scope,group:'resources',resource:'gid://shopify/Product/1'},{...scope,type:'PRODUCT',product:'gid://shopify/Product/1',group:'resource-fields',resource:'gid://shopify/Product/2'}]){
       await expect(service.availability('shop',invalid)).rejects.toThrow('Invalid availability scope');
     }
   });

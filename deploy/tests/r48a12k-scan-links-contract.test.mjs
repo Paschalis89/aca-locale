@@ -29,6 +29,6 @@ test("12K checks current scope before admission and keeps product QA narrow",()=
  assert.match(ui,/disabled=\{!canCreateNow\}/);
  assert.match(ui,/scannerResult\?\.scopeKey===scanKey/);
  assert.match(ui,/normalizeProductId\(scannerProductId, shop\)/);
- assert.match(ui,/setTargetedProductScan\(event.target.value==="PRODUCT"\)/);
+ assert.match(ui,/setTargetedProductScan\(targetedProductScan\|\|next==="PRODUCT"\|\|!standardResourceTypes.includes\(next\)\)/);
  assert.match(read("app/lib/scan-availability.tsx"),/controller.abort\(\)/);
 });

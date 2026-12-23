@@ -18,6 +18,7 @@ const {TranslationJobsService}=await import(moduleUrl(root+'translation-jobs.ser
   '@nestjs/common':data('export const Injectable=()=>x=>x;export class BadRequestException extends Error{};export class NotFoundException extends Error{}'),
   '../database/prisma.service.js':data('export class PrismaService{}'),
   './scan-job-planner.js':moduleUrl(root+'scan-job-planner.ts'),
+  '../translation-scanner/seo-resource-scope.js':moduleUrl('backend/src/translation-scanner/seo-resource-scope.ts'),
   './store-content-scope.js':moduleUrl(root+'store-content-scope.ts'),
   '../translation-coordination/translation-scope-lock.js':data('export const lockTranslationScope=()=>{throw Error("write invoked")}; export const BLOCKING_TRANSLATION_ITEM_STATUSES=[];')
 }));
@@ -52,7 +53,7 @@ test('12V.3 comparison is bounded, read-only and distinguishes missing or stale 
 });
 test('12V.3 manual METAOBJECT admission stops before transaction without deleting history',async()=>{
   const {service,transactions}=setup();await assert.rejects(service.create('shop',{targetLocale:'en',resourceTypes:['METAOBJECT'],maxItems:1}),/Metaobjects are excluded/);assert.equal(transactions(),0);
-  const ui=read('app/routes/app._index.tsx');assert.match(ui,/standardResourceTypes=resourceTypes.filter\(type=>type!=="METAOBJECT"\)/);assert.equal((ui.match(/standardResourceTypes\.map/g)||[]).length,2);assert.match(ui,/\.\.\.reviewTypes,\.\.\.resourceTypes/);
+  const ui=read('app/routes/app._index.tsx');assert.match(ui,/standardResourceTypes=resourceTypes.filter\(type=>type!=="METAOBJECT"\)/);assert.equal((ui.match(/standardResourceTypes\.map/g)||[]).length,1);assert.match(ui,/\.\.\.reviewTypes,\.\.\.resourceTypes/);
   const scan=read('app/routes/api.shopify.translatable-resources.ts').split('export async function action(')[1];
   assert.match(scan,/resourceType === "METAOBJECT" \|\| !isShopifyTranslatableResourceType/);
 });

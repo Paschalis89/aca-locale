@@ -39,8 +39,7 @@ import { formatUsageUsd, formatKnownUsageCost, usageHasUnpricedCosts } from "../
 import { catalogPrice, observedModelCost, type ModelObservation } from "../lib/catalog-pricing";
 import { pricingRowsFromRules, rulesFromPricingRows, type PricingEditorRow } from "../lib/usage-pricing-editor";
 import { qualitySnapshot } from "../lib/translation-quality";
-import { SeoResourceScan } from "../lib/seo-resource-scan";
-import {isSeoScanResource,matchesSeoScan,type SeoScanTarget,type SeoScanResult} from "../lib/seo-resource-scope";
+import {isSeoScanResource,matchesSeoScan,normalizeScanResourceId,scanAvailabilityKey,exactScanSummary,type SeoScanTarget} from "../lib/seo-resource-scope";
 import { SeoStudio } from "../lib/seo-studio";
 import { summarizeLocalization, type ShopifyMarketSnapshot, type ShopifyLocaleSnapshot } from "../lib/market-localization";
 import { normalizeProductId } from "../lib/product-scan-scope";
@@ -461,7 +460,7 @@ const resourceTypes = [
 ];
 const standardResourceTypes=resourceTypes.filter(type=>type!=="METAOBJECT");
 function scannerContentLabel(type:string,language:UiLanguage){
-  const labels:Record<string,[string,string]>={PRODUCT:["Prodotti","Products"],COLLECTION:["Collezioni","Collections"],PAGE:["Pagine","Pages"],ARTICLE:["Articoli del blog","Blog articles"],BLOG:["Blog (contenitori)","Blogs (containers)"]};
+  const labels:Record<string,[string,string]>={PRODUCT:["Prodotti","Products"],COLLECTION:["Collezioni","Collections"],PAGE:["Pagine","Pages"],ARTICLE:["Articoli del blog","Blog articles"],BLOG:["Blog (contenitori)","Blogs (containers)"],METAOBJECT:["Metaobject","Metaobjects"],METAFIELD:["Metafield","Metafields"],MEDIA_IMAGE:["Immagini","Images"]};
   return labels[type]?.[language==="it"?0:1]??reviewResourceLabel(type,language);
 }
 
@@ -547,9 +546,7 @@ export default function Index() {
   const [keywordPending,setKeywordPending]=useState<"local"|"ai"|null>(null);
   const keywordRequest=useRef(false);
   const [marketView,setMarketView]=useState<"markets"|"languages">("markets");
-  const [seoScanTarget,setSeoScanTarget]=useState<SeoScanTarget|null>(null);
-  const [seoScanResult,setSeoScanResult]=useState<SeoScanResult|null>(null);
-  const [seoScanError,setSeoScanError]=useState(false);
+  const scanPinnedRef=useRef(false);
   const [scannerMode,setScannerMode]=useState<"STORE"|"THEME">("STORE");
   const [settingsView,setSettingsView]=useState<"general"|"theme-diagnostics">("general");
   const [settingsSection,setSettingsSection]=useState<"general"|"translation"|"safety"|"providers"|"themes">("general");
@@ -881,31 +878,16 @@ export default function Index() {
 
   const openSeoScan = async (target?:SeoScanTarget) => {
     if(storeMutation.current||busyAction)return;
-    if(!target){setSeoScanTarget(null);setScannerMode("STORE");setActiveTab("scanner");return;}
+    if(!target){scanPinnedRef.current=false;setScannerMode("STORE");setActiveTab("scanner");return;}
     if(!isSeoScanResource(target.resourceType,target.gid))return;
-    storeMutation.current=true;setBusyAction("scan-seo-resource");
-    setSeoScanTarget(target);setSeoScanResult(null);setSeoScanError(false);
+    // Prefill the same scanner form; the explicit target prevents stale React state
+    // or restored history from changing the request.
+    scanPinnedRef.current=true;
+    setScannerResourceType(target.resourceType);setScannerLocale(target.locale);
+    setTargetedProductScan(true);setScannerProductId(target.gid);
+    setScanSnapshotReady(true);setScanSnapshotError(false);setScannerResult(null);setStoreScanError(null);
     setScannerMode("STORE");setActiveTab("scanner");
-    try{
-      const data=await apiCall("/api/shopify/seo-resource-scan",{method:"POST",body:JSON.stringify(target)},false);
-      if(!matchesSeoScan(target,data))throw Error("Invalid exact resource result");
-      setSeoScanResult(data);
-    }catch{setSeoScanError(true);}
-    finally{storeMutation.current=false;setBusyAction(null);}
-  };
-  const createSeoScanJob=async(maxItems:number)=>{
-    const target=seoScanTarget;
-    if(!target||!matchesSeoScan(target,seoScanResult)||!standardResourceTypes.includes(target.resourceType)||target.resourceType==="METAOBJECT"||!Number.isInteger(maxItems)||maxItems<1||maxItems>500||storeMutation.current||busyAction)return;
-    storeMutation.current=true;
-    try{
-      if(!await askProjectConfirmation(text("Crea lavoro per la risorsa","Create resource job"),text("Verranno accodati soltanto i campi idonei di questa risorsa. Nessuna pubblicazione.","Only eligible fields of this resource will be queued. No publishing."),text("Crea lavoro","Create job")))return;
-      setBusyAction("create-seo-scoped-job");
-      const data=await apiCall("/api/backend/translation-jobs",{method:"POST",body:JSON.stringify({targetLocale:target.locale,resourceTypes:[target.resourceType],shopifyResourceIds:[target.gid],maxItems})});
-      if(typeof data?.id!=="string"||!Number.isInteger(data.totalItems)||data.totalItems<1||data.totalItems>maxItems)throw Error("Unexpected job response");
-      setShowCreateJob(false);setSelectedThemeDraftId(null);setSelectedJobId(data.id);setArchiveFilter("ALL");jobListExternalRef.current=true;setJobSearch(data.id);setJobLocaleFilter("ALL");setJobStatusFilter("ALL");setJobOriginFilter("ALL");setJobsPage(1);setActiveTab("jobs");
-      await loadJobs(false);await loadJobDetail(data.id);
-    }catch{shopify.toast.show(text("Operazione non completata. Controlla Lavori prima di riprovare.","Operation incomplete. Check Jobs before retrying."),{isError:true});}
-    finally{storeMutation.current=false;setBusyAction(null);}
+    await scanStore(target);
   };
 
   const copyDebugJson = async () => {
@@ -932,30 +914,29 @@ export default function Index() {
     setCopyFeedback(language==="it"?"JSON copiato negli appunti.":"JSON copied to clipboard.");
   };
 
-  const singleGid = targetedProductScan ? normalizeProductId(scannerProductId, shop) : null;
-  const availabilityKey = (type:string, locale:string) => new URLSearchParams({
-    type, locale, ...(singleGid ? { product:singleGid } : {}),
-  }).toString();
+  const singleGid = targetedProductScan ? normalizeScanResourceId(scannerResourceType,scannerProductId,shop) : null;
+  const availabilityKey = (type:string, locale:string) => scanAvailabilityKey(type,locale,singleGid);
   const scanKey = availabilityKey(scannerResourceType,scannerLocale);
   useEffect(()=>{
-    if(activeTab!=="scanner"||scannerMode!=="STORE"||seoScanTarget)return;
+    if(activeTab!=="scanner"||scannerMode!=="STORE")return;
+    if(scanPinnedRef.current){setScanSnapshotReady(true);return;}
     setScanSnapshotReady(false);setScanSnapshotError(false);
     let cancelled=false;
     void apiCall("/api/shopify/scan-snapshot?kind=STORE",{},false).then(data=>{
-      if(cancelled)return;
+      if(cancelled||scanPinnedRef.current)return;
       const snap=data?.snapshot;
       if(snap&&standardResourceTypes.includes(snap.resourceType)){
         setScannerResourceType(snap.resourceType);setScannerLocale(snap.locale);
         setTargetedProductScan(!!snap.productId);setScannerProductId(snap.productId??"");
-        setScannerResult({summary:snap.summary,scannedAt:snap.scannedAt,scopeKey:new URLSearchParams({type:snap.resourceType,locale:snap.locale,...(snap.productId?{product:snap.productId}:{})}).toString()});
+        setScannerResult({summary:snap.summary,scannedAt:snap.scannedAt,scopeKey:scanAvailabilityKey(snap.resourceType,snap.locale,snap.productId??null)});
       }
-    }).catch(()=>{if(!cancelled)setScanSnapshotError(true)}).finally(()=>{if(!cancelled)setScanSnapshotReady(true)});
+    }).catch(()=>{if(!cancelled&&!scanPinnedRef.current)setScanSnapshotError(true)}).finally(()=>{if(!cancelled)setScanSnapshotReady(true)});
     return ()=>{cancelled=true};
-  },[activeTab,scannerMode,seoScanTarget]);
-  const showingScan = scannerResult?.scopeKey===scanKey;
-  const jobKey = !standardResourceTypes.includes(resourceType) || !targetLocale || (targetedProductScan && (!singleGid || resourceType!=="PRODUCT" || targetLocale!==scannerLocale))
+  },[activeTab,scannerMode]);
+  const showingScan = (!targetedProductScan||!!singleGid)&&scannerResult?.scopeKey===scanKey;
+  const jobKey = !standardResourceTypes.includes(resourceType) || !targetLocale || (targetedProductScan && (!singleGid || resourceType!==scannerResourceType || targetLocale!==scannerLocale))
     ? null : availabilityKey(resourceType,targetLocale);
-  const scanAvailability = useAvailability(activeTab==="scanner" && scannerMode==="STORE" && !seoScanTarget && showingScan ? scanKey : null,apiCall);
+  const scanAvailability = useAvailability(activeTab==="scanner" && scannerMode==="STORE" && showingScan ? scanKey : null,apiCall);
   const jobAvailability = useAvailability(activeTab==="jobs" && showCreateJob ? jobKey : null,apiCall);
   const availableForJob = jobAvailability.report?.counts.available;
   const nextJobSize = plannedJobSize(availableForJob, batchMode, maxItems);
@@ -963,6 +944,7 @@ export default function Index() {
   useEffect(()=>{setBatchMode("all");setMaxItems(10);},[jobKey]);
   useEffect(()=>{setJobCreationNotice(null);},[jobKey,showCreateJob]);
   const prepareScannedJob = () => {
+    if(!standardResourceTypes.includes(scannerResourceType)||!showingScan)return;
     clearJobDetail();setChooseJobType(false);
     setResourceType(scannerResourceType);
     setTargetLocale(scannerLocale);
@@ -2086,13 +2068,9 @@ export default function Index() {
 
   const createJob = async () => {
     if(!standardResourceTypes.includes(resourceType))return;
-    const productId = targetedProductScan ? normalizeProductId(scannerProductId, shop) : null;
-    if (targetedProductScan && !productId) {
-      shopify.toast.show("Enter the Shopify Product ID before creating a targeted job.", { isError: true });
-      return;
-    }
-    if (targetedProductScan && (resourceType !== "PRODUCT" || targetLocale !== scannerLocale)) {
-      shopify.toast.show("For a targeted job, select PRODUCT and use the scanned target locale.", { isError: true });
+    const resourceId = targetedProductScan ? singleGid : null;
+    if (targetedProductScan && (!resourceId||resourceType!==scannerResourceType||targetLocale!==scannerLocale)) {
+      shopify.toast.show(text("Verifica la risorsa e la lingua della scansione singola.","Check the resource and language of the single scan."), { isError: true });
       return;
     }
     if (!canCreateNow) return;
@@ -2108,7 +2086,7 @@ export default function Index() {
               targetLocale,
               resourceTypes: [resourceType],
               maxItems: nextJobSize,
-              ...(productId ? { shopifyProductId: productId } : {}),
+              ...(resourceId ? {shopifyResourceIds:[resourceId],...(resourceType==="PRODUCT"?{shopifyProductId:resourceId}:{})} : {}),
             }),
           });
         } catch (error) {
@@ -2159,7 +2137,7 @@ export default function Index() {
     try {
       const data=await apiCall("/api/backend/translation-jobs",{
         method:"POST",body:JSON.stringify({targetLocale:scannerLocale,resourceTypes:[scannerResourceType],shopifyResourceIds:ids,maxItems,
-          ...(targetedProductScan?{shopifyProductId:singleGid}:{}),
+          ...(targetedProductScan&&scannerResourceType==="PRODUCT"?{shopifyProductId:singleGid}:{}),
         }),
       });
       if(typeof data?.id!=="string"||!Number.isInteger(data.totalItems)||data.totalItems<1||data.totalItems>maxItems)throw new Error("Unexpected job response.");
@@ -2779,13 +2757,31 @@ export default function Index() {
     }
   };
 
-  const scanStore = async () => {
-    if(!scanSnapshotReady||!standardResourceTypes.includes(scannerResourceType)||busyAction||storeMutation.current||!scannerLocales?.some(item=>!item.primary&&item.locale===scannerLocale))return;
+  const scanStore = async (target?:SeoScanTarget) => {
+    if(busyAction||storeMutation.current)return;
+    if(!target&&(!scanSnapshotReady||!scannerLocales?.some(item=>!item.primary&&item.locale===scannerLocale)||(targetedProductScan&&!singleGid)))return;
+    const exact=target??(targetedProductScan&&singleGid&&scannerResourceType!=="PRODUCT"?{gid:singleGid,resourceType:scannerResourceType,locale:scannerLocale,title:""}:null);
+    if(exact){
+      if(!isSeoScanResource(exact.resourceType,exact.gid))return;
+      scanPinnedRef.current=true;setStoreScanError(null);setScannerResult(null);storeMutation.current=true;
+      try{await runAction("scan-store",async()=>{
+        try{
+          const data=await apiCall("/api/shopify/seo-resource-scan",{method:"POST",body:JSON.stringify(exact)},false);
+          if(!matchesSeoScan(exact,data))throw Error("Invalid exact resource result");
+          setScannerResult({summary:exactScanSummary(data),scannedAt:data.scannedAt,scopeKey:scanAvailabilityKey(exact.resourceType,exact.locale,exact.gid)});
+          scanAvailability.refresh();
+          if(standardResourceTypes.includes(exact.resourceType)){setResourceType(exact.resourceType);setTargetLocale(exact.locale);}
+        }catch(error){setStoreScanError(text("Scansione singola non riuscita. Controlla identificativo e lingua; nessuna scansione generale è stata avviata.","Single scan failed. Check ID and language; no full scan was started."));throw error;}
+      },uiTranslate("Shopify scan completed.",language));}finally{storeMutation.current=false;}
+      return;
+    }
+    if(!standardResourceTypes.includes(scannerResourceType))return;
     const productId = targetedProductScan ? normalizeProductId(scannerProductId, shop) : null;
     if (targetedProductScan && (!productId || scannerResourceType !== "PRODUCT")) {
       shopify.toast.show(uiTranslate("Enter a valid Product ID and select PRODUCT.", language), { isError: true });
       return;
     }
+    scanPinnedRef.current=false;
     setStoreScanError(null);storeMutation.current=true;
     try { await runAction(
       "scan-store",
@@ -3464,10 +3460,9 @@ export default function Index() {
           inventoryBusy={shopifyThemesLoading||scannerLocalesLoading} inventoryError={shopifyThemesError??scannerLocalesError??(shopifyThemes?.access==="SCOPE_REQUIRED"?(language==="it"?"Autorizza read_themes su Shopify.":"Authorize read_themes in Shopify."):null)}
           onReload={()=>{void loadShopifyThemeInventory();void loadScannerLocales();}}
           onOpenDraft={(id,key)=>openThemeWork(id,key)}/></div>
-        {activeTab==="scanner"&&scannerMode==="STORE"&&seoScanTarget&&<SeoResourceScan key={JSON.stringify([seoScanTarget.gid,seoScanTarget.locale])} target={seoScanTarget} result={seoScanResult} busy={!!busyAction} error={seoScanError} it={language==="it"} read={apiCall} retry={()=>void openSeoScan(seoScanTarget)} back={()=>void openSeoScan()} seo={()=>setActiveTab("seo")} openClaim={openPlannerClaim} create={createSeoScanJob}/>}
-        {activeTab === "scanner" && scannerMode==="STORE" ? (seoScanTarget?null:(
+        {activeTab === "scanner" && scannerMode==="STORE" ? (
           <section className="aca-store-content-studio">
-            <div className="aca-sc-config">
+            <div className={"aca-sc-config"+(targetedProductScan?" aca-13d2-targeted-scan aca-13d21-unified-scan":"")}>
               <header className="aca-sc-config-heading"><h2>{language==="it"?"Scansiona i contenuti Shopify":"Scan Shopify content"}</h2><small>{language==="it"?"Seleziona cosa vuoi controllare e in quale lingua.":"Choose what to check and in which language."}</small></header>
               {!scanSnapshotReady&&<ScanLoading it={language==="it"} title={language==="it"?"Caricamento ultima scansione…":"Loading latest scan…"} detail={language==="it"?"Recupero dei risultati salvati.":"Retrieving saved results."}/>}
               {scanSnapshotError&&<div className="aca-sc-notice warning">{language==="it"?"Storico scansioni non disponibile o non salvato. Puoi continuare con una scansione manuale.":"Scan history unavailable or not saved. You can continue with a manual scan."}</div>}
@@ -3475,15 +3470,15 @@ export default function Index() {
                 <Field label={uiTranslate("Target locale", language)}>
                   <select aria-label={uiTranslate("Target locale",language)} value={scannerLocale}
                     disabled={!scanSnapshotReady||!!busyAction||scannerLocalesLoading||!scannerLocales?.some(item=>!item.primary)}
-                    onChange={event=>{setScannerLocale(event.target.value);setScannerResult(null);setStoreScanError(null)}} style={inputStyle}>
+                    onChange={event=>{setScannerLocale(event.target.value);setScannerResult(null);setStoreScanError(null);scanPinnedRef.current=true;}} style={inputStyle}>
                     {!scannerLocales?.some(item=>!item.primary&&item.locale===scannerLocale)&&<option value={scannerLocale} disabled>{scannerLocalesLoading?(language==="it"?"Caricamento lingue…":"Loading languages…"):(language==="it"?"Seleziona lingua":"Select language")}</option>}
                     {scannerLocales?.filter(item=>!item.primary).map(item=><option key={item.locale} value={item.locale}>{item.name||item.locale} ({item.locale}) — {item.published?(language==="it"?"Pubblicata":"Published"):(language==="it"?"Non pubblicata":"Not published")}</option>)}
                   </select>
                 </Field>
                 <Field label={language==="it"?"Tipo contenuto Shopify":"Shopify content type"}>
                   <select value={scannerResourceType} disabled={!scanSnapshotReady||!!busyAction} style={inputStyle}
-                    onChange={event=>{setScannerResult(null);setStoreScanError(null);setScannerResourceType(event.target.value);setTargetedProductScan(event.target.value==="PRODUCT")}}>
-                    {standardResourceTypes.map(value=><option key={value} value={value}>{scannerContentLabel(value,language)}</option>)}
+                    onChange={event=>{const next=event.target.value;setScannerResult(null);setStoreScanError(null);setScannerProductId("");setScannerResourceType(next);setTargetedProductScan(targetedProductScan||next==="PRODUCT"||!standardResourceTypes.includes(next));scanPinnedRef.current=true;}}>
+                    {[...standardResourceTypes,"METAOBJECT","METAFIELD","MEDIA_IMAGE"].map(value=><option key={value} value={value}>{scannerContentLabel(value,language)}</option>)}
                   </select>
                 </Field>
               </div>
@@ -3491,20 +3486,20 @@ export default function Index() {
                 <span>{scannerLocalesError??(language==="it"?"Nessuna lingua di destinazione disponibile.":"No target language available.")}</span>
                 <button type="button" className="aca-btn" disabled={!scanSnapshotReady||scannerLocalesLoading||!!busyAction} onClick={()=>void loadScannerLocales()}>{language==="it"?"Ricarica lingue":"Reload languages"}</button>
               </div>:null}
-              {scannerResourceType==="PRODUCT"&&<div className="aca-sc-scope" role="group" aria-label={language==="it"?"Ambito della scansione":"Scan scope"}>
-                <strong>{language==="it"?"Quali prodotti vuoi analizzare?":"Which products do you want to scan?"}</strong>
-                <label><input type="radio" name="store-scan-scope" checked={!targetedProductScan} disabled={!scanSnapshotReady||!!busyAction} onChange={()=>{setScannerResult(null);setStoreScanError(null);setTargetedProductScan(false)}}/><span className="aca-sc-scope-copy"><b>{language==="it"?"Tutti i prodotti":"All products"}</b><small>{language==="it"?"Controlla tutti i prodotti del negozio.":"Check all store products."}</small></span></label>
-                <label><input type="radio" name="store-scan-scope" checked={targetedProductScan} disabled={!scanSnapshotReady||!!busyAction} onChange={()=>{setScannerResult(null);setStoreScanError(null);setTargetedProductScan(true)}}/><span className="aca-sc-scope-copy"><b>{language==="it"?"Un solo prodotto (QA sicura)":"One product (safe QA)"}</b><small>{language==="it"?"Limita la scansione e i nuovi lavori a un prodotto.":"Restrict scanning and new jobs to one product."}</small></span></label>
-              </div>}
-              {scannerResourceType==="PRODUCT"&&targetedProductScan&&<div className="aca-sc-product-id">
-                <Field label={uiTranslate("Shopify Product ID, GID or Admin product URL",language)}><input value={scannerProductId} disabled={!scanSnapshotReady||!!busyAction}
-                  onChange={event=>{setScannerResult(null);setStoreScanError(null);setScannerProductId(event.target.value)}} placeholder="https://admin.shopify.com/store/your-store/products/123456789" style={inputStyle}/></Field>
-                <small>{language==="it"?"Solo questo prodotto; varianti e metafield non inclusi automaticamente. Anche i nuovi lavori sono limitati a questo ID.":"Only this product; variants and metafields are not included automatically. New jobs are restricted to this ID."}</small>
+              <div className="aca-sc-scope" role="group" aria-label={text("Ambito della scansione","Scan scope")}>
+                <strong>{text("Quali contenuti vuoi analizzare?","Which content do you want to scan?")}</strong>
+                {standardResourceTypes.includes(scannerResourceType)&&<label><input type="radio" name="store-scan-scope" checked={!targetedProductScan} disabled={!scanSnapshotReady||!!busyAction} onChange={()=>{setScannerResult(null);setStoreScanError(null);setTargetedProductScan(false);scanPinnedRef.current=true;}}/><span className="aca-sc-scope-copy"><b>{text("Tutti i contenuti del tipo","All content of this type")}</b><small>{text("Controlla tutte le risorse del tipo selezionato.","Check all resources of the selected type.")}</small></span></label>}
+                <label><input type="radio" name="store-scan-scope" checked={targetedProductScan} disabled={!scanSnapshotReady||!!busyAction} onChange={()=>{setScannerResult(null);setStoreScanError(null);setTargetedProductScan(true);scanPinnedRef.current=true;}}/><span className="aca-sc-scope-copy"><b>{text("Una sola risorsa","One resource")}</b><small>{text("Limita la scansione a un identificativo Shopify.","Restrict scanning to one Shopify identifier.")}</small></span></label>
+              </div>
+              {targetedProductScan&&<div className="aca-sc-product-id">
+                <Field label={scannerResourceType==="PRODUCT"?uiTranslate("Shopify Product ID, GID or Admin product URL",language):text("ID o GID risorsa Shopify","Shopify resource ID or GID")}><input value={scannerProductId} disabled={!scanSnapshotReady||!!busyAction}
+                  onChange={event=>{setScannerResult(null);setStoreScanError(null);setScannerProductId(event.target.value);scanPinnedRef.current=true;}} placeholder={scannerResourceType==="PRODUCT"?"https://admin.shopify.com/store/your-store/products/123456789":"123456789"} style={inputStyle}/></Field>
+                <small>{text("Solo questa risorsa. I contenuti collegati non sono inclusi automaticamente.","Only this resource. Related content is not included automatically.")}</small>
               </div>}
               <div className="aca-sc-submit">
                 <small>{language==="it"?"La scansione aggiorna lo stato dei contenuti. Non crea lavori né pubblica traduzioni.":"Scanning updates content statuses. It does not create jobs or publish translations."}</small>
-                <ActionButton label={language==="it"?(busyAction==="scan-store"?"Scansione in corso":"Scansiona negozio"):(busyAction==="scan-store"?"Scanning":"Scan store")} actionKey="scan-store" busyAction={busyAction}
-                  disabled={!scanSnapshotReady||scannerLocalesLoading||!scannerLocales?.some(item=>!item.primary&&item.locale===scannerLocale)||(targetedProductScan&&(!singleGid||scannerResourceType!=="PRODUCT"))} onClick={scanStore} primary/>
+                <ActionButton label={language==="it"?(busyAction==="scan-store"?"Scansione in corso":targetedProductScan?"Scansiona risorsa":"Scansiona negozio"):(busyAction==="scan-store"?"Scanning":targetedProductScan?"Scan resource":"Scan store")} actionKey="scan-store" busyAction={busyAction}
+                  disabled={!scanSnapshotReady||scannerLocalesLoading||!scannerLocales?.some(item=>!item.primary&&item.locale===scannerLocale)||(targetedProductScan&&!singleGid)||(!targetedProductScan&&!standardResourceTypes.includes(scannerResourceType))} onClick={()=>void scanStore()} primary/>
               </div>
               {storeScanError&&<div role="alert" className="aca-sc-notice warning">{storeScanError}</div>}
               {busyAction==="scan-store"&&<ScanLoading it={language==="it"} title={language==="it"?"Scansione negozio in corso…":"Scanning store…"} detail={language==="it"?"Lettura e aggiornamento dei contenuti Shopify.":"Reading and updating Shopify content."}/>}
@@ -3512,7 +3507,7 @@ export default function Index() {
             {showingScan&&scannerResult?.summary&&<>
               {scannerResult.scannedAt&&<div className="aca-ts-note aca-scan-snapshot-note"><strong>{text("Ultima scansione","Latest scan")}: {formatDateTime(scannerResult.scannedAt)}</strong><p>{text("Risultati dell’ultima rilevazione. I lavori e le assegnazioni vengono riletti da ACA; per dati Shopify aggiornati esegui una nuova scansione.","Results of the last scan. Jobs and assignments are reloaded from ACA; run a new scan for current Shopify data.")}</p></div>}
               <StoreContentResults key={scanKey} it={language==="it"} scope={scanKey} state={scanAvailability} read={apiCall}
-                busy={!!busyAction} openClaim={openPlannerClaim} openJob={openInspectorJob} create={createSelectedScanJob} prepare={prepareScannedJob}/>
+                busy={!!busyAction} openClaim={openPlannerClaim} openJob={openInspectorJob} create={createSelectedScanJob} prepare={prepareScannedJob} canCreate={standardResourceTypes.includes(scannerResourceType)}/>
               <details className="aca-sc-tech"><summary>{language==="it"?"Dettagli scansione originale · inclusi URL":"Original scan details · includes URLs"}</summary>
                 <div className="aca-stat-grid-4">
                   <MiniStat label={uiTranslate("Resources",language)} value={String(scannerResult.summary.resources??"—")}/>
@@ -3523,7 +3518,7 @@ export default function Index() {
               </details>
             </>}
           </section>
-        )):null}
+        ):null}
 
         {activeTab==="settings"&&settingsView==="theme-diagnostics"&&<section className="aca-ts-card aca-ts-developer-tools">
           <header className="aca-ts-head"><div><h2>{language==="it"?"Diagnostica sviluppatore":"Developer diagnostics"}</h2><p>{language==="it"?"Controlli Shopify in sola lettura, separati dal flusso di traduzione.":"Read-only Shopify checks, separate from the translation workflow."}</p></div><button type="button" className="aca-btn" onClick={()=>{setScannerMode("THEME");setActiveTab("scanner");}}>{language==="it"?"Torna alle traduzioni":"Back to translations"}</button></header>
@@ -4089,7 +4084,7 @@ export default function Index() {
                 </div>
                 {jobKey ? <Availability read={apiCall} state={jobAvailability} it={language==="it"} openClaim={openPlannerClaim}/> :
                   <div className="aca-availability" role="status">{targetedProductScan
-                    ? (language==="it"?"È attiva la scansione di un solo prodotto. Verifica ID e lingua oppure scegli tutti i contenuti in Scansione negozio.":"Single-product mode is active. Check ID and locale or choose all content in Scan.")
+                    ? (language==="it"?"È attiva la scansione di una sola risorsa. Verifica tipo, ID e lingua oppure scegli tutti i contenuti in Scansione negozio.":"Single-resource mode is active. Check type, ID and locale or choose all content in Scan.")
                     : (language==="it"?"Scegli una lingua di destinazione.":"Choose a target language.")}
                     <button className="aca-btn" type="button" onClick={()=>{setScannerMode("STORE");setActiveTab("scanner");}}>{language==="it"?"Configura scansione":"Configure scan"}</button>
                   </div>}
