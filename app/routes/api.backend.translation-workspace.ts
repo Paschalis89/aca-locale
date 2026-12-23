@@ -24,8 +24,8 @@ async function forward(request: Request) {
         if(!item||(discarded?(item.status!=="REJECTED"||item.approvedAt||item.publishedAt||!item.translatedValue?.trim()):(!["APPROVED","PUBLISHED"].includes(item.status)||!item.approvedAt||!item.approvedValue?.trim())))return Response.json({message:"Proposal is not eligible for reopening."},{status:409,headers});
         const verified=await attestDiscardedReopen((q,o)=>admin.graphql(q,o),session.shop,{kind:"STANDARD",workId:job.id,field:item.id,
           gid:item.field?.resource?.shopifyResourceId,key:item.field?.key,digest:item.sourceDigest,sourceValue:item.sourceValue,
-          sourceLocale:job.sourceLocale,targetLocale:job.targetLocale,revision:new Date(item.updatedAt).toISOString(),allowDigestRefresh:true});
-        if(!verified)return Response.json({message:"Source changed or excluded. Rescan before reopening."},{status:409,headers});
+          sourceLocale:job.sourceLocale,targetLocale:job.targetLocale,revision:new Date(item.updatedAt).toISOString(),allowDigestRefresh:true,allowSourceRefresh:!discarded,sourceType:item.field?.type});
+        if(!verified)return Response.json({code:"SOURCE_UNAVAILABLE",message:"Shopify source is unavailable, excluded or ambiguous. No proposal was changed."},{status:409,headers});
         body=JSON.stringify({...input,proof:verified.proof});attestation=verified.headers;
       }
     }

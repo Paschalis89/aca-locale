@@ -15,6 +15,8 @@ type DraftField = {
   key: string;
   digest: string;
   sourceVerifiedAt?:string;
+  sourceChangedOnReopen?:boolean;
+  manualBatchUncertain?:boolean;
   sourceValue?: string;
   translatedValue?: string;
   contentType?: string;
@@ -33,7 +35,7 @@ type DraftField = {
   publishedAt?: string;
   reviewRevision?: string;
   expectedTargetDigest?: string;
-  revisionHistory?: Array<{ value: string; status: string; reviewedAt?: string; publishedAt?: string; reopenedAt: string; sourceDigest?:string; reviewNote?:string; provider?: string; validationPassed?: boolean; validationIssues?: unknown }>;
+  revisionHistory?: Array<{ value: string; status: string; reviewedAt?: string; publishedAt?: string; reopenedAt: string; sourceDigest?:string; sourceValue?:string; contentType?:string; sourceChanged?:boolean; aiReview?:unknown; reviewNote?:string; provider?: string; validationPassed?: boolean; validationIssues?: unknown }>;
   publicationClaim?: { token: string; previousStatus: string };
 };
 const idleDrafts = ['DRAFT', 'NEEDS_REVIEW', 'PARTIAL_REVIEW', 'APPROVED', 'PUBLISHED'];
@@ -110,7 +112,7 @@ export class ThemeDraftTranslationService {
     }
     this.verifyGatewayAttestation(shopDomain, id, field, timestamp, signature);
     const fields = this.asFields(draft.selectedFields);
-    const next = fields.filter(f => f.itemStatus !== 'DISCARDED').find(f => !['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED'].includes(f.itemStatus ?? ''));
+    const next = fields.filter(f => !f.manualBatchUncertain && f.itemStatus !== 'DISCARDED' && f.itemStatus !== 'REJECTED').find(f => !['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED'].includes(f.itemStatus ?? ''));
     if (!next) throw new ConflictException('All fields have already been translated.');
     if (next.key !== field.key || next.digest !== field.digest) {
       throw new ConflictException('Wrong field or stale Shopify digest.');
@@ -223,6 +225,7 @@ export class ThemeDraftTranslationService {
     // Keep the paid review snapshot when lifecycle changes do not change the text.
     const previousRevision = item.reviewRevision ?? null;
     const previousText = item.translatedValue;
+    const previousSource = item.sourceValue;
     let status = draft.status;
     if(decision==='REOPEN_DISCARDED') {
       const proof=verifyDiscardedReopenProof(shopDomain,reopenProof,timestamp,signature);
@@ -253,7 +256,7 @@ export class ThemeDraftTranslationService {
       }
       const proof=reopenProof!==undefined?verifyDiscardedReopenProof(shopDomain,reopenProof,timestamp,signature):null;
       if(proof&&(proof.kind!=='THEME'||proof.workId!==id||proof.key!==key||proof.field!==key||proof.gid!==draft.resourceGid||
-        (proof.originalDigest??proof.digest)!==item.digest||proof.sourceValue!==item.sourceValue||
+        (proof.originalDigest??proof.digest)!==item.digest||(proof.originalSourceValue??proof.sourceValue)!==item.sourceValue||
         proof.sourceLocale!==draft.sourceLocale||proof.targetLocale!==draft.targetLocale||proof.revision!==(item.reviewRevision??null)||
         (item.itemStatus==='PUBLISHED'&&(proof.targetDigest!==hashValue(item.translatedValue)))||
         (item.expectedTargetDigest!==undefined&&proof.targetDigest!==item.expectedTargetDigest)||
@@ -262,7 +265,9 @@ export class ThemeDraftTranslationService {
       const history = item.revisionHistory ?? [];
       if (history.length >= 20) throw new ConflictException('Theme revision history limit reached.');
       item.revisionHistory = [...history, {
-        value: item.translatedValue, status: item.itemStatus!, reopenedAt: new Date().toISOString(), sourceDigest:item.digest,
+        value: item.translatedValue, status: item.itemStatus!, reopenedAt: new Date().toISOString(), sourceDigest:item.digest,sourceValue:item.sourceValue,contentType:item.contentType,
+        ...(proof&&proof.sourceValue!==item.sourceValue?{sourceChanged:true}:{}),
+        ...(item.aiReview?{aiReview:item.aiReview}:{}),
         ...(item.reviewedAt ? { reviewedAt: item.reviewedAt } : {}),
         ...(item.reviewNote ? {reviewNote:item.reviewNote}:{}),
         ...(item.publishedAt ? { publishedAt: item.publishedAt } : {}),
@@ -270,7 +275,15 @@ export class ThemeDraftTranslationService {
         ...(item.validationPassed !== undefined ? { validationPassed: item.validationPassed } : {}),
         ...(item.validationIssues !== undefined ? { validationIssues: item.validationIssues } : {}),
       }];
-      if(proof){item.digest=proof.digest;item.sourceVerifiedAt=new Date().toISOString();}
+      if(proof){
+        item.digest=proof.digest;item.sourceVerifiedAt=new Date().toISOString();
+        if(proof.sourceValue!==item.sourceValue){
+          item.sourceValue=proof.sourceValue;item.contentType=/<\/?[a-z][^>]*>/i.test(proof.sourceValue)?'HTML':'TEXT';
+          item.sourceChangedOnReopen=true;
+          // Previous paid report stays in history, never presented as current for a different source.
+        }else delete item.sourceChangedOnReopen;
+        if(item.itemStatus==='APPROVED'&&proof.targetDigest!==null)item.expectedTargetDigest=proof.targetDigest;
+      }
       if (item.itemStatus === 'PUBLISHED') item.expectedTargetDigest = hashValue(item.translatedValue);
       item.itemStatus = 'NEEDS_REVIEW';
       delete item.reviewedAt;
@@ -283,7 +296,7 @@ export class ThemeDraftTranslationService {
         ? 'PARTIAL_REVIEW' : 'NEEDS_REVIEW';
     } else if (decision === 'CANCEL_REVISION') {
       const previous = item.revisionHistory?.at(-1);
-      if (item.itemStatus !== 'NEEDS_REVIEW' || !previous || item.reviewedAt ||
+      if (item.itemStatus !== 'NEEDS_REVIEW' || !previous || item.reviewedAt || previous.sourceChanged ||
           !['APPROVED','PUBLISHED'].includes(previous.status)) {
         throw new ConflictException('No open theme revision to cancel.');
       }
@@ -324,7 +337,7 @@ export class ThemeDraftTranslationService {
     // whose reviewed translation is unchanged. Otherwise retain it as history.
     if (item.aiReview && typeof item.aiReview === 'object' &&
         (item.aiReview as {revision?:unknown}).revision === previousRevision &&
-        item.translatedValue === previousText) {
+        item.translatedValue === previousText && item.sourceValue===previousSource) {
       item.aiReview = {...item.aiReview, revision:item.reviewRevision};
     }
     // Optimistic lock on updatedAt prevents concurrent review overwrites.
@@ -333,7 +346,7 @@ export class ThemeDraftTranslationService {
       data: { status, selectedFields: fields as unknown as Prisma.InputJsonValue },
     });
     if (changed.count !== 1) throw new ConflictException('Draft changed during review. Reload and retry.');
-    return { id: draft.id, key, decision, status: 'SAVED_FOR_REVIEW_ONLY', published: false };
+    return { id: draft.id, key, decision, status: 'SAVED_FOR_REVIEW_ONLY', published: false, ...(item.sourceValue!==previousSource?{sourceChanged:true}: {}) };
   }
 
   /** Gateway-only claim: once Shopify writes may be underway, local changes

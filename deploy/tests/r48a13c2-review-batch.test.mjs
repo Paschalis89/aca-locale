@@ -16,10 +16,10 @@ test('ACA confirmation replaces native confirm and explicitly gates settings and
   assert.match(dialog,/onCancel\(\)/);
   assert.match(dialog,/submitted\.current/);
 });
-test('theme batch is confined to confirmed active work and only translates through existing gateway',()=>{
+test('theme batch is confined to confirmed active work and starts the durable backend batch',()=>{
   const batch=between('const translateThemeDraftAll','const reviewThemeDraftField');
-  for(const marker of ['setJobConfirmation','isArchived("THEME",draft.id)','themeBatchLock.current=true','executeThemeBatch','intent:"translate-next",draftId:draft.id,expectedField','await loadThemeDrafts()']) assert.ok(batch.includes(marker),marker);
-  assert.doesNotMatch(batch,/intent:"(?:publish-approved|review)"|decision:"APPROVE"|translationsRegister/);
+  for(const marker of ['setJobConfirmation','isArchived("THEME",draft.id)','themeBatchLock.current=true','batch-preview','batch-start','maxEstimatedCharacters:quote.estimatedCharacters','await loadThemeDrafts()']) assert.ok(batch.includes(marker),marker);
+  assert.doesNotMatch(batch,/executeThemeBatch|intent:"(?:publish-approved|review)"|decision:"APPROVE"|translationsRegister/);
   assert.match(ui,/Traduci tutti/);
   assert.match(ui,/Traduci prossimo campo con DeepL/);
   assert.match(ui,/Ferma dopo il campo corrente/);

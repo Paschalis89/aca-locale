@@ -25,6 +25,17 @@ export async function action({ request }: ActionFunctionArgs) {
   try { requested = await request.clone().json(); } catch {
     return Response.json({ message: "Invalid request JSON." }, { status: 400 });
   }
+  if (["batch-preview","batch-start","batch-pause","batch-reset-uncertain"].includes(requested?.intent)) {
+    const {draftId,plan,confirm,maxEstimatedCharacters,batchId,key,digest}=requested;
+    if(typeof draftId!=="string"||!/^c[a-z0-9]{10,40}$/.test(draftId))
+      return Response.json({code:"BATCH_CHANGED",message:"Invalid draft identifier."},{status:400});
+    try{
+      const response=await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(draftId)}/manual-batch`,{
+        method:"POST",headers:{Authorization:authorization,"Content-Type":"application/json"},
+        body:JSON.stringify({intent:requested.intent.slice(6),plan,confirm,maxEstimatedCharacters,batchId,key,digest}),signal:AbortSignal.timeout(90000)});
+      return new Response(await response.text(),{status:response.status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
+    }catch{return Response.json({code:"BATCH_UNAVAILABLE",message:"Batch state unavailable. Refresh before retrying."},{status:502});}
+  }
   if (requested?.intent === "translate-next") {
     const draftId = requested.draftId;
     if (typeof draftId !== "string" || !/^c[a-z0-9]{10,40}$/.test(draftId)) {
@@ -41,7 +52,7 @@ export async function action({ request }: ActionFunctionArgs) {
         return Response.json({ message: "Draft not eligible for translation." }, { status: 409 });
       }
       const next = draft.selectedFields.find((f: any) =>
-        !["NEEDS_REVIEW", "APPROVED", "PUBLISHED", "DISCARDED"].includes(f.itemStatus ?? ""));
+        !f.manualBatchUncertain && !["NEEDS_REVIEW", "APPROVED", "PUBLISHED", "DISCARDED", "REJECTED"].includes(f.itemStatus ?? ""));
       if (!next) return Response.json({ message: "No pending draft fields." }, { status: 409 });
       // Batch calls pin the specific confirmed field; never translate a different
       // field if another session advanced or changed the draft meanwhile.
@@ -307,8 +318,8 @@ export async function action({ request }: ActionFunctionArgs) {
         if(!field||!(requested.decision==="REOPEN_DISCARDED"?["REJECTED","DISCARDED"]:["APPROVED","PUBLISHED"]).includes(field.itemStatus)||!identity||identity.themeId!==draft.themeId||
           themeCategory(draft.resourceGid)!==draft.resourceType||requested.revision!==(field.reviewRevision??null))
           return Response.json({message:"Discarded field changed or unavailable."},{status:409});
-        attestation=await attestDiscardedReopen((q,o)=>admin.graphql(q,o),session.shop,{kind:"THEME",workId:draft.id,field:field.key,gid:draft.resourceGid,key:field.key,digest:field.digest,sourceValue:field.sourceValue,sourceLocale:draft.sourceLocale,targetLocale:draft.targetLocale,revision:field.reviewRevision??null,themeId:draft.themeId,allowDigestRefresh:true});
-        if(!attestation)return Response.json({message:"Shopify source changed. Rescan before reopening."},{status:409});
+        attestation=await attestDiscardedReopen((q,o)=>admin.graphql(q,o),session.shop,{kind:"THEME",workId:draft.id,field:field.key,gid:draft.resourceGid,key:field.key,digest:field.digest,sourceValue:field.sourceValue,sourceLocale:draft.sourceLocale,targetLocale:draft.targetLocale,revision:field.reviewRevision??null,themeId:draft.themeId,allowDigestRefresh:true,allowSourceRefresh:requested.decision==="REOPEN"});
+        if(!attestation)return Response.json({code:"SOURCE_UNAVAILABLE",message:"Shopify source is unavailable, excluded or ambiguous. No proposal was changed."},{status:409});
       }
       const response = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(requested.draftId)}/review`, {
         method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json", ...attestation?.headers },

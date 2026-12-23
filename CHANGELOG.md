@@ -1,3 +1,10 @@
+## R4.8A.13C.5.2 — Durable Theme Translation and Targeted Source Refresh
+
+- Persist manual theme batches in PostgreSQL and execute them through BullMQ independently of the browser session.
+- Confirm the exact pending field plan and DeepL character estimate; verify fresh Shopify data and quota before paid requests. Pause after the active field, resume eligible fields only; isolate uncertain provider outcomes without automatic replay.
+- Reopen approved/published proposals using signed, targeted Shopify verification. Preserve historical approval and AI analysis; changed source requires new review. No automatic publication.
+- Add an isolated PostgreSQL + Redis regression test and one additive migration.
+
 ## R4.8A.13C.5.1 — Keyword Studio Polish
 
 - Separate analysis actions, scope information, summary cards, provider cost and the searchable, paginated results table.

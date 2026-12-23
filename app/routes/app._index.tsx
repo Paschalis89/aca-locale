@@ -1,5 +1,5 @@
 import {ContentIdentity,ContentContextCard,ContentSnippet,ContentPreviewProvider} from "../lib/content-preview";
-import { planThemeBatch, executeThemeBatch, type ThemeBatchResult } from "../lib/theme-translation-batch";
+import { planManualBatch, batchActive, batchErrorText, type ManualBatchSnapshot, type ManualBatchPreview } from "../lib/theme-manual-batch";
 import { MarketActions, MarketsLocalizationStudio } from "../lib/markets-localization-studio";
 import { AutomationHistory, OriginBadge } from "../lib/automation-studio";
 import { approvalActor, publicationActor, intervalHours, themeFieldOrigin, themeDraftOrigin, type Actor } from "../lib/automation-studio-domain";
@@ -732,20 +732,18 @@ export default function Index() {
     correction:{state:string;score:number|null};context:{totalOccurrences:number;complete:boolean;requiresHumanReview:boolean;
       rows:{id:string;sourceMatch:string;sourceRole:string;targetRole:string;targetForm:string|null;verdict:string;explanation:string}[]}};
   type ThemeDraftProposal = { aiAutoAttemptRevision?:string|null; aiAutoError?:string; aiReviewEligibleRevision?:string; creationOrigin?:string; automationRunId?:string; aiReview?:ThemeAiReport; key: string; digest: string; contentType?:string; sourceValue?: string; translatedValue?: string;
-    itemStatus?: string; validationPassed?: boolean; validationIssues?: unknown; errorMessage?: string; publishedAt?: string; reviewedAt?: string; discardNote?: string; reviewNote?:string; discardHistory?:Array<{value:string;status:string;note?:string;reviewedAt?:string;reopenedAt:string;aiReview?:ThemeAiReport}>; provider?: string; reviewRevision?: string;
+    itemStatus?: string; manualBatchUncertain?:boolean; uncertainAt?:string; sourceChangedOnReopen?:boolean; validationPassed?: boolean; validationIssues?: unknown; errorMessage?: string; publishedAt?: string; reviewedAt?: string; discardNote?: string; reviewNote?:string; discardHistory?:Array<{value:string;status:string;note?:string;reviewedAt?:string;reopenedAt:string;aiReview?:ThemeAiReport}>; provider?: string; reviewRevision?: string;
     expectedTargetDigest?: string; publicationClaim?: { token: string };
-    revisionHistory?: Array<{ value: string; status: string; reviewedAt?: string; publishedAt?: string; reopenedAt: string; reviewNote?:string }> };
+    revisionHistory?: Array<{ value: string; status: string; reviewedAt?: string; publishedAt?: string; reopenedAt: string; reviewNote?:string; sourceValue?:string; sourceChanged?:boolean }> };
   type ThemeGlossaryCheck = { glossaryMarks?:ReviewGlossaryMark[]; validation: { passed: boolean; guidance?:GuidedPlan; issues: Array<{ code: string; severity: string; message: string }> };
     rules: Array<{ sourceTerm: string; targetTerm: string|null; ruleType: string; targetLocale: string }> };
   const [themeGlossaryCheck, setThemeGlossaryCheck] = useState<{ key: string; value: string; revision: string|null; result: ThemeGlossaryCheck;exceptionSignature:string } | null>(null);
   type ThemeDraftRecord = { id: string; themeId: string; resourceGid: string; resourceType: string; targetLocale: string; sourceLocale?:string;
-    status: string; selectedFields: ThemeDraftProposal[]; createdAt: string };
+    status: string; selectedFields: ThemeDraftProposal[]; createdAt: string; manualBatch?:ManualBatchSnapshot|null };
   const [themeDrafts, setThemeDrafts] = useState<ThemeDraftRecord[]>([]);
-  const [themeBatchProgress,setThemeBatchProgress]=useState<(ThemeBatchResult&{draftId:string})|{draftId:string;state:"running";completed:number;total:number}|null>(null);
   const themeBatchLock=useRef(false);
-  const themeBatchStop=useRef(false);
-  const [themeBatchStopRequested,setThemeBatchStopRequested]=useState(false);
-  useEffect(()=>()=>{themeBatchStop.current=true;},[]);
+  const [batchRefreshNeeded,setBatchRefreshNeeded]=useState(false);
+  const [batchRefreshDraftId,setBatchRefreshDraftId]=useState<string|null>(null);
 
   const [selectedThemeDraftId, setSelectedThemeDraftId] = useState<string | null>(null);
   const [themeJobFocus,setThemeJobFocus]=useState<{draftId:string;key:string}|null>(null);
@@ -1680,7 +1678,7 @@ export default function Index() {
   const themeAttention = (draft:ThemeDraftRecord,field:ThemeDraftProposal) => {
     const checked=publicationChecks[JSON.stringify(["theme",draft.id,field.key])];
     return ["APPROVED","PUBLISHED"].includes(field.itemStatus??"") && (
-      (field.itemStatus==="APPROVED" && (draft.status==="PUBLISHING"||field.validationPassed!==true)) ||
+      (field.itemStatus==="APPROVED" && (["PUBLISHING","TRANSLATING"].includes(draft.status)||field.validationPassed!==true)) ||
       (checked?.version===JSON.stringify([field.reviewRevision??null,field.digest,field.translatedValue??""])&&needsPublicationAttention(checked)));
   };
   const themeReviewEntries = useMemo(() => groupRows(scopedThemeReviews.filter(({ draft,field }) =>
@@ -1706,7 +1704,7 @@ export default function Index() {
   const displayedQuality = currentStandardCheck ?? (reviewItem ? qualitySnapshot(reviewItem) : null);
   const editingUnchecked = !!reviewItem && editor.value!==initialReviewValue && !currentStandardCheck;
   const themeEditable = !!selectedThemeReview && ["NEEDS_REVIEW","VALIDATION_FAILED"].includes(selectedThemeReview.field.itemStatus ?? "") &&
-    !!selectedThemeReview.field.sourceValue && !!selectedThemeReview.field.translatedValue && selectedThemeReview.draft.status !== "PUBLISHING";
+    !!selectedThemeReview.field.sourceValue && !!selectedThemeReview.field.translatedValue && !["PUBLISHING","TRANSLATING"].includes(selectedThemeReview.draft.status);
   const activeThemeCheck = selectedThemeReview && themeGlossaryCheck?.key === reviewSelection &&
     themeGlossaryCheck.value === editor.value && themeGlossaryCheck.revision === (selectedThemeReview.field.reviewRevision ?? null) ? themeGlossaryCheck.result : null;
   const activeGuide=currentStandardCheck?standardCheck?.guidance:activeThemeCheck?.validation.guidance;
@@ -2271,13 +2269,13 @@ export default function Index() {
     const item=reviewItem, job=focusedReviewJob;
     setReviewConfirmation({
       title:language==="it"?"Riapri in revisione":"Reopen for review",
-      text:item.status==="REJECTED"?(language==="it"?"Verifica Shopify e recupera il testo scartato in un nuovo lavoro. Lo storico resta disponibile. Nessun costo di traduzione.":"Verify Shopify and recover the discarded text in a new job. History is retained. No translation charge."):item.status==="PUBLISHED"?(language==="it"?"Verrà creata una nuova proposta modificabile. Il testo pubblicato resta online finché non approvi e pubblichi la nuova versione.":"A new editable proposal will be created. The published text stays live until you approve and publish its replacement."):(language==="it"?"L’approvazione precedente verrà revocata e conservata nello storico. Potrai modificare il testo e approvarlo nuovamente. Nessuna pubblicazione.":"The previous approval is revoked and retained in history. Edit and approve the new proposal. Nothing published."),
+      text:item.status==="REJECTED"?(language==="it"?"Verifica Shopify e recupera il testo scartato in un nuovo lavoro. Lo storico resta disponibile. Nessun costo di traduzione.":"Verify Shopify and recover the discarded text in a new job. History is retained. No translation charge."):item.status==="PUBLISHED"?(language==="it"?"Verrà creata una nuova proposta modificabile con l’originale aggiornato da Shopify. Il testo pubblicato resta online finché non approvi e pubblichi la nuova versione.":"A new editable proposal will be created. The published text stays live until you approve and publish its replacement."):(language==="it"?"L’approvazione precedente verrà conservata nello storico. Verifichiamo il campo su Shopify e aggiorniamo solo questo originale se cambiato. Potrai rivedere e approvare nuovamente. Nessuna pubblicazione.":"The previous approval is retained in history. Verify its live source and refresh only that field if changed. Review and approve it again. Nothing published."),
       action:language==="it"?"Riapri":"Reopen",
       confirm:()=>runReviewAction("reopen-review",async()=>{
         const result=await apiCall("/api/backend/translation-workspace",{method:"POST",body:JSON.stringify({kind:"STANDARD",workId:job.id,field:item.id,action:item.status==="REJECTED"?"REOPEN_DISCARDED":"REVISE"})},false);
         if (!result?.jobId || !result?.itemId) throw new Error("Revision unavailable.");
         openStandardReview(result.jobId,result.itemId); refreshReview(); void loadJobs();
-        setReviewFeedback(result.sourceVerifiedAt?text("Campo verificato su Shopify e assegnato alla nuova revisione. Nessuna scansione globale.","Field verified on Shopify and assigned to the new review. No full scan."):text("Nuova proposta pronta. Modifica e approva il testo.","New proposal ready. Edit and approve the text."));
+        setReviewFeedback(result.sourceChanged?text("Originale Shopify aggiornato: confronta la traduzione conservata con il nuovo testo.","Shopify source refreshed: compare the retained translation against the new source."):result.sourceVerifiedAt?text("Campo verificato su Shopify e assegnato alla nuova revisione. Nessuna scansione globale.","Field verified on Shopify and assigned to the new review. No full scan."):text("Nuova proposta pronta. Modifica e approva il testo.","New proposal ready. Edit and approve the text."));
       }),
     });
   };
@@ -2369,11 +2367,46 @@ export default function Index() {
         if(selectedThemeDraftRef.current===requested)records.push(exact);
       }
       setThemeDrafts(records);
+      setBatchRefreshNeeded(false);setBatchRefreshDraftId(null);
     } catch (error) {
       if(requestId===themeDraftRequest.current)setThemeDraftsError(error instanceof Error ? error.message : "Unable to read theme drafts.");
     } finally {
       if(requestId===themeDraftRequest.current)setThemeDraftsLoading(false);
     }
+  };
+  const hasActiveThemeBatch=themeDrafts.some(d=>batchActive(d.manualBatch));
+  useEffect(()=>{
+    if(!hasActiveThemeBatch&&!batchRefreshNeeded)return;
+    let cancelled=false;
+    let timer:ReturnType<typeof setTimeout>;
+    const refresh=async()=>{
+      if(cancelled)return;
+      await loadThemeDrafts();
+      if(!cancelled)timer=setTimeout(refresh,4000);
+    };
+    timer=setTimeout(refresh,1500);
+    return()=>{cancelled=true;clearTimeout(timer);};
+    // Read-only polling. Closing/navigating away cannot cancel a backend batch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[hasActiveThemeBatch,batchRefreshNeeded]);
+  const batchRequest=async(draftId:string,intent:string,extra:Record<string,unknown>={})=>{
+    try{return await apiCall("/api/shopify/theme-drafts",{method:"POST",body:JSON.stringify({intent,draftId,...extra})},false);}
+    catch(e){const code=(e as {responseData?:{code?:string}})?.responseData?.code;
+      throw new Error(batchErrorText(code??"BATCH_UNAVAILABLE",language==="it"));}
+  };
+  const pauseManualBatch=(draft:ThemeDraftRecord)=>{
+    if(!draft.manualBatch||!batchActive(draft.manualBatch)||busyAction)return;
+    void runAction("pause-theme-batch",async()=>{
+      try{await batchRequest(draft.id,"batch-pause",{batchId:draft.manualBatch!.id});}
+      finally{await loadThemeDrafts();}
+    });
+  };
+  const resetUncertainThemeField=(draft:ThemeDraftRecord,field:ThemeDraftProposal)=>{
+    setJobConfirmation({title:text("Esito DeepL incerto","Uncertain DeepL outcome"),
+      text:text("Verifica prima i consumi DeepL. Sbloccare il campo non invia richieste; un nuovo tentativo potrebbe generare un secondo addebito. Attendi almeno 5 minuti dall'interruzione.","Check DeepL usage first. Unlocking sends no request; a new attempt could incur a duplicate charge. Wait at least 5 minutes after the interruption."),
+      action:text("Sblocca campo","Unlock field"),confirm:()=>runAction("reset-theme-batch",async()=>{
+        await batchRequest(draft.id,"batch-reset-uncertain",{key:field.key,digest:field.digest,confirm:true});await loadThemeDrafts();
+      })});
   };
   const openThemeWork=(id:string,key?:string)=>{
     clearJobDetail();setShowCreateJob(false);setChooseJobType(false);setJobLocaleFilter("ALL");setJobCreationOriginFilter("ALL");
@@ -2383,7 +2416,7 @@ export default function Index() {
   };
 
   const translateThemeDraftNext = async (id: string) => {
-    if(busyAction||themeBatchLock.current)return;
+    if(busyAction||themeBatchLock.current||batchRefreshNeeded)return;
     await runAction("translate-theme-draft", async () => {
       try {
         const result = await apiCall("/api/shopify/theme-drafts", {
@@ -2403,37 +2436,33 @@ export default function Index() {
   };
 
   const translateThemeDraftAll = (draft:ThemeDraftRecord) => {
-    const plan=planThemeBatch(draft);
-    if(busyAction||themeBatchLock.current||!plan.length||!workspaceReady||isArchived("THEME",draft.id))return;
-    setJobConfirmation({
-      title:text("Traduci tutti i campi con DeepL","Translate all fields with DeepL"),
-      text:language==="it"?`Tradurre ${plan.length} campi di questo lavoro, uno alla volta? I campi già tradotti, approvati, pubblicati o scartati verranno esclusi. I campi falliti possono essere ritentati. DeepL e l’eventuale revisione IA configurata sono a consumo. Mantieni aperta questa pagina: il processo si ferma al primo errore di traduzione o validazione; nessun campo viene approvato o pubblicato.`:`Translate ${plan.length} fields in this job, one at a time? Translated, approved, published and discarded fields are excluded. Failed fields may be retried. DeepL and any configured AI review are metered. Keep this page open: processing stops on the first translation or validation error; no field is approved or published.`,
-      action:text("Traduci tutti","Translate all"),
-      confirm:async()=>{
-        if(themeBatchLock.current||busyAction)return;
-        themeBatchLock.current=true;
-        themeBatchStop.current=false;setThemeBatchStopRequested(false);
-        setThemeBatchProgress({draftId:draft.id,state:"running",completed:0,total:plan.length});
-        await runAction("translate-theme-batch",async()=>{
-          try {
-            const result=await executeThemeBatch<ThemeDraftRecord>({
-              draftId:draft.id,plan,
-              read:()=>apiCall("/api/shopify/theme-drafts?"+new URLSearchParams({id:draft.id}),{},false),
-              translate:expectedField=>apiCall("/api/shopify/theme-drafts",{method:"POST",body:JSON.stringify({intent:"translate-next",draftId:draft.id,expectedField})}),
-              stopped:()=>themeBatchStop.current,
-              onUpdate:(record,completed,total)=>{
-                // Existing translate-next returns a partial draft, preserve identity metadata.
-                setThemeDrafts(list=>list.map(d=>d.id===record.id?{...d,status:record.status,selectedFields:record.selectedFields}:d));
-                setThemeBatchProgress({draftId:draft.id,state:"running",completed,total});
-              },
-            });
-            setThemeBatchProgress({draftId:draft.id,...result});
-          } finally {
-            await loadThemeDrafts();
-            themeBatchLock.current=false;
-          }
-        });
-      }
+    const plan=planManualBatch(draft);
+    if(busyAction||themeBatchLock.current||batchRefreshNeeded||!plan.length||!workspaceReady||isArchived("THEME",draft.id))return;
+    void runAction("preview-theme-batch",async()=>{
+      const quote=await batchRequest(draft.id,"batch-preview",{plan}) as ManualBatchPreview;
+      if(!quote.allowed)throw new Error(batchErrorText("DEEPL_QUOTA_EXCEEDED",language==="it"));
+      const n=(v:number)=>v.toLocaleString(language==="it"?"it-IT":"en-US");
+      setJobConfirmation({
+        title:text("Traduci tutti i campi con DeepL","Translate all fields with DeepL"),
+        text:language==="it"?`Tradurre ${quote.total} campi in background? Stima: ${n(quote.estimatedCharacters)} caratteri · Quota residua rilevata: ${n(quote.quota.remaining)}. La stima include la protezione del glossario; i consumi effettivi possono variare. DeepL e l'eventuale revisione IA sono a consumo. I campi già tradotti o con esito incerto sono esclusi; i campi falliti non bloccati possono essere ritentati a consumo. Puoi chiudere la pagina. Nessuna approvazione o pubblicazione automatica.`:
+          `Translate ${quote.total} fields in the background? Estimated ${n(quote.estimatedCharacters)} characters; observed remaining quota ${n(quote.quota.remaining)}. Actual usage may differ. DeepL and configured AI review are metered. Existing translations and uncertain fields are excluded; nonblocked failed fields can be retried at cost. You may close the page. No automatic approval or publication.`,
+        action:text("Avvia traduzione","Start translation"),
+        confirm:async()=>{
+          if(themeBatchLock.current)return;
+          themeBatchLock.current=true;
+          await runAction("translate-theme-batch",async()=>{
+            try{
+              await batchRequest(draft.id,"batch-start",{plan,confirm:true,maxEstimatedCharacters:quote.estimatedCharacters});
+            }catch(e){
+              // A missing HTTP response does not imply the backend failed to start.
+              setBatchRefreshNeeded(true);setBatchRefreshDraftId(draft.id);throw e;
+            }finally{
+              await loadThemeDrafts();
+              themeBatchLock.current=false;
+            }
+          });
+        }
+      });
     });
   };
 
@@ -2537,22 +2566,22 @@ export default function Index() {
     onReset={resetGuideCheck}
   />:null;
   const reopenThemeField = (cancel = false) => {
-    if (!selectedThemeReview || selectedThemeReview.draft.status==="PUBLISHING") return;
+    if (!selectedThemeReview || ["PUBLISHING","TRANSLATING"].includes(selectedThemeReview.draft.status)) return;
     const {draft,field}=selectedThemeReview;
     setReviewConfirmation({
       title:cancel?(language==="it"?"Annulla nuova revisione":"Cancel revision"):(language==="it"?"Riapri campo tema":"Reopen theme field"),
       text:cancel?(language==="it"?"Ripristinare la versione precedente in ACA Locale? Nessuna modifica su Shopify.":"Restore the previous local version? Shopify remains unchanged."):
-        (language==="it"?"Conserva la versione precedente e rimetti il campo in revisione. Il testo presente su Shopify non cambia fino a una nuova pubblicazione esplicita.":"Keep the previous version and reopen this field. Shopify text stays unchanged until explicit publication."),
+        (language==="it"?"Verifica il campo su Shopify e conserva la versione precedente. Se l’originale è cambiato, aggiorna solo questo campo e rimetti la traduzione in revisione. Nessuna scrittura su Shopify.":"Verify the Shopify field and keep the previous version. If the source changed, refresh only this field and reopen its translation for review. Shopify remains unchanged."),
       action:cancel?(language==="it"?"Ripristina versione":"Restore version"):(language==="it"?"Riapri campo tema":"Reopen theme field"),
       confirm:()=>runReviewAction("reopen-theme-field",async()=>{
-        await apiCall("/api/shopify/theme-drafts",{method:"POST",body:JSON.stringify({
+        const result=await apiCall("/api/shopify/theme-drafts",{method:"POST",body:JSON.stringify({
           intent:"review",draftId:draft.id,key:field.key,decision:cancel?"CANCEL_REVISION":["DISCARDED","REJECTED"].includes(field.itemStatus??"")?"REOPEN_DISCARDED":"REOPEN",revision:field.reviewRevision??null
         })});
         setReviewEditor(null);setThemeGlossaryCheck(null);setReviewOrigin("THEME");setReviewSearch(draft.id);
         setReviewStatus(cancel?(field.revisionHistory?.at(-1)?.status==="PUBLISHED"?"PUBLISHED":"APPROVED"):"ALL");
-        setReviewSelection(themeKey(draft.id,field.key));setReviewDetailOpen(true);setReviewMarks(null);autoReviewCheck.current=null;setReviewPageNumber(1);
+        setActiveTab("review");setReviewSelection(themeKey(draft.id,field.key));setReviewDetailOpen(true);setReviewMarks(null);autoReviewCheck.current=null;setReviewPageNumber(1);
         await loadThemeDrafts();
-        setReviewFeedback(cancel?text("Revisione aggiornata. Nessuna modifica su Shopify.","Review updated. Shopify unchanged."):text("Campo Shopify verificato e riaperto in revisione. Nessuna modifica online.","Shopify field verified and reopened for review. No online changes."));
+        setReviewFeedback(result?.sourceChanged?text("Sorgente Shopify aggiornata: verifica la traduzione precedente rispetto al nuovo originale. Nessuna traduzione o pubblicazione automatica.","Shopify source refreshed: check the previous translation against the new source. No automatic translation or publication."):cancel?text("Revisione aggiornata. Nessuna modifica su Shopify.","Review updated. Shopify unchanged."):text("Campo Shopify verificato e riaperto in revisione. Nessuna modifica online.","Shopify field verified and reopened for review. No online changes."));
       })
     });
   };
@@ -3079,7 +3108,7 @@ export default function Index() {
       actor:themeFieldOrigin(field),approval:field.reviewedAt?"MANUAL":null,publication:field.publishedAt?"UNKNOWN":null,themeId:draft.themeId,status:field.itemStatus??"PENDING",source:field.sourceValue??"",value:field.translatedValue??"",
       version:JSON.stringify([field.reviewRevision??null,field.digest,field.translatedValue??""]),
       date:field.publishedAt??field.reviewedAt,approvedAt:field.reviewedAt,note:field.reviewNote,
-      blocked:field.itemStatus==="APPROVED"&&(draft.status==="PUBLISHING"||field.validationPassed!==true),claim:!!field.publicationClaim,
+      blocked:field.itemStatus==="APPROVED"&&(["PUBLISHING","TRANSLATING"].includes(draft.status)||field.validationPassed!==true),claim:!!field.publicationClaim,
       audit:draft.status==="PUBLISHING"?text("Pubblicazione tema da riconciliare","Theme publication needs reconciliation"):undefined,
     })),
     ...standardReviewEntries.map(({job,item}):StudioRow=>({
@@ -3117,9 +3146,9 @@ export default function Index() {
   const pubReason=(error:unknown)=>{
     const data=(error as {responseData?:{code?:string;message?:string}})?.responseData;
     const messages:Record<string,string>={GLOSSARY_VALIDATION_CHANGED:text("Glossario o validazione aggiornati. Riapri in revisione e verifica il testo; non serve una scansione globale.","Glossary or validation updated. Reopen for review; no full scan required."),
-      SOURCE_DIGEST_REFRESH_REQUIRED:text("Il testo sorgente è invariato, ma Shopify ha aggiornato il digest. Riapri in revisione per una verifica mirata.","Source text is unchanged, but Shopify updated its digest. Reopen for a targeted verification."),SOURCE_DIGEST_MISMATCH:text("La sorgente è cambiata. Riscansiona e genera una nuova proposta.","Source changed. Rescan and regenerate."),
-      SOURCE_CHANGED:text("La sorgente è cambiata. Riscansiona e genera una nuova proposta.","Source changed. Rescan and regenerate."),
-      STALE_SOURCE:text("La sorgente è cambiata. Riscansiona e genera una nuova proposta.","Source changed. Rescan and regenerate."),
+      SOURCE_DIGEST_REFRESH_REQUIRED:text("Il testo sorgente è invariato, ma Shopify ha aggiornato il digest. Riapri in revisione per una verifica mirata.","Source text is unchanged, but Shopify updated its digest. Reopen for a targeted verification."),SOURCE_DIGEST_MISMATCH:text("Originale Shopify diverso: riapri in revisione per aggiornare solo il campo e verificare la traduzione.","Shopify source differs: reopen for a targeted source refresh and review."),
+      SOURCE_CHANGED:text("Originale Shopify diverso: riapri in revisione per aggiornare solo il campo e verificare la traduzione.","Shopify source differs: reopen for a targeted source refresh and review."),
+      STALE_SOURCE:text("Originale Shopify diverso: riapri in revisione per aggiornare solo il campo e verificare la traduzione.","Shopify source differs: reopen for a targeted source refresh and review."),
       EXISTING_TRANSLATION:text("Shopify contiene una traduzione diversa. Nessuna sovrascrittura.","Shopify has a different translation. No overwrite."),
       PREFLIGHT_CHANGED:text("Versione o testo online cambiato: ripeti il controllo.","Version or live text changed: repeat preflight."),
       READBACK_FAILED:text("Rilettura non confermata: verifica prima di qualsiasi nuovo invio.","Read-back not confirmed: verify before any new write.")};
@@ -4143,20 +4172,28 @@ export default function Index() {
                       />
                     ) : null}
                     </>:null}
-                    {draft&&workspaceReady&&!isArchived("THEME",draft.id)&&planThemeBatch(draft).length>0?<ActionButton label={text("Traduci tutti","Translate all")+" ("+planThemeBatch(draft).length+")"} actionKey="translate-theme-batch" busyAction={busyAction} disabled={!!busyAction} onClick={()=>translateThemeDraftAll(draft)} primary/>:null}
-                    {draft&&workspaceReady&&!isArchived("THEME",draft.id)&&["DRAFT","PARTIAL_REVIEW"].includes(draft.status)&&draft.selectedFields.some(f=>!["NEEDS_REVIEW","APPROVED","PUBLISHED","DISCARDED"].includes(f.itemStatus??""))?<ActionButton label={text("Traduci prossimo campo con DeepL","Translate next field with DeepL")} actionKey="translate-theme-draft" busyAction={busyAction} disabled={!!busyAction} onClick={()=>void translateThemeDraftNext(draft.id)}/>:null}
+                    {draft&&workspaceReady&&!isArchived("THEME",draft.id)&&planManualBatch(draft).length>0?<ActionButton label={(draft.manualBatch&&["PAUSED","BLOCKED","UNCERTAIN"].includes(draft.manualBatch.state)?text("Riprendi traduzione","Resume translation"):text("Traduci tutti","Translate all"))+" ("+planManualBatch(draft).length+")"} actionKey="translate-theme-batch" busyAction={busyAction} disabled={!!busyAction||batchRefreshNeeded} onClick={()=>translateThemeDraftAll(draft)} primary/>:null}
+                    {draft&&workspaceReady&&!isArchived("THEME",draft.id)&&["DRAFT","PARTIAL_REVIEW"].includes(draft.status)&&draft.selectedFields.some(f=>!f.manualBatchUncertain&&!["NEEDS_REVIEW","APPROVED","PUBLISHED","DISCARDED","REJECTED"].includes(f.itemStatus??""))?<ActionButton label={text("Traduci prossimo campo con DeepL","Translate next field with DeepL")} actionKey="translate-theme-draft" busyAction={busyAction} disabled={!!busyAction||batchRefreshNeeded} onClick={()=>void translateThemeDraftNext(draft.id)}/>:null}
                     {jobReviewActions(selectedWork.kind,selectedWork.id,selectedJob?standardCounts(selectedJob,true):draft?themeCounts(draft):undefined)}
                     {archiveButton(selectedWork.kind,selectedWork.id,selectedWork.rawStatus)}
                   </div>
                   {selectedJob&&["COMPLETED","PARTIAL"].includes(selectedJob.status)&&(!selectedJob.reviewProvider||!selectedJob.reviewModel)&&summary.review!==0?<p className="aca-muted-small">{text("Modello di revisione IA non registrato per questo lavoro.","No AI review model recorded for this job.")}</p>:null}
                   {canReviewJob?<p className="aca-muted-small">{text("La revisione IA usa token del provider configurato; non approva né pubblica.","AI review uses configured provider tokens; it does not approve or publish.")}</p>:null}
                   {draft?<p className="aca-muted-small">{text("DeepL a consumo. Entrambe le azioni riguardano il lavoro intero, indipendentemente dal filtro dei campi.","Metered DeepL. Both actions apply to the entire job, regardless of the field filter.")}</p>:null}
-                  {draft&&themeBatchProgress?.draftId===draft.id?<div className="aca-13c2-batch" aria-live="polite">
-                    <div className="aca-13c2-batch-head"><strong>{themeBatchProgress.state==="running"?text("Traduzione in corso…","Translation in progress…"):themeBatchProgress.state==="completed"?text("Traduzione completata","Translation completed"):themeBatchProgress.state==="stopped"?text("Traduzione interrotta","Translation stopped"):text("Traduzione sospesa","Translation paused")}</strong><Pill tone={themeBatchProgress.state==="completed"?"green":themeBatchProgress.state==="running"?"blue":"orange"} text={themeBatchProgress.completed+"/"+themeBatchProgress.total}/></div>
-                    <progress max={themeBatchProgress.total} value={themeBatchProgress.completed} aria-label={text("Avanzamento traduzione","Translation progress")}/>
-                    {themeBatchProgress.state==="running"?<div className="aca-jx-actions"><span>{text("Mantieni aperta questa pagina. I campi completati vengono salvati man mano.","Keep this page open. Completed fields are saved as they finish.")}</span><button type="button" className="aca-btn" disabled={themeBatchStopRequested} onClick={()=>{themeBatchStop.current=true;setThemeBatchStopRequested(true);}}>{themeBatchStopRequested?text("Arresto richiesto…","Stop requested…"):text("Ferma dopo il campo corrente","Stop after current field")}</button></div>:<p>{themeBatchProgress.state==="completed"?text("I campi tradotti sono pronti per la revisione, non sono pubblicati.","Translated fields are ready for review, not published."):themeBatchProgress.state==="changed"?text("Il lavoro è cambiato. Aggiorna e verifica i campi residui prima di riprendere.","The job changed. Refresh and check remaining fields before resuming."):themeBatchProgress.state==="stopped"?text("I campi completati sono conservati. Puoi tradurre i rimanenti.","Completed fields are retained. You can translate the remaining fields."):text("Controlla il lavoro: errore o validazione non superata. Nessun nuovo tentativo automatico.","Inspect the job: an error or failed validation occurred. No automatic retry.")}</p>}
-                    {"error" in themeBatchProgress&&themeBatchProgress.error?<small>{themeBatchProgress.error}</small>:null}
+                  {draft&&batchRefreshDraftId===draft.id&&batchRefreshNeeded?<div className="aca-13c2-batch" role="status">{text("Connessione interrotta: verifica dello stato sul server. Nessun nuovo invio automatico.","Connection interrupted: checking server state. No automatic resend.")}</div>:null}
+                  {draft&&draft.manualBatch?<div className="aca-13c2-batch aca-13c52-batch" aria-live="polite">
+                    <div className="aca-13c2-batch-head"><strong>{draft.manualBatch.state==="QUEUED"?text("Traduzione in coda","Translation queued"):draft.manualBatch.state==="RUNNING"?text(draft.manualBatch.pauseRequested?"Pausa richiesta…":"Traduzione in background…",draft.manualBatch.pauseRequested?"Pause requested…":"Background translation…"):draft.manualBatch.state==="COMPLETED"?text("Traduzione completata","Translation completed"):draft.manualBatch.state==="PAUSED"?text("Traduzione in pausa","Translation paused"):text("Traduzione sospesa in sicurezza","Translation stopped safely")}</strong><Pill tone={draft.manualBatch.state==="COMPLETED"?"green":batchActive(draft.manualBatch)?"blue":"orange"} text={draft.manualBatch.completed+"/"+draft.manualBatch.total}/></div>
+                    <progress max={draft.manualBatch.total} value={draft.manualBatch.completed} aria-label={text("Avanzamento traduzione","Translation progress")}/>
+                    {themeDraftsError?<p role="status">{text("Connessione non disponibile: ultimo stato salvato mostrato. Il worker non viene interrotto dal browser.","Connection unavailable: showing last saved state. The browser does not interrupt the worker.")}</p>:null}
+                    <div className="aca-13c52-metrics">
+                      <span>{text("Campi salvati","Saved fields")} <b>{draft.manualBatch.completed}/{draft.manualBatch.total}</b></span>
+                      <span>{text("Caratteri stimati batch","Estimated batch characters")} <b>{draft.manualBatch.estimatedCharacters.toLocaleString(language==="it"?"it-IT":"en-US")}</b></span>
+                      <span>{text("Aggiornato","Updated")} <b>{formatDateTime(draft.manualBatch.updatedAt)}</b></span>
+                    </div>
+                    {batchActive(draft.manualBatch)?<div className="aca-jx-actions"><span>{draft.manualBatch.phase==="AI_REVIEW"?text("Analisi IA del campo salvato. Puoi lasciare la pagina.","AI review of the saved field. You can leave this page."):text("Il worker continua anche se chiudi questa pagina. I risultati vengono salvati man mano.","The worker continues if you close this page. Results are saved incrementally.")}</span><button type="button" className="aca-btn" disabled={draft.manualBatch.pauseRequested||!!busyAction} onClick={()=>pauseManualBatch(draft)}>{draft.manualBatch.pauseRequested?text("Pausa richiesta…","Pause requested…"):text("Ferma dopo il campo corrente","Stop after current field")}</button></div>:<p>{draft.manualBatch.errorCode?batchErrorText(draft.manualBatch.errorCode,language==="it"):draft.manualBatch.state==="COMPLETED"?text("I campi sono pronti per la revisione. Nessuna pubblicazione.","Fields are ready for review. Nothing published."):text("I campi salvati sono conservati. Puoi riprendere quelli rimanenti.","Saved fields are retained. Resume remaining fields.")}</p>}
+                    {draft.manualBatch.currentKey&&draft.manualBatch.errorCode?<small>{text("Campo","Field")}: {draft.manualBatch.currentKey}</small>:null}
                   </div>:null}
+                  {draft&&draft.selectedFields.some(f=>f.manualBatchUncertain)?<div className="aca-13c2-batch" role="status"><strong>{text("Richieste con esito incerto","Requests with uncertain outcome")}</strong><p>{text("Escluse da Traduci tutti e Traduci prossimo. Verifica i consumi prima di sbloccarle.","Excluded from Translate all and Translate next. Check consumption before unlocking.")}</p>{draft.selectedFields.filter(f=>f.manualBatchUncertain).map(f=><div key={f.key} className="aca-jx-actions"><small>{f.key}</small><button className="aca-btn" type="button" disabled={!!busyAction||draft.status==="TRANSLATING"} onClick={()=>resetUncertainThemeField(draft,f)}>{text("Sblocca dopo verifica","Unlock after checking")}</button></div>)}</div>:null}
                   <details className="aca-jx-technical"><summary>{text("Informazioni tecniche del lavoro","Technical job information")}</summary><div>ID: {selectedWork.id}</div>
                     {selectedJob?<><div>{text("Modello traduzione","Translation model")}: {selectedJob.model??"—"} · {text("Modello revisione IA","AI review model")}: {selectedJob.reviewModel??"—"}</div><div>{text("Avviato","Started")}: {formatDateTime(selectedJob.startedAt)} · {text("Fine elaborazione","Execution finished")}: {formatDateTime(selectedJob.completedAt)}</div></>:null}
                     {draft?<div>Shopify GID: {draft.resourceGid}<br/>Theme ID: {draft.themeId}</div>:null}
@@ -4316,11 +4353,11 @@ export default function Index() {
                 <div className="aca-review-history"><h3>{text("Storico","History")}</h3><p>{text("Approvata","Approved")}: {formatDateTime(pubDetail.approvedAt)}{pubDetail.status==="PUBLISHED"?` · ${text("Pubblicata in ACA","Published in ACA")}: ${formatDateTime(pubDetail.date)}`:""}</p>
                   {pubDetail.note?<p>{pubDetail.note}</p>:null}
                   <ManualExceptionHistory issues={reviewItem?.validationIssues??selectedThemeReview?.field.validationIssues} language={language}/>
-                  {selectedThemeReview?.field.revisionHistory?.length?<details className="aca-review-technical"><summary>{text("Versioni precedenti","Previous versions")} ({selectedThemeReview.field.revisionHistory.length})</summary>{[...selectedThemeReview.field.revisionHistory].reverse().map((previous,i)=><div key={i}><p>{statusBadge(previous.status)} · {formatDateTime(previous.publishedAt??previous.reviewedAt??previous.reopenedAt)}</p><ReviewPreview value={previous.value} language={language}/>{previous.reviewNote?<p>{previous.reviewNote}</p>:null}</div>)}</details>:null}
+                  {selectedThemeReview?.field.revisionHistory?.length?<details className="aca-review-technical"><summary>{text("Versioni precedenti","Previous versions")} ({selectedThemeReview.field.revisionHistory.length})</summary>{[...selectedThemeReview.field.revisionHistory].reverse().map((previous,i)=><div key={i}><p>{statusBadge(previous.status)} · {formatDateTime(previous.publishedAt??previous.reviewedAt??previous.reopenedAt)}</p>{previous.sourceChanged&&previous.sourceValue?<><b>{text("Originale precedente","Previous source")}</b><ReviewPreview value={previous.sourceValue} language={language}/></>:null}<ReviewPreview value={previous.value} language={language}/>{previous.reviewNote?<p>{previous.reviewNote}</p>:null}</div>)}</details>:null}
                   <details className="aca-review-technical"><summary>{text("Identificativi tecnici","Technical identifiers")}</summary><p>{pubDetail.resourceId} · {pubDetail.field} · {pubDetail.workId}</p></details>
                 </div>
                 <div className="aca-pz-actions">
-                  {(pubDetail.kind==="STANDARD"?workspaceReady&&!!focusedReviewJob&&canArchive("STANDARD",focusedReviewJob.status)&&reviewItem?.publicationDecision?.decision!=="IN_PROGRESS"&&pubCheck(pubDetail)?.state!=="UNCERTAIN":selectedThemeReview?.draft.status!=="PUBLISHING"&&pubCheck(pubDetail)?.state!=="UNCERTAIN")?<button type="button" className="aca-btn" disabled={!!busyAction} onClick={()=>pubDetail.kind==="STANDARD"?reopenReview():reopenThemeField()}>{text("Riapri in revisione","Reopen for review")}</button>:null}
+                  {(pubDetail.kind==="STANDARD"?workspaceReady&&!!focusedReviewJob&&canArchive("STANDARD",focusedReviewJob.status)&&reviewItem?.publicationDecision?.decision!=="IN_PROGRESS"&&pubCheck(pubDetail)?.state!=="UNCERTAIN":!["PUBLISHING","TRANSLATING"].includes(selectedThemeReview?.draft.status??"")&&pubCheck(pubDetail)?.state!=="UNCERTAIN")?<button type="button" className="aca-btn" disabled={!!busyAction} onClick={()=>pubDetail.kind==="STANDARD"?reopenReview():reopenThemeField()}>{text("Riapri in revisione","Reopen for review")}</button>:null}
                   {pubDetail.status==="PUBLISHED"?<button type="button" className="aca-btn aca-btn-primary" disabled={!!busyAction} onClick={()=>checkPublications([pubDetail])}>{text("Verifica su Shopify","Verify on Shopify")}</button>:null}
                   {pubDetail.status==="APPROVED"&&(pubDetail.claim||pubCheck(pubDetail)?.state==="UNCERTAIN")?<button type="button" className="aca-btn" disabled={!!busyAction} onClick={()=>reconcilePub(pubDetail)}>{text("Verifica e riconcilia","Verify and reconcile")}</button>:null}
                   {batchEligible(pubDetail,pubCheck(pubDetail))?<><button type="button" className="aca-btn" disabled={!!busyAction} onClick={()=>checkPublications([pubDetail])}>{text("Controlla prima di pubblicare","Check before publishing")}</button><button type="button" className="aca-btn aca-btn-primary" disabled={!!busyAction||pubCheck(pubDetail)?.state!=="READY"} onClick={()=>sendPublications([pubDetail])}>{text("Pubblica su Shopify","Publish to Shopify")}</button></>:null}
@@ -4506,11 +4543,12 @@ export default function Index() {
                 {selectedThemeReview.field.discardHistory?.length?<details className="aca-review-technical"><summary>{language==="it"?"Storico scarti":"Discard history"} ({selectedThemeReview.field.discardHistory.length})</summary>{selectedThemeReview.field.discardHistory.map((h,i)=><div key={i}><p>{formatDateTime(h.reopenedAt)} · {h.note??"—"}</p><ReviewPreview value={h.value} language={language}/></div>)}</details>:null}
                 <ManualExceptionHistory issues={selectedThemeReview.field.validationIssues} language={language}/>
                 {Boolean(selectedThemeReview.field.revisionHistory?.length)?<details className="aca-review-technical"><summary>{language==="it"?"Versioni precedenti":"Previous versions"} ({selectedThemeReview.field.revisionHistory?.length??0})</summary>
-                  {[...(selectedThemeReview.field.revisionHistory??[])].reverse().map((previous,index)=><div key={index}><p>{statusBadge(previous.status)} · {formatDateTime(previous.publishedAt??previous.reviewedAt??previous.reopenedAt)}</p><ReviewPreview value={previous.value} language={language}/>{previous.reviewNote?<p>{previous.reviewNote}</p>:null}</div>)}
+                  {[...(selectedThemeReview.field.revisionHistory??[])].reverse().map((previous,index)=><div key={index}><p>{statusBadge(previous.status)} · {formatDateTime(previous.publishedAt??previous.reviewedAt??previous.reopenedAt)}</p>{previous.sourceChanged&&previous.sourceValue?<><b>{text("Originale precedente","Previous source")}</b><ReviewPreview value={previous.sourceValue} language={language}/></>:null}<ReviewPreview value={previous.value} language={language}/>{previous.reviewNote?<p>{previous.reviewNote}</p>:null}</div>)}
                 </details>:null}
                 <p className="aca-muted-small">{language==="it"?"Approvazione e pubblicazione rimangono separate.":"Approval and publication remain separate."}</p>
                 {["APPROVED","PUBLISHED","DISCARDED","REJECTED"].includes(selectedThemeReview.field.itemStatus??"")&&Boolean(selectedThemeReview.field.translatedValue)&&selectedThemeReview.draft.status!=="PUBLISHING"&&selectedThemeReview.field.sourceValue?<div className="aca-actions"><ActionButton label={language==="it"?"Riapri campo tema":"Reopen theme field"} actionKey="reopen-theme-field" busyAction={busyAction} onClick={()=>reopenThemeField()}/></div>:null}
-                {themeEditable&&Boolean(selectedThemeReview.field.revisionHistory?.length)&&selectedThemeReview.field.itemStatus==="NEEDS_REVIEW"?<div className="aca-actions"><ActionButton label={language==="it"?"Annulla nuova revisione":"Cancel revision"} actionKey="reopen-theme-field" busyAction={busyAction} onClick={()=>reopenThemeField(true)}/></div>:null}
+                {themeEditable&&selectedThemeReview.field.sourceChangedOnReopen?<div className="aca-13c2-batch" role="status">{text("Originale aggiornato da Shopify. La traduzione precedente è conservata come proposta: verifica significato, glossario e variabili prima di approvarla.","Original refreshed from Shopify. Previous translation retained as a proposal; verify meaning, glossary and variables before approval.")}</div>:null}
+                {themeEditable&&Boolean(selectedThemeReview.field.revisionHistory?.length)&&!selectedThemeReview.field.revisionHistory?.at(-1)?.sourceChanged&&selectedThemeReview.field.itemStatus==="NEEDS_REVIEW"?<div className="aca-actions"><ActionButton label={language==="it"?"Annulla nuova revisione":"Cancel revision"} actionKey="reopen-theme-field" busyAction={busyAction} onClick={()=>reopenThemeField(true)}/></div>:null}
                 {workspaceReady&&!selectedThemeReview.field.revisionHistory?.length&&editor.value===initialReviewValue&&!guideDraftDirty&&!guideDecisions.length&&canDiscard("THEME",selectedThemeReview.draft.status,selectedThemeReview.field)?<div className="aca-actions"><ActionButton label={language==="it"?"Scarta proposta":"Discard proposal"} actionKey="reject-item" busyAction={busyAction} destructive onClick={()=>discardProposal("THEME",selectedThemeReview.draft.id,selectedThemeReview.field.key,editor.note.trim()||undefined)}/></div>:null}
                 {["DISCARDED","REJECTED"].includes(selectedThemeReview.field.itemStatus??"")?<InfoCallout tone="green">{language==="it"?"Proposta scartata, conservata nello storico.":"Discarded proposal retained in history."}{selectedThemeReview.field.reviewedAt?` · ${formatDateTime(selectedThemeReview.field.reviewedAt)}`:""}{selectedThemeReview.field.discardNote?` · ${selectedThemeReview.field.discardNote}`:""}</InfoCallout>:null}
                 {themeEditable ? <div className="aca-review-actionbar">

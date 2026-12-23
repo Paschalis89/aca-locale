@@ -77,6 +77,24 @@ ${JSON.stringify(proof)}`).digest('hex');
       expect(x.field()).toMatchObject({itemStatus:'APPROVED',reviewNote:'New note'});
     }finally{if(previous===undefined)delete process.env.SHOPIFY_API_SECRET;else process.env.SHOPIFY_API_SECRET=previous;}
   });
+  it('refreshes genuinely changed approved source with signed proof while keeping prior approval and AI historical',async()=>{
+    const previous=process.env.SHOPIFY_API_SECRET;process.env.SHOPIFY_API_SECRET=secret;
+    try{
+      const report={revision:'r1',reviewedAt:'2026-12-23T09:00:00Z',issues:[]};
+      const x=setup({...saved,itemStatus:'APPROVED',publishedAt:undefined,reviewRevision:'r1',aiReview:report});
+      const proof={kind:'THEME',workId:id,field:'title',gid:x.current().resourceGid,key:'title',originalDigest:saved.digest,digest:'new-digest',originalSourceValue:source,sourceValue:'Ceramiche della Costiera',sourceLocale:'it',targetLocale:'en',targetDigest:null,targetOutdated:false,revision:'r1'};
+      const timestamp=String(Date.now()),signature=createHmac('sha256',secret).update(`reopen-discarded\n${timestamp}\n${shop}\n${JSON.stringify(proof)}`).digest('hex');
+      await expect(x.service.review(shop,id,'title','REOPEN',undefined,'r1',undefined,'qa',undefined,proof,timestamp,'f'.repeat(64))).rejects.toBeInstanceOf(ForbiddenException);
+      const result=await x.service.review(shop,id,'title','REOPEN',undefined,'r1',undefined,'qa',undefined,proof,timestamp,signature);
+      expect(result).toMatchObject({sourceChanged:true,published:false});
+      expect(x.field()).toMatchObject({sourceValue:proof.sourceValue,digest:proof.digest,itemStatus:'NEEDS_REVIEW',translatedValue:old,sourceChangedOnReopen:true,aiReview:report,
+        revisionHistory:[{sourceValue:source,value:old,sourceChanged:true,aiReview:report}]});
+      expect(x.field().validationPassed).toBeUndefined();
+      expect(x.field().reviewRevision).not.toBe(report.revision);
+      await expect(x.service.review(shop,id,'title','CANCEL_REVISION',undefined,x.field().reviewRevision)).rejects.toBeInstanceOf(ConflictException);
+      expect(x.providers.getProvider).not.toHaveBeenCalled();
+    }finally{if(previous===undefined)delete process.env.SHOPIFY_API_SECRET;else process.env.SHOPIFY_API_SECRET=previous;}
+  });
   it('keeps the paid report current when reopening identical text; preserves old observations as history after editing',async()=>{
     const report={revision:'r1',reviewedAt:'2026-12-23T09:00:00Z',issues:[{code:'STYLE',message:'Osservazione salvata'}]};
     const x=setup({...saved,reviewRevision:'r1',aiReview:report} as any);

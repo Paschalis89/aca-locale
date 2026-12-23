@@ -19,7 +19,7 @@ export class ThemeAiReviewService {
   constructor(private readonly prisma:PrismaService, private readonly glossary:GlossaryService,
     private readonly validator:TranslationValidatorService, private readonly reviewer:AiTranslationReviewerService) {}
 
-  async run(shopDomain:string,id:string,input:{key?:unknown;revision?:unknown;confirm?:unknown;automatic?:unknown;onOpen?:unknown}) {
+  async run(shopDomain:string,id:string,input:{key?:unknown;revision?:unknown;confirm?:unknown;automatic?:unknown;onOpen?:unknown}, batchId?:string) {
     const automatic=input?.automatic===true;
     if((!automatic&&input?.confirm!==true)||typeof input.key!=='string'||input.key.length>300||
       (input.revision!==null&&typeof input.revision!=='string')) throw new BadRequestException('Explicit AI review confirmation and current revision required.');
@@ -31,7 +31,10 @@ export class ThemeAiReviewService {
     if(!provider||!['OPENAI','ANTHROPIC','GOOGLE'].includes(provider)||!model)throw new BadRequestException('Configure a supported AI review provider and model first.');
     const draft=await this.prisma.themeTranslationDraft.findFirst({where:{id,shopId:shop.id}});
     if(!draft||!Array.isArray(draft.selectedFields))throw new NotFoundException('Draft unavailable.');
-    if(!idle.includes(draft.status))throw new ConflictException('Draft is busy.');
+    if(!idle.includes(draft.status)){
+      const owner=batchId&&automatic&&draft.status==='TRANSLATING'?await this.prisma.themeManualBatch.findFirst({where:{id:batchId,draftId:id,state:'RUNNING',phase:'AI_REVIEW',currentKey:input.key}}):null;
+      if(!owner)throw new ConflictException('Draft is busy.');
+    }
     const archive=await this.prisma.translationWorkspaceEvent.findFirst({where:{shopId:shop.id,kind:'THEME',workId:id,action:{in:['ARCHIVE','RESTORE']}},orderBy:{id:'desc'}});
     if(archive?.action==='ARCHIVE')throw new ConflictException('Restore the archived draft first.');
     const fields=draft.selectedFields as unknown as Field[];

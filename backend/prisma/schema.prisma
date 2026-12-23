@@ -304,8 +304,8 @@ model TranslationState {
 }
 
 /**
- * R4.7B - An inert, shop-scoped selection snapshot.
- * This is intentionally NOT a TranslationJob and has no BullMQ execution path.
+ * Shop-scoped theme selection snapshot.
+ * This is not a standard TranslationJob; manual batches use a separate durable queue.
  * Digests are snapshots only; re-read LIVE Shopify before any future execution.
  */
 model ThemeTranslationDraft {
@@ -323,8 +323,33 @@ model ThemeTranslationDraft {
 
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
 
+  manualBatch ThemeManualBatch?
+
   @@unique([shopId, targetLocale, resourceGid])
   @@index([shopId, themeId, createdAt])
+}
+
+/// Latest explicitly authorized manual batch; no publication side effects.
+model ThemeManualBatch {
+  id String @id
+  draftId String @unique
+  state String
+  plan Json
+  total Int
+  completed Int @default(0)
+  estimatedCharacters Int
+  billedCharacters Int @default(0)
+  quotaUsed BigInt
+  quotaLimit BigInt
+  pauseRequested Boolean @default(false)
+  currentKey String?
+  phase String?
+  errorCode String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  finishedAt DateTime?
+  draft ThemeTranslationDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  @@index([state, updatedAt])
 }
 
 model TranslationJob {

@@ -24,6 +24,10 @@ export class DeepLQuotaExceededError extends BadGatewayException {
   constructor(){super('DEEPL_QUOTA_EXCEEDED: quota DeepL reached. Translation requires available quota or explicit fallback.');}
 }
 
+export class DeepLRateLimitError extends BadGatewayException {
+  constructor(){super('DEEPL_RATE_LIMIT: too many requests. Wait before retrying.');}
+}
+
 @Injectable()
 export class DeepLTranslationService {
   constructor(private readonly aiRegistry: AiRegistryService) {}
@@ -100,6 +104,7 @@ export class DeepLTranslationService {
 
       if (!response.ok) {
         if(response.status===456) throw new DeepLQuotaExceededError();
+        if(response.status===429) throw new DeepLRateLimitError();
         throw new BadGatewayException(
           data.message ??
             data.code ??

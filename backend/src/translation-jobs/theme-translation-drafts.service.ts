@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { parseThemeResourceId, themeCategory } from './theme-resource-identity.js';
+import { manualBatchPublicSelect } from './theme-manual-batch.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { CreateThemeTranslationDraftDto } from './dto/create-theme-translation-draft.dto.js';
@@ -90,7 +91,7 @@ export class ThemeTranslationDraftsService {
   async get(shopDomain: string, id: string) {
     const shop = await this.prisma.shop.findUnique({ where: { shopifyDomain: shopDomain }, select: { id: true } });
     if (!shop) throw new NotFoundException('Shop not registered.');
-    const draft = await this.prisma.themeTranslationDraft.findFirst({ where: { shopId: shop.id, id } });
+    const draft = await this.prisma.themeTranslationDraft.findFirst({ where: { shopId: shop.id, id }, include:{manualBatch:{select:manualBatchPublicSelect}} });
     if (!draft) throw new NotFoundException('Draft not found.');
     return draft;
   }
@@ -130,7 +131,7 @@ export class ThemeTranslationDraftsService {
       distinct: ['workId'], select: { workId: true },
     });
     const select = { id: true, themeId: true, resourceGid: true, resourceType: true,
-      sourceLocale: true, targetLocale: true, selectedFields: true, status: true, createdAt: true } as const;
+      sourceLocale: true, targetLocale: true, selectedFields: true, status: true, createdAt: true, manualBatch:{select:manualBatchPublicSelect} } as const;
     const recent = await this.prisma.themeTranslationDraft.findMany({
       where: { shopId: shop.id }, select,
       orderBy: { createdAt: 'desc' }, take: 1000,

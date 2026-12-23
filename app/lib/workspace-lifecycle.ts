@@ -48,6 +48,7 @@ export function workspaceErrorMessage(message:string, italian:boolean) {
     "Fresh Shopify source verification required.":"Verifica Shopify mancante o scaduta. Ricarica e riprova.",
     "The live translation changed. Rescan before reopening.":"La traduzione su Shopify è cambiata. Esegui una nuova scansione.",
     "Discarded proposal no longer matches Shopify. Rescan before reopening.":"La proposta scartata non corrisponde più a Shopify. Esegui una scansione.",
+    "Shopify source is unavailable, excluded or ambiguous. No proposal was changed.":"La sorgente Shopify non è disponibile, è esclusa o ambigua. Nessuna modifica alla proposta.",
     "Shopify source changed. Rescan before reopening.":"La sorgente Shopify è cambiata. Esegui una scansione.",
     "Restore the archived draft first.":"Ripristina prima il lavoro dall’archivio.",
     "Discarded field changed or unavailable.":"Il campo scartato è cambiato o non è più disponibile.",
