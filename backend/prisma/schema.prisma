@@ -64,6 +64,7 @@ enum TranslationUsageStage {
   TRANSLATION
   AI_REVIEW
   GLOSSARY_PREVIEW
+  SEO_OPTIMIZATION
 }
 
 enum GlossaryRuleType {
@@ -129,6 +130,7 @@ model Shop {
   approvalDecisions AutomationApprovalDecision[]
   publicationDecisions AutomationPublicationDecision[]
   workspaceEvents TranslationWorkspaceEvent[]
+  seoAnalyses SeoOptimizationAnalysis[]
 
   @@index([status])
 }
@@ -298,6 +300,7 @@ model TranslationState {
   updatedAt DateTime @updatedAt
 
   field TranslationField @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  seoAnalyses SeoOptimizationAnalysis[]
 
   @@unique([fieldId, targetLocale])
   @@index([targetLocale, status])
@@ -827,4 +830,24 @@ model ThemeAutomationAttempt {
   run AutomationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
   @@unique([runId, resourceGid, fieldKey])
   @@index([shopId, targetLocale, createdAt])
+}
+
+
+// Immutable SEO advisor attempts; suggestions are never a publication or job.
+model SeoOptimizationAnalysis {
+  id String @id @default(cuid())
+  shopId String
+  stateId String
+  fingerprint String
+  provider String
+  model String
+  status String
+  usageEventId String @unique
+  report Json?
+  createdAt DateTime @default(now())
+  finishedAt DateTime?
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  state TranslationState @relation(fields: [stateId], references: [id], onDelete: Cascade)
+  @@index([shopId, stateId, createdAt])
+  @@index([shopId, createdAt])
 }

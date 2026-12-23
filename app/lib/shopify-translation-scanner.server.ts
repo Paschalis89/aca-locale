@@ -137,7 +137,7 @@ export async function fetchAllTranslationResources(
   return resources;
 }
 /** Fetch only the explicitly requested resource; no pagination or broad scan. */
-export async function fetchSingleProductTranslationResource(
+export async function fetchSingleTranslationResource(
   admin: any, resourceId: string, targetLocale: string,
 ) {
   const response = await admin.graphql(`#graphql
@@ -155,8 +155,10 @@ export async function fetchSingleProductTranslationResource(
   const result = await response.json() as any;
   if (result.errors) throw new Error(JSON.stringify(result.errors));
   const resource = result.data?.translatableResource;
-  if (!resource || resource.resourceId !== resourceId) {
-    throw new Error('Product not found or not accessible as a translatable resource.');
+  if (!response.ok || !resource || resource.resourceId !== resourceId || !Array.isArray(resource.translatableContent) || !Array.isArray(resource.translations)) {
+    throw new Error('Resource not found or not accessible as a translatable resource.');
   }
   return resource;
 }
+
+export const fetchSingleProductTranslationResource = fetchSingleTranslationResource;

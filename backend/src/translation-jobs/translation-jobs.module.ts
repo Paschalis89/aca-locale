@@ -30,6 +30,8 @@ import { AutomaticApprovalService } from './automatic-approval.service.js';
 import { WorkspaceLifecycleController } from './workspace-lifecycle.controller.js';
 import { WorkspaceLifecycleService } from './workspace-lifecycle.service.js';
 
+import { SeoAdvisorController } from "./seo-advisor.controller.js";
+import { SeoAdvisorService } from "./seo-advisor.service.js";
 import { SeoStudioController } from "./seo-studio.controller.js";
 import { SeoStudioService } from "./seo-studio.service.js";
 
@@ -44,9 +46,9 @@ import { SeoStudioService } from "./seo-studio.service.js";
     TranslationPublicationModule,
   ],
 
-  controllers: [TranslationJobsController, ThemeTranslationDraftsController, WorkspaceLifecycleController, SeoStudioController],
+  controllers: [TranslationJobsController, ThemeTranslationDraftsController, WorkspaceLifecycleController, SeoStudioController, SeoAdvisorController],
 
-  providers: [ThemeManualBatchService, TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, AutomationPolicyService, ThemeAutomationService, AutomaticApprovalService, ThemeTranslationDraftsService, ThemeDraftTranslationService, ThemeAiReviewService, WorkspaceLifecycleService, SeoStudioService],
+  providers: [ThemeManualBatchService, TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, AutomationPolicyService, ThemeAutomationService, AutomaticApprovalService, ThemeTranslationDraftsService, ThemeDraftTranslationService, ThemeAiReviewService, WorkspaceLifecycleService, SeoStudioService, SeoAdvisorService],
 
   exports: [TranslationJobsService, TranslationQueueService],
 })

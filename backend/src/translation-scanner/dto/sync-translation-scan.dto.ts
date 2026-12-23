@@ -159,7 +159,7 @@ export class SyncTranslationScanDto {
   @IsDateString()
   scanStartedAt?: string;
 
-  @ApiPropertyOptional({ description: 'Exact Shopify Product GID for a single-resource scan. Never combine with completeScan=true.' })
+  @ApiPropertyOptional({ description: 'Exact supported Shopify resource GID for a single-resource scan. Never combine with completeScan=true.' })
   @IsOptional()
   @IsString()
   scopedResourceId?: string;

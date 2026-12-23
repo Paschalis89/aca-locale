@@ -39,6 +39,8 @@ import { formatUsageUsd, formatKnownUsageCost, usageHasUnpricedCosts } from "../
 import { catalogPrice, observedModelCost, type ModelObservation } from "../lib/catalog-pricing";
 import { pricingRowsFromRules, rulesFromPricingRows, type PricingEditorRow } from "../lib/usage-pricing-editor";
 import { qualitySnapshot } from "../lib/translation-quality";
+import { SeoResourceScan } from "../lib/seo-resource-scan";
+import {isSeoScanResource,matchesSeoScan,type SeoScanTarget,type SeoScanResult} from "../lib/seo-resource-scope";
 import { SeoStudio } from "../lib/seo-studio";
 import { summarizeLocalization, type ShopifyMarketSnapshot, type ShopifyLocaleSnapshot } from "../lib/market-localization";
 import { normalizeProductId } from "../lib/product-scan-scope";
@@ -545,6 +547,9 @@ export default function Index() {
   const [keywordPending,setKeywordPending]=useState<"local"|"ai"|null>(null);
   const keywordRequest=useRef(false);
   const [marketView,setMarketView]=useState<"markets"|"languages">("markets");
+  const [seoScanTarget,setSeoScanTarget]=useState<SeoScanTarget|null>(null);
+  const [seoScanResult,setSeoScanResult]=useState<SeoScanResult|null>(null);
+  const [seoScanError,setSeoScanError]=useState(false);
   const [scannerMode,setScannerMode]=useState<"STORE"|"THEME">("STORE");
   const [settingsView,setSettingsView]=useState<"general"|"theme-diagnostics">("general");
   const [settingsSection,setSettingsSection]=useState<"general"|"translation"|"safety"|"providers"|"themes">("general");
@@ -874,6 +879,35 @@ export default function Index() {
     return data;
   };
 
+  const openSeoScan = async (target?:SeoScanTarget) => {
+    if(storeMutation.current||busyAction)return;
+    if(!target){setSeoScanTarget(null);setScannerMode("STORE");setActiveTab("scanner");return;}
+    if(!isSeoScanResource(target.resourceType,target.gid))return;
+    storeMutation.current=true;setBusyAction("scan-seo-resource");
+    setSeoScanTarget(target);setSeoScanResult(null);setSeoScanError(false);
+    setScannerMode("STORE");setActiveTab("scanner");
+    try{
+      const data=await apiCall("/api/shopify/seo-resource-scan",{method:"POST",body:JSON.stringify(target)},false);
+      if(!matchesSeoScan(target,data))throw Error("Invalid exact resource result");
+      setSeoScanResult(data);
+    }catch{setSeoScanError(true);}
+    finally{storeMutation.current=false;setBusyAction(null);}
+  };
+  const createSeoScanJob=async(maxItems:number)=>{
+    const target=seoScanTarget;
+    if(!target||!matchesSeoScan(target,seoScanResult)||!standardResourceTypes.includes(target.resourceType)||target.resourceType==="METAOBJECT"||!Number.isInteger(maxItems)||maxItems<1||maxItems>500||storeMutation.current||busyAction)return;
+    storeMutation.current=true;
+    try{
+      if(!await askProjectConfirmation(text("Crea lavoro per la risorsa","Create resource job"),text("Verranno accodati soltanto i campi idonei di questa risorsa. Nessuna pubblicazione.","Only eligible fields of this resource will be queued. No publishing."),text("Crea lavoro","Create job")))return;
+      setBusyAction("create-seo-scoped-job");
+      const data=await apiCall("/api/backend/translation-jobs",{method:"POST",body:JSON.stringify({targetLocale:target.locale,resourceTypes:[target.resourceType],shopifyResourceIds:[target.gid],maxItems})});
+      if(typeof data?.id!=="string"||!Number.isInteger(data.totalItems)||data.totalItems<1||data.totalItems>maxItems)throw Error("Unexpected job response");
+      setShowCreateJob(false);setSelectedThemeDraftId(null);setSelectedJobId(data.id);setArchiveFilter("ALL");jobListExternalRef.current=true;setJobSearch(data.id);setJobLocaleFilter("ALL");setJobStatusFilter("ALL");setJobOriginFilter("ALL");setJobsPage(1);setActiveTab("jobs");
+      await loadJobs(false);await loadJobDetail(data.id);
+    }catch{shopify.toast.show(text("Operazione non completata. Controlla Lavori prima di riprovare.","Operation incomplete. Check Jobs before retrying."),{isError:true});}
+    finally{storeMutation.current=false;setBusyAction(null);}
+  };
+
   const copyDebugJson = async () => {
     if(lastResult===null) return;
     const json=JSON.stringify(lastResult,null,2);
@@ -904,7 +938,7 @@ export default function Index() {
   }).toString();
   const scanKey = availabilityKey(scannerResourceType,scannerLocale);
   useEffect(()=>{
-    if(activeTab!=="scanner"||scannerMode!=="STORE")return;
+    if(activeTab!=="scanner"||scannerMode!=="STORE"||seoScanTarget)return;
     setScanSnapshotReady(false);setScanSnapshotError(false);
     let cancelled=false;
     void apiCall("/api/shopify/scan-snapshot?kind=STORE",{},false).then(data=>{
@@ -917,11 +951,11 @@ export default function Index() {
       }
     }).catch(()=>{if(!cancelled)setScanSnapshotError(true)}).finally(()=>{if(!cancelled)setScanSnapshotReady(true)});
     return ()=>{cancelled=true};
-  },[activeTab,scannerMode]);
+  },[activeTab,scannerMode,seoScanTarget]);
   const showingScan = scannerResult?.scopeKey===scanKey;
   const jobKey = !standardResourceTypes.includes(resourceType) || !targetLocale || (targetedProductScan && (!singleGid || resourceType!=="PRODUCT" || targetLocale!==scannerLocale))
     ? null : availabilityKey(resourceType,targetLocale);
-  const scanAvailability = useAvailability(activeTab==="scanner" && scannerMode==="STORE" && showingScan ? scanKey : null,apiCall);
+  const scanAvailability = useAvailability(activeTab==="scanner" && scannerMode==="STORE" && !seoScanTarget && showingScan ? scanKey : null,apiCall);
   const jobAvailability = useAvailability(activeTab==="jobs" && showCreateJob ? jobKey : null,apiCall);
   const availableForJob = jobAvailability.report?.counts.available;
   const nextJobSize = plannedJobSize(availableForJob, batchMode, maxItems);
@@ -3430,7 +3464,8 @@ export default function Index() {
           inventoryBusy={shopifyThemesLoading||scannerLocalesLoading} inventoryError={shopifyThemesError??scannerLocalesError??(shopifyThemes?.access==="SCOPE_REQUIRED"?(language==="it"?"Autorizza read_themes su Shopify.":"Authorize read_themes in Shopify."):null)}
           onReload={()=>{void loadShopifyThemeInventory();void loadScannerLocales();}}
           onOpenDraft={(id,key)=>openThemeWork(id,key)}/></div>
-        {activeTab === "scanner" && scannerMode==="STORE" ? (
+        {activeTab==="scanner"&&scannerMode==="STORE"&&seoScanTarget&&<SeoResourceScan key={JSON.stringify([seoScanTarget.gid,seoScanTarget.locale])} target={seoScanTarget} result={seoScanResult} busy={!!busyAction} error={seoScanError} it={language==="it"} read={apiCall} retry={()=>void openSeoScan(seoScanTarget)} back={()=>void openSeoScan()} seo={()=>setActiveTab("seo")} openClaim={openPlannerClaim} create={createSeoScanJob}/>}
+        {activeTab === "scanner" && scannerMode==="STORE" ? (seoScanTarget?null:(
           <section className="aca-store-content-studio">
             <div className="aca-sc-config">
               <header className="aca-sc-config-heading"><h2>{language==="it"?"Scansiona i contenuti Shopify":"Scan Shopify content"}</h2><small>{language==="it"?"Seleziona cosa vuoi controllare e in quale lingua.":"Choose what to check and in which language."}</small></header>
@@ -3488,7 +3523,7 @@ export default function Index() {
               </details>
             </>}
           </section>
-        ):null}
+        )):null}
 
         {activeTab==="settings"&&settingsView==="theme-diagnostics"&&<section className="aca-ts-card aca-ts-developer-tools">
           <header className="aca-ts-head"><div><h2>{language==="it"?"Diagnostica sviluppatore":"Developer diagnostics"}</h2><p>{language==="it"?"Controlli Shopify in sola lettura, separati dal flusso di traduzione.":"Read-only Shopify checks, separate from the translation workflow."}</p></div><button type="button" className="aca-btn" onClick={()=>{setScannerMode("THEME");setActiveTab("scanner");}}>{language==="it"?"Torna alle traduzioni":"Back to translations"}</button></header>
@@ -3853,7 +3888,7 @@ export default function Index() {
         ) : null}
 
         {activeTab === "seo" ? (
-          <SeoStudio language={language} read={apiCall} onScan={()=>{setScannerMode("STORE");setActiveTab("scanner");}} onReview={openStandardReview}/>
+          <SeoStudio language={language} read={apiCall} onScan={target=>void openSeoScan(target)} confirm={askProjectConfirmation} onReview={openStandardReview}/>
         ) : null}
 
         {activeTab === "operations" ? <><OperationsStudio language={language} snapshot={operations} loading={operationsLoading} error={operationsError} refresh={()=>void loadOperations()}
@@ -5180,7 +5215,7 @@ export default function Index() {
                     </tr></thead>
                     <tbody>{(usageSummary.byStage ?? []).map((row) => (
                       <tr key={row.stage}>
-                        <td style={tableBodyCellStyle}>{row.stage === "TRANSLATION" ? (language === "it" ? "Traduzione" : "Translation") : row.stage === "AI_REVIEW" ? (language === "it" ? "Revisione IA" : "AI review") : row.stage==="GLOSSARY_PREVIEW"?uiTranslate("Glossary test",language):row.stage}</td>
+                        <td style={tableBodyCellStyle}>{row.stage === "TRANSLATION" ? (language === "it" ? "Traduzione" : "Translation") : row.stage === "AI_REVIEW" ? (language === "it" ? "Revisione IA" : "AI review") : row.stage==="SEO_OPTIMIZATION"?text("Ottimizzazione SEO IA","AI SEO optimization"):row.stage==="GLOSSARY_PREVIEW"?uiTranslate("Glossary test",language):row.stage}</td>
                         <td style={tableBodyCellStyle}>{row.events}</td>
                         <td style={tableBodyCellStyle}>{row.billedCharacters.toLocaleString()}</td>
                         <td style={tableBodyCellStyle}>{row.inputTokens.toLocaleString()}</td>
@@ -5602,7 +5637,7 @@ export default function Index() {
                     <table className="aca-pricing-table"><thead><tr><th><UiText value="Time (UTC)" /></th><th><UiText value="Provider" /></th><th><UiText value="Model" /></th><th><UiText value="Stage" /></th><th><UiText value="Category" /></th><th><UiText value="Fallback" /></th></tr></thead><tbody>
                       {(aiBudget.recentFailures ?? []).map((entry) => <tr key={entry.id}>
                         <td>{new Date(entry.createdAt).toLocaleString("en-GB", { timeZone: "UTC" })}</td>
-                        <td>{entry.provider}</td><td>{entry.model ?? "—"}</td><td>{entry.stage==="GLOSSARY_PREVIEW"?uiTranslate("Glossary test",language):entry.stage}</td><td>{entry.category}</td><td>{entry.fallback ? (language === "it" ? "Sì" : "Yes") : "No"}</td>
+                        <td>{entry.provider}</td><td>{entry.model ?? "—"}</td><td>{entry.stage==="SEO_OPTIMIZATION"?text("Ottimizzazione SEO IA","AI SEO optimization"):entry.stage==="GLOSSARY_PREVIEW"?uiTranslate("Glossary test",language):entry.stage}</td><td>{entry.category}</td><td>{entry.fallback ? (language === "it" ? "Sì" : "Yes") : "No"}</td>
                       </tr>)}
                     </tbody></table>
                     {!aiBudget.recentFailures?.length ? <p className="aca-muted-small"><UiText value="No recorded provider failures this month." /></p> : null}
@@ -6073,8 +6108,8 @@ function ModelCostTable({rows,rules,language}:{rows:ModelObservation[];rules:unk
   const scoped=rows.filter(r=>filter==="ALL"||r.stage===filter);
   const fmt=(n:number|null)=>n===null?"—":moneyEstimate(n,language);
   const num=(n:number|null)=>n===null?"—":Math.round(n).toLocaleString(language);
-  return <div className="aca-column-stack"><div className="aca-actions"><select aria-label={it?"Tipo operazione":"Operation"} value={filter} onChange={e=>setFilter(e.target.value)}><option value="ALL">{it?"Tutte le operazioni":"All operations"}</option><option value="TRANSLATION">{it?"Traduzioni":"Translations"}</option><option value="AI_REVIEW">{it?"Revisioni IA":"AI reviews"}</option><option value="GLOSSARY_PREVIEW">{it?"Test glossario e keyword":"Glossary & keyword tests"}</option></select><label>{it?"Simula chiamate":"Forecast calls"} <input aria-label={it?"Numero di chiamate":"Number of calls"} type="number" min={1} max={100000} value={calls} onChange={e=>setCalls(Math.max(1,Math.min(100000,Math.floor(Number(e.target.value)||1))))}/></label></div>
-    <div className="aca-13c5-model-table"><table><thead><tr>{(it?["Modello / operazione","Campioni noti / riuscite","Token medi IN / OUT","Caratteri medi","Costo medio storico*","Stima attuale / chiamata","Previsione lotto"]:["Model / operation","Known samples / success","Mean IN / OUT tokens","Mean characters","Historical mean cost*","Current estimate / call","Batch forecast"]).map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{scoped.map(r=>{const estimate=observedModelCost(r,rules);return <tr key={JSON.stringify([r.provider,r.model,r.stage])}><td><strong>{r.provider} {r.model??""}</strong><small style={{display:"block"}}>{r.stage==="TRANSLATION"?(it?"Traduzione":"Translation"):r.stage==="AI_REVIEW"?(it?"Revisione IA":"AI review"):(it?"Test glossario/keyword":"Glossary/keyword test")}</small></td><td>{r.samples} / {r.successes}<small style={{display:"block"}}>{r.calls} {it?"chiamate":"calls"}</small></td><td>{num(r.meanInput)} / {num(r.meanOutput)}</td><td>{num(r.meanCharacters)}</td><td>{fmt(r.historicalMeanUsd)}<small style={{display:"block"}}>{r.pricedSamples} {it?"prezzati":"priced"}</small></td><td>{fmt(estimate)}</td><td>{fmt(estimate===null?null:estimate*calls)}</td></tr>})}</tbody></table></div>
+  return <div className="aca-column-stack"><div className="aca-actions"><select aria-label={it?"Tipo operazione":"Operation"} value={filter} onChange={e=>setFilter(e.target.value)}><option value="ALL">{it?"Tutte le operazioni":"All operations"}</option><option value="TRANSLATION">{it?"Traduzioni":"Translations"}</option><option value="AI_REVIEW">{it?"Revisioni IA":"AI reviews"}</option><option value="GLOSSARY_PREVIEW">{it?"Test glossario e keyword":"Glossary & keyword tests"}</option><option value="SEO_OPTIMIZATION">{it?"Ottimizzazione SEO IA":"AI SEO optimization"}</option></select><label>{it?"Simula chiamate":"Forecast calls"} <input aria-label={it?"Numero di chiamate":"Number of calls"} type="number" min={1} max={100000} value={calls} onChange={e=>setCalls(Math.max(1,Math.min(100000,Math.floor(Number(e.target.value)||1))))}/></label></div>
+    <div className="aca-13c5-model-table"><table><thead><tr>{(it?["Modello / operazione","Campioni noti / riuscite","Token medi IN / OUT","Caratteri medi","Costo medio storico*","Stima attuale / chiamata","Previsione lotto"]:["Model / operation","Known samples / success","Mean IN / OUT tokens","Mean characters","Historical mean cost*","Current estimate / call","Batch forecast"]).map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{scoped.map(r=>{const estimate=observedModelCost(r,rules);return <tr key={JSON.stringify([r.provider,r.model,r.stage])}><td><strong>{r.provider} {r.model??""}</strong><small style={{display:"block"}}>{r.stage==="TRANSLATION"?(it?"Traduzione":"Translation"):r.stage==="AI_REVIEW"?(it?"Revisione IA":"AI review"):r.stage==="SEO_OPTIMIZATION"?(it?"Ottimizzazione SEO IA":"AI SEO optimization"):(it?"Test glossario/keyword":"Glossary/keyword test")}</small></td><td>{r.samples} / {r.successes}<small style={{display:"block"}}>{r.calls} {it?"chiamate":"calls"}</small></td><td>{num(r.meanInput)} / {num(r.meanOutput)}</td><td>{num(r.meanCharacters)}</td><td>{fmt(r.historicalMeanUsd)}<small style={{display:"block"}}>{r.pricedSamples} {it?"prezzati":"priced"}</small></td><td>{fmt(estimate)}</td><td>{fmt(estimate===null?null:estimate*calls)}</td></tr>})}</tbody></table></div>
     {!scoped.length?<p>{it?"Nessun consumo registrato per questa operazione.":"No recorded usage for this operation."}</p>:null}
     <p className="aca-muted-small">{it?"* Stima salvata all’epoca della chiamata (solo campioni prezzati); — = dato o tariffa non reperibile.":"* Estimate saved at call time (priced samples only); — = missing data or rate."}</p></div>;
 }

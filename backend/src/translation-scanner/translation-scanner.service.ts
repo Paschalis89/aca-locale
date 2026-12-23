@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 
 import { PrismaService } from '../database/prisma.service.js';
 
+import { isSeoScanResource } from './seo-resource-scope.js';
 import type { SyncTranslationScanDto } from './dto/sync-translation-scan.dto.js';
 
 import {
@@ -61,10 +62,12 @@ export class TranslationScannerService {
     }
 
     if (scan.scopedResourceId !== undefined) {
-      if (scan.completeScan || scan.resourceType !== 'PRODUCT' ||
-          !/^gid:\/\/shopify\/Product\/[1-9]\d{0,19}$/.test(scan.scopedResourceId) ||
-          scan.resources.length !== 1 || scan.resources[0]?.resourceId !== scan.scopedResourceId) {
-        throw new BadRequestException('Targeted scan must contain exactly one matching PRODUCT and completeScan=false.');
+      if (scan.completeScan !== false || scan.seenResourceIds !== undefined || scan.scanStartedAt !== undefined ||
+          !isSeoScanResource(scan.resourceType, scan.scopedResourceId) ||
+          scan.resources.length !== 1 || scan.resources[0]?.resourceId !== scan.scopedResourceId ||
+          !scan.resources[0].content.length || new Set(scan.resources[0].content.map(f=>f.key)).size!==scan.resources[0].content.length ||
+          scan.resources[0].content.some(f=>f.locale===scan.targetLocale) || scan.resources[0].translations.some(t=>t.locale!==scan.targetLocale)) {
+        throw new BadRequestException('Targeted scan must contain exactly one matching resource and completeScan=false.');
       }
     }
 
@@ -334,7 +337,7 @@ export class TranslationScannerService {
       }, { maxWait: 10000, timeout: 30000 });
     }
 
-    return this.getSummary(shopifyDomain, scan.resourceType, scan.targetLocale);
+    return this.getSummary(shopifyDomain, scan.resourceType, scan.targetLocale, scan.scopedResourceId);
   }
 
   async markResourceDeleted(
@@ -432,6 +435,7 @@ export class TranslationScannerService {
     shopifyDomain: string,
     resourceType: string,
     targetLocale: string,
+    scopedResourceId?: string,
   ) {
     const resourceFilter = {
       shop: {
@@ -440,6 +444,7 @@ export class TranslationScannerService {
 
       resourceType,
       deletedAt: null,
+      ...(scopedResourceId ? {shopifyResourceId:scopedResourceId} : {}),
     };
 
     const resources = await this.prisma.translationResource.count({
