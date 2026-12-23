@@ -1,3 +1,10 @@
+## R4.8A.13C.5.1 — Keyword Studio Polish
+
+- Separate analysis actions, scope information, summary cards, provider cost and the searchable, paginated results table.
+- Reuse the shared ScanLoading indicator during local or consented AI analysis, lock duplicate requests and keep the previous results until completion.
+- Localize failure and rate-limit notices; preserve the existing server limits, confirmation, manual glossary creation and usage accounting.
+- Frontend-only; no schema, backend logic or dependency changes.
+
 ## R4.8A.13C.5 — Measured Model Costs, Targeted Reopening and Keyword Discovery
 
 - Compare measured per-model translation and review usage, forecasts from exact configured tariffs, and historical estimates without additional provider calls.

@@ -8,6 +8,7 @@ import { batchEligible, validPublicationBatch, needsPublicationAttention, PUBLIC
 import { protectedEditAllowed, reviewTextSpans, type ReviewGlossaryMark } from "../lib/review-glossary-display";
 import "../lib/jobs-workspace.css";
 import {ScanLoading} from "../lib/scan-loading";
+import {KeywordStudio,keywordFailureMessage,type KeywordRow,type KeywordReport} from "../lib/keyword-studio";
 import { StoreContentResults } from "../lib/store-content-studio";
 import { WorkspaceNavigation, WorkspaceHeading, type ContextAction } from "../lib/workspace-navigation";
 import { currentWorkspacePage, type WorkspacePage } from "../lib/workspace-navigation-domain";
@@ -392,8 +393,6 @@ type GlossaryEntry = {
   updatedAt: string;
 };
 
-type KeywordRow={term:string;occurrences:number;fields:number;reason?:string};
-type KeywordReport={sourceLocale:string;storeFields:number;totalStoreFields:number;themeFields:number;themeDrafts:number;observedAt:string;candidates:KeywordRow[];recommendations?:KeywordRow[];provider?:string|null;model?:string|null;usageRecorded?:boolean;validResponse?:boolean;estimatedCostUsd?:number|null};
 type GlossaryData = {
   id: string;
   name: string;
@@ -541,6 +540,8 @@ export default function Index() {
   const [keywordPage,setKeywordPage]=useState(1);
   const [keywordRecommendationsOnly,setKeywordRecommendationsOnly]=useState(false);
   const [keywordError,setKeywordError]=useState<string|null>(null);
+  const [keywordPending,setKeywordPending]=useState<"local"|"ai"|null>(null);
+  const keywordRequest=useRef(false);
   const [marketView,setMarketView]=useState<"markets"|"languages">("markets");
   const [scannerMode,setScannerMode]=useState<"STORE"|"THEME">("STORE");
   const [settingsView,setSettingsView]=useState<"general"|"theme-diagnostics">("general");
@@ -2791,17 +2792,28 @@ export default function Index() {
   };
 
   const loadKeywordReport=async (withAi=false)=>{
-    if(withAi&&!(await askProjectConfirmation(text("Analizza keyword con IA","Analyze keywords with AI"),
-      text("Una richiesta al modello di revisione configurato può avere un costo. Verranno inviati solo termini e frequenze del campione locale. Nessuna regola verrà salvata automaticamente.","One request to the configured review model can incur costs. Only terms and counts from the local sample are sent. No rule is saved automatically."),
-      text("Analizza con IA","Analyze with AI"))))return;
-    setKeywordError(null);
-    await runAction("keyword-intelligence",async()=>{
-      try{
-        const data=await apiCall("/api/backend/glossary/keywords",withAi?{method:"POST",body:JSON.stringify({confirmProviderUsage:true})}:{},false);
-        if(!Array.isArray(data?.candidates))throw new Error("Invalid keyword report.");
-        setKeywordReport(data);setKeywordPage(1);setKeywordRecommendationsOnly(withAi&&Array.isArray(data.recommendations));
-      }catch(error){setKeywordError(error instanceof Error?error.message:text("Analisi non disponibile","Analysis unavailable"));throw error;}
-    });
+    if(keywordRequest.current||busyAction||(withAi&&!keywordReport?.candidates.length))return;
+    keywordRequest.current=true;
+    try{
+      if(withAi&&!(await askProjectConfirmation(text("Analizza keyword con IA","Analyze keywords with AI"),
+        text("Una richiesta al modello di revisione configurato può avere un costo. Verranno inviati solo termini e frequenze del campione locale. Nessuna regola verrà salvata automaticamente.","One request to the configured review model can incur costs. Only terms and counts from the local sample are sent. No rule is saved automatically."),
+        text("Analizza con IA","Analyze with AI"))))return;
+      setKeywordError(null);
+      setKeywordPending(withAi?"ai":"local");
+      await runAction(withAi?"keyword-ai":"keyword-intelligence",async()=>{
+        try{
+          const data=await apiCall("/api/backend/glossary/keywords",withAi?{method:"POST",body:JSON.stringify({confirmProviderUsage:true})}:{},false);
+          if(!Array.isArray(data?.candidates))throw new Error("Invalid keyword report.");
+          setKeywordReport(data);setKeywordPage(1);setKeywordRecommendationsOnly(withAi&&Array.isArray(data.recommendations));
+        }catch(error){
+          // Keep the previous report; display a localized inline error without a second toast.
+          setKeywordError(keywordFailureMessage(error,language==="it"));
+        }
+      });
+    }finally{
+      keywordRequest.current=false;
+      setKeywordPending(null);
+    }
   };
   const draftKeyword=async(row:KeywordRow)=>{
     if(glossaryDraft.sourceTerm.trim()&&!(await askProjectConfirmation(text("Nuova regola","New rule"),text("Sostituire la bozza non salvata dell’editor?","Replace the unsaved editor draft?"),text("Continua","Continue"))))return;
@@ -4639,17 +4651,16 @@ export default function Index() {
                 void confirm();
               }}
             /> : null}
-            {glossaryView==="keywords"?<Card title={text("Ricerca keyword","Keyword research")} subtitle={text("Termini più ricorrenti nei contenuti già rilevati da ACA Locale.","Most frequent terms in locally observed content.")}>
-              <div className="aca-actions"><ActionButton label={text("Analizza contenuti locali","Analyze local content")} actionKey="keyword-intelligence" busyAction={busyAction} onClick={()=>void loadKeywordReport()}/><button type="button" className="aca-btn aca-btn-primary" disabled={!!busyAction||!keywordReport?.candidates.length} onClick={()=>void loadKeywordReport(true)}>{text("Suggerimenti IA","AI suggestions")}</button></div>
-              <InfoCallout tone="blue">{text("La frequenza misura i testi campionati del negozio, non il volume di ricerca Google. Il conteggio locale è gratuito; l’analisi IA è facoltativa e a consumo.","Frequency measures sampled store text, not Google search volume. Local counting is free; AI recommendations are optional and metered.")}</InfoCallout>
-              {keywordError?<InfoCallout tone="orange">{keywordError}</InfoCallout>:null}
-              {keywordReport?<><div className="aca-form-grid-2"><MiniStat label={text("Campi negozio campionati","Sampled store fields")} value={keywordReport.storeFields+" / "+keywordReport.totalStoreFields}/><MiniStat label={text("Campi tema nelle bozze","Theme draft fields")} value={String(keywordReport.themeFields)}/></div>
-              <p className="aca-muted-small">{text("Campione: massimo 1.000 campi negozio e 500 campi da 100 bozze tema; primi 2.000 caratteri per campo. Non rappresenta l’intero negozio.","Sample: up to 1,000 store fields and 500 fields from 100 theme drafts; first 2,000 characters per field. Not exhaustive.")} · {formatDateTime(keywordReport.observedAt)}</p>
-              {keywordReport.provider?<p>{keywordReport.provider} · {keywordReport.model} · {text("Costo stimato","Estimated cost")}: {keywordReport.estimatedCostUsd==null?text("Non reperibile","Unavailable"):moneyEstimate(keywordReport.estimatedCostUsd,language)}{keywordReport.usageRecorded===false?" · "+text("Consumo non confermato","Usage not confirmed"):""}{keywordReport.validResponse===false?" · "+text("Risposta IA non valida","Invalid AI response"):""}</p>:null}
-              <div className="aca-actions"><input style={{...inputStyle,maxWidth:350}} placeholder={text("Cerca keyword…","Search keyword…")} value={keywordSearch} onChange={e=>{setKeywordSearch(e.target.value);setKeywordPage(1)}}/><button type="button" className="aca-btn" aria-pressed={!keywordRecommendationsOnly} onClick={()=>{setKeywordRecommendationsOnly(false);setKeywordPage(1)}}>{text("Tutte","All")}</button>{keywordReport.recommendations?<button type="button" className="aca-btn" aria-pressed={keywordRecommendationsOnly} onClick={()=>{setKeywordRecommendationsOnly(true);setKeywordPage(1)}}>{text("Consigliate dall’IA","AI recommendations")}</button>:null}</div>
-              {(()=>{const rows=(keywordRecommendationsOnly?keywordReport.recommendations??[]:keywordReport.candidates).filter(row=>row.term.toLocaleLowerCase().includes(keywordSearch.trim().toLocaleLowerCase()));const page=Math.min(keywordPage,Math.max(1,Math.ceil(rows.length/12)));return <><div className="aca-13c5-keyword-list">{rows.slice((page-1)*12,page*12).map(row=>{const exists=glossary?.entries.some(e=>e.sourceTerm.normalize("NFC").toLocaleLowerCase()===row.term);return <div key={row.term} className="aca-13c5-keyword-row"><div><strong>{row.term}</strong>{row.reason?<small>{row.reason}</small>:null}</div><div><strong>{row.occurrences}</strong><small>{text("Occorrenze","Occurrences")}</small></div><div><strong>{row.fields}</strong><small>{text("Campi","Fields")}</small></div>{exists?<Pill tone="green" text={text("Nel glossario","In glossary")}/>:<button className="aca-btn" type="button" disabled={!!busyAction||!glossary} onClick={()=>void draftKeyword(row)}>{text("Crea regola","Create rule")}</button>}</div>})}{!rows.length?<p>{text("Nessuna keyword in questi risultati.","No keywords in these results.")}</p>:null}</div><div className="aca-actions"><button type="button" className="aca-btn" disabled={page<=1} onClick={()=>setKeywordPage(page-1)}>{text("Precedente","Previous")}</button><span>{page} / {Math.max(1,Math.ceil(rows.length/12))}</span><button type="button" className="aca-btn" disabled={page*12>=rows.length} onClick={()=>setKeywordPage(page+1)}>{text("Successiva","Next")}</button></div></>})()}
-              </>:<p className="aca-muted-small">{text("Avvia il conteggio locale per trovare i termini ricorrenti.","Run the local count to find recurring terms.")}</p>}
-            </Card>:null}
+            {glossaryView==="keywords"?<KeywordStudio
+              it={language==="it"} report={keywordReport} pending={keywordPending} disabled={!!busyAction}
+              error={keywordError} search={keywordSearch} page={keywordPage} recommendationsOnly={keywordRecommendationsOnly}
+              glossaryTerms={glossary?.entries.map(entry=>entry.sourceTerm)??null}
+              onAnalyze={()=>void loadKeywordReport()} onSuggest={()=>void loadKeywordReport(true)}
+              onSearch={value=>{setKeywordSearch(value);setKeywordPage(1)}}
+              onFilter={only=>{setKeywordRecommendationsOnly(only);setKeywordPage(1)}}
+              onPage={setKeywordPage} onCreate={row=>void draftKeyword(row)}
+              formatDate={value=>formatDateTime(value)} formatCost={value=>moneyEstimate(value,language)}
+            />:null}
             <div className="aca-layout-glossary">
               <div className="aca-glossary-editor"><Card
                 title={editingGlossaryEntryId ? "Edit Glossary Term" : "Add Glossary Term"}
