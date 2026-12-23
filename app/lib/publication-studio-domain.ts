@@ -6,7 +6,7 @@ export type PublicationTarget = {
 };
 export type PublicationCheck = {
   state: "READY" | "VERIFIED" | "ATTENTION" | "UNCERTAIN";
-  snapshot?: string; verifiedAt?: string; reason?: string; actualValue?: string | null;
+  snapshot?: string; checkedAt?:string; verifiedAt?: string; reason?: string; actualValue?: string | null;
 };
 export const PUBLICATION_BATCH_LIMIT = 10;
 export function publicationDestination(target: PublicationTarget) {

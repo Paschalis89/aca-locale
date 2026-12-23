@@ -1,3 +1,10 @@
+## R4.8A.13C.5.3 — Missing Theme Field Recovery and Last Scan Restore
+
+- Distinguish a missing Shopify field key from source drift, unavailable resources and ambiguous targets. Search only within the exact theme/resource and require explicit, freshly verified relinking or field-only archiving.
+- Preserve saved translations, previous approvals/publications and paid AI observations. A relink becomes a new human review with a fresh source digest; no automatic translation or publication.
+- Restore the latest manual Store and Theme scan summaries per authenticated shop, including scope and timestamp, from one additive web SQLite migration. Re-read details and publication checks from their existing authoritative sources.
+- Preserve the previous scan if a refresh fails; clearly mark historical or partial summaries. No PostgreSQL migration, new dependencies or automatic provider call.
+
 ## R4.8A.13C.5.2 — Durable Theme Translation and Targeted Source Refresh
 
 - Persist manual theme batches in PostgreSQL and execute them through BullMQ independently of the browser session.

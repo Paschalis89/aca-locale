@@ -2,7 +2,7 @@ export type BatchField = {key:string;digest:string;itemStatus?:string;manualBatc
 export type BatchKey = {key:string;digest:string};
 export type BatchEntry = BatchKey & {characters:number};
 export const batchActive = ['QUEUED','RUNNING'];
-export const terminalFields = new Set(['NEEDS_REVIEW','APPROVED','PUBLISHED','DISCARDED','REJECTED','VALIDATION_FAILED']);
+export const terminalFields = new Set(['NEEDS_REVIEW','APPROVED','PUBLISHED','DISCARDED','REJECTED','VALIDATION_FAILED','OBSOLETE']);
 export function safeBatchPlan(value:unknown):BatchKey[] {
   if(!Array.isArray(value)||!value.length||value.length>1000)return [];
   const seen=new Set<string>();

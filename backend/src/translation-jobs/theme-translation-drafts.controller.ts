@@ -66,6 +66,12 @@ export class ThemeTranslationDraftsController {
     return this.translations.review(shop.shopDomain, id, input?.key ?? '', input?.decision, input?.value, input?.revision, input?.glossaryExceptions, shop.userId,input?.note,input?.proof,timestamp,signature);
   }
 
+  @Post(':id/recover-field')
+  recoverField(@CurrentShop() shop:ShopifyAuthContext,@Param('id') id:string,@Body() input:{proof?:unknown;confirm?:unknown},
+    @Headers('x-aca-reopen-timestamp') timestamp?:string,@Headers('x-aca-reopen-signature') signature?:string){
+    return this.translations.recoverMissingField(shop.shopDomain,id,input,shop.userId,timestamp,signature);
+  }
+
   @Post(':id/claim-publication')
   claimPublication(@CurrentShop() shop: ShopifyAuthContext, @Param('id') id: string,
     @Body() input: unknown, @Headers('x-aca-theme-timestamp') timestamp?: string,

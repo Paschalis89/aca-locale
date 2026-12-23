@@ -1,4 +1,5 @@
 import { inspectPublicationTarget, publicationSnapshot } from "../lib/publication-preflight.server";
+import {inspectMissingThemeField,signThemeRecovery} from "../lib/theme-source-recovery.server";
 import { attestDiscardedReopen } from "../lib/discarded-reopen.server";
 import { createHmac } from "node:crypto";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
@@ -36,6 +37,32 @@ export async function action({ request }: ActionFunctionArgs) {
       return new Response(await response.text(),{status:response.status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
     }catch{return Response.json({code:"BATCH_UNAVAILABLE",message:"Batch state unavailable. Refresh before retrying."},{status:502});}
   }
+  if(["recovery-search","recovery-relink","recovery-archive"].includes(requested?.intent)){
+    const {draftId,key,revision,search,selectedKey,selectedDigest,confirm}=requested;
+    if(typeof draftId!=="string"||!/^c[a-z0-9]{10,40}$/.test(draftId)||typeof key!=="string"||!key||key.length>300||
+      !(revision===null||typeof revision==="string")||(search!==undefined&&(typeof search!=="string"||search.length>150))||
+      (requested.intent!=="recovery-search"&&confirm!==true)||
+      (requested.intent==="recovery-relink"&&(typeof selectedKey!=="string"||!selectedKey||selectedKey.length>300||typeof selectedDigest!=="string"||!selectedDigest||selectedDigest.length>256)))
+      return Response.json({code:"RECOVERY_CHANGED",message:"Invalid recovery request."},{status:400});
+    try{
+      const lookup=await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(draftId)}`,{headers:{Authorization:authorization},signal:AbortSignal.timeout(15000)});
+      if(!lookup.ok)return Response.json({code:"RECOVERY_CHANGED",message:"Draft unavailable."},{status:lookup.status});
+      const draft=await lookup.json() as any;
+      const field=draft?.selectedFields?.find((f:any)=>f.key===key);
+      if(!field||!["APPROVED","PUBLISHED","OBSOLETE"].includes(field.itemStatus)||field.reviewRevision!==undefined&&field.reviewRevision!==revision||
+        (field.reviewRevision??null)!==revision||["TRANSLATING","PUBLISHING"].includes(draft.status)||!field.translatedValue?.trim())
+        return Response.json({code:"RECOVERY_CHANGED",message:"Recovery proposal changed or busy."},{status:409});
+      const found=await inspectMissingThemeField((q,o)=>admin.graphql(q,o),draft,field,search??"",requested.intent==="recovery-relink"?selectedKey:undefined);
+      if(requested.intent==="recovery-search")return Response.json(found,{headers:{"Cache-Control":"no-store"}});
+      if(found.code!=="FIELD_MISSING")return Response.json({code:found.code,message:"Missing source could not be verified."},{status:409});
+      const candidate=requested.intent==="recovery-relink"?found.candidates?.find(c=>c.key===selectedKey&&c.digest===selectedDigest&&c.targetDigest===requested.selectedTargetDigest&&c.targetOutdated===requested.selectedTargetOutdated&&c.eligible):undefined;
+      if(requested.intent==="recovery-relink"&&!candidate)return Response.json({code:"RECOVERY_CHANGED",message:"Recovery target changed or is already assigned."},{status:409});
+      const signed=signThemeRecovery(session.shop,draft,field,requested.intent==="recovery-relink"?"RELINK":"ARCHIVE_FIELD",candidate);
+      const response=await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(draftId)}/recover-field`,{
+        method:"POST",headers:{Authorization:authorization,"Content-Type":"application/json",...signed.headers},body:JSON.stringify({confirm:true,proof:signed.proof}),signal:AbortSignal.timeout(15000)});
+      return new Response(await response.text(),{status:response.status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
+    }catch{return Response.json({code:"SOURCE_UNAVAILABLE",message:"Shopify source verification unavailable."},{status:502});}
+  }
   if (requested?.intent === "translate-next") {
     const draftId = requested.draftId;
     if (typeof draftId !== "string" || !/^c[a-z0-9]{10,40}$/.test(draftId)) {
@@ -52,7 +79,7 @@ export async function action({ request }: ActionFunctionArgs) {
         return Response.json({ message: "Draft not eligible for translation." }, { status: 409 });
       }
       const next = draft.selectedFields.find((f: any) =>
-        !f.manualBatchUncertain && !["NEEDS_REVIEW", "APPROVED", "PUBLISHED", "DISCARDED", "REJECTED"].includes(f.itemStatus ?? ""));
+        !f.manualBatchUncertain && !["NEEDS_REVIEW", "APPROVED", "PUBLISHED", "DISCARDED", "REJECTED","OBSOLETE"].includes(f.itemStatus ?? ""));
       if (!next) return Response.json({ message: "No pending draft fields." }, { status: 409 });
       // Batch calls pin the specific confirmed field; never translate a different
       // field if another session advanced or changed the draft meanwhile.
@@ -177,13 +204,13 @@ export async function action({ request }: ActionFunctionArgs) {
       const sourceJson = await sourceResponse.json() as any;
       const resource = sourceJson.data?.translatableResource;
       if (sourceJson.errors?.length || sourceJson.data?.theme?.id !== `gid://shopify/OnlineStoreTheme/${draft.themeId}` ||
-          resource?.resourceId !== draft.resourceGid) {
+          resource?.resourceId !== draft.resourceGid || !Array.isArray(resource.translatableContent) || !Array.isArray(resource.translations)) {
         return Response.json({ code: "RESOURCE_CHANGED", message: "Theme resource no longer available." }, { status: 409 });
       }
       const source = resource.translatableContent?.find((f: any) => f.key === key);
       if (!source || resource.translatableContent?.filter((f:any)=>f.key===key).length!==1 || source.locale !== "it" || !TEXT_TYPES.has(source.type) ||
           source.digest !== item.digest || source.value !== item.sourceValue) {
-        return Response.json({ code: source && source.locale==="it" && TEXT_TYPES.has(source.type) && source.value===item.sourceValue && source.digest!==item.digest && resource.translatableContent?.filter((f:any)=>f.key===key).length===1 ? "SOURCE_DIGEST_REFRESH_REQUIRED" : "STALE_SOURCE", message: "Shopify source verification requires a targeted review refresh." }, { status: 409 });
+        return Response.json({ code: !source ? "FIELD_MISSING" : source && source.locale==="it" && TEXT_TYPES.has(source.type) && source.value===item.sourceValue && source.digest!==item.digest && resource.translatableContent?.filter((f:any)=>f.key===key).length===1 ? "SOURCE_DIGEST_REFRESH_REQUIRED" : "STALE_SOURCE", message: "Shopify source verification requires a targeted review refresh." }, { status: 409 });
       }
       const target = inspectPublicationTarget(resource.translations,key,draft.targetLocale,item.translatedValue);
       if (!target.ok) return Response.json({code:"TARGET_UNAVAILABLE",message:"Shopify target is ambiguous or incomplete."},{status:409});
@@ -318,8 +345,9 @@ export async function action({ request }: ActionFunctionArgs) {
         if(!field||!(requested.decision==="REOPEN_DISCARDED"?["REJECTED","DISCARDED"]:["APPROVED","PUBLISHED"]).includes(field.itemStatus)||!identity||identity.themeId!==draft.themeId||
           themeCategory(draft.resourceGid)!==draft.resourceType||requested.revision!==(field.reviewRevision??null))
           return Response.json({message:"Discarded field changed or unavailable."},{status:409});
-        attestation=await attestDiscardedReopen((q,o)=>admin.graphql(q,o),session.shop,{kind:"THEME",workId:draft.id,field:field.key,gid:draft.resourceGid,key:field.key,digest:field.digest,sourceValue:field.sourceValue,sourceLocale:draft.sourceLocale,targetLocale:draft.targetLocale,revision:field.reviewRevision??null,themeId:draft.themeId,allowDigestRefresh:true,allowSourceRefresh:requested.decision==="REOPEN"});
-        if(!attestation)return Response.json({code:"SOURCE_UNAVAILABLE",message:"Shopify source is unavailable, excluded or ambiguous. No proposal was changed."},{status:409});
+        let failureCode="SOURCE_UNAVAILABLE";
+        attestation=await attestDiscardedReopen((q,o)=>admin.graphql(q,o),session.shop,{kind:"THEME",workId:draft.id,field:field.key,gid:draft.resourceGid,key:field.key,digest:field.digest,sourceValue:field.sourceValue,sourceLocale:draft.sourceLocale,targetLocale:draft.targetLocale,revision:field.reviewRevision??null,themeId:draft.themeId,allowDigestRefresh:true,allowSourceRefresh:requested.decision==="REOPEN",onFailure:code=>{failureCode=code;}});
+        if(!attestation)return Response.json({code:failureCode,message:failureCode==="FIELD_MISSING"?"Shopify field no longer exists. No proposal was changed.":"Shopify source is unavailable, excluded or ambiguous. No proposal was changed."},{status:409});
       }
       const response = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(requested.draftId)}/review`, {
         method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json", ...attestation?.headers },

@@ -17,7 +17,7 @@ type Scan = {themeId:string;resources:number;missing:number;outdated:number;excl
 type Field = {key:string;digest:string;itemStatus?:string;publicationClaim?:unknown;automationAttemptId?:string;[key:string]:unknown};
 const idle=['DRAFT','NEEDS_REVIEW','PARTIAL_REVIEW','APPROVED','PUBLISHED'];
 const json=(v:unknown)=>v as Prisma.InputJsonValue;
-const statusFor=(fields:Field[])=>fields.every(f=>['NEEDS_REVIEW','APPROVED','PUBLISHED','DISCARDED'].includes(f.itemStatus??''))?'NEEDS_REVIEW':'PARTIAL_REVIEW';
+const statusFor=(fields:Field[])=>fields.every(f=>['NEEDS_REVIEW','APPROVED','PUBLISHED','DISCARDED','OBSOLETE'].includes(f.itemStatus??''))?'NEEDS_REVIEW':'PARTIAL_REVIEW';
 
 export function validAutomationCandidate(c:Candidate,themeId:string):boolean{
   return !!c&&typeof c.resourceGid==='string'&&parseThemeResourceId(c.resourceGid)?.themeId===themeId&&

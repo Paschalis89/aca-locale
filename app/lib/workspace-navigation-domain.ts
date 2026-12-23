@@ -20,7 +20,7 @@ export const WORKSPACE_GROUPS = [
 ] as const;
 export type WorkspacePage = typeof WORKSPACE_GROUPS[number]["pages"][number]["id"];
 export function currentWorkspacePage(route:string, reviewStatus:string):WorkspacePage {
-  if(route==="review"&&["APPROVED","PUBLISHED","PUBLICATION_ATTENTION"].includes(reviewStatus))return "publish";
+  if(route==="review"&&["APPROVED","PUBLISHED","PUBLICATION_ATTENTION","OBSOLETE"].includes(reviewStatus))return "publish";
   if(route==="budget")return "usage";
   if(route==="ai-core")return "settings";
   return WORKSPACE_GROUPS.some(g=>g.pages.some(p=>p.id===route))?route as WorkspacePage:"overview";

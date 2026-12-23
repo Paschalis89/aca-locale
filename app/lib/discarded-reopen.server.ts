@@ -3,7 +3,7 @@ import { createHash, createHmac } from "node:crypto";
 type Graphql = (query:string, options:{variables:Record<string,string>})=>Promise<{json():Promise<unknown>}>;
 export async function attestDiscardedReopen(graphql:Graphql,shop:string,input:{
   kind:"STANDARD"|"THEME";workId:string;field:string;gid:string;key:string;digest:string;sourceValue:string;
-  sourceLocale:string;targetLocale:string;revision:string|null;themeId?:string;allowDigestRefresh?:boolean;allowSourceRefresh?:boolean;sourceType?:string;
+  sourceLocale:string;targetLocale:string;revision:string|null;themeId?:string;allowDigestRefresh?:boolean;allowSourceRefresh?:boolean;sourceType?:string;onFailure?:(code:string)=>void;
 }) {
   if(!input.sourceValue||!input.digest||!input.gid||!input.key||!input.sourceLocale||!input.targetLocale)return null;
   const query=input.kind==="THEME"?`#graphql
@@ -20,6 +20,7 @@ export async function attestDiscardedReopen(graphql:Graphql,shop:string,input:{
   const resource=body?.data?.translatableResource;
   if(body?.errors?.length||resource?.resourceId!==input.gid||(themeGid&&body.data?.theme?.id!==themeGid)||!Array.isArray(resource.translatableContent)||!Array.isArray(resource.translations))return null;
   const sources=resource.translatableContent.filter((f:any)=>f.key===input.key);
+  if(sources.length===0){input.onFailure?.("FIELD_MISSING");return null;}
   const source=sources[0];
   if(sources.length!==1||(!input.allowDigestRefresh&&source.digest!==input.digest)||typeof source.digest!=="string"||!source.digest||(!input.allowSourceRefresh&&source.value!==input.sourceValue)||typeof source.value!=="string"||!source.value.trim()||source.value.length>25000||source.locale!==input.sourceLocale||source.type==="URI"||(input.sourceType&&source.type!==input.sourceType)||(input.kind==="THEME"&&!["SINGLE_LINE_TEXT_FIELD","MULTI_LINE_TEXT_FIELD","RICH_TEXT_FIELD"].includes(source.type)))return null;
   if(input.kind==="THEME"&&(source.digest.length>256||source.key.length>300||

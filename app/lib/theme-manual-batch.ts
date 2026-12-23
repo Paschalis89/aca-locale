@@ -9,7 +9,7 @@ export function planManualBatch(draft:{status:string;selectedFields:Field[]}){
   for(const f of draft.selectedFields){
     if(!f.key||!f.digest||seen.has(f.key))return [];
     seen.add(f.key);
-    if(f.manualBatchUncertain||["NEEDS_REVIEW","APPROVED","PUBLISHED","DISCARDED","REJECTED","VALIDATION_FAILED"].includes(f.itemStatus??""))continue;
+    if(f.manualBatchUncertain||["NEEDS_REVIEW","APPROVED","PUBLISHED","DISCARDED","REJECTED","OBSOLETE","VALIDATION_FAILED"].includes(f.itemStatus??""))continue;
     if(!["PENDING","FAILED"].includes(f.itemStatus??"PENDING"))return [];
     plan.push({key:f.key,digest:f.digest});
   }

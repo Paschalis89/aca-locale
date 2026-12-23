@@ -125,7 +125,7 @@ export class WorkspaceLifecycleService {
           ? { ...row, itemStatus: 'DISCARDED', reviewRevision:revision,
               ...(currentReport?{aiReview:{...report,revision}}:{}),reviewedAt: new Date().toISOString(), discardNote: reason } : row);
         // Keep underlying text, digest, validation and provider history.
-        const hasPending = updatedFields.some(row => !['NEEDS_REVIEW','APPROVED','PUBLISHED','DISCARDED'].includes(String(row.itemStatus ?? '')));
+        const hasPending = updatedFields.some(row => !['NEEDS_REVIEW','APPROVED','PUBLISHED','DISCARDED','OBSOLETE'].includes(String(row.itemStatus ?? '')));
         const updated = await tx.themeTranslationDraft.updateMany({
           where: { id: workId, shopId: shop.id, updatedAt: draft.updatedAt, status: draft.status },
           data: { selectedFields: updatedFields as Prisma.InputJsonValue, status: hasPending ? 'PARTIAL_REVIEW' : 'NEEDS_REVIEW' },

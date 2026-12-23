@@ -7,6 +7,7 @@ import { TranslationProviderRegistryService } from '../translation-engine/transl
 import { guidedGlossaryReview, verifySavedGlossaryExceptions } from '../translation-validation/guided-glossary-review.js';
 import { TranslationValidatorService } from '../translation-validation/translation-validator.service.js';
 import { reviewGlossaryMarks } from '../translation-validation/review-glossary-marks.js';
+import { verifyThemeRecovery } from './theme-source-recovery.js';
 import { verifyDiscardedReopenProof } from './discarded-reopen-proof.js';
 import { ThemeAiReviewService } from './theme-ai-review.service.js';
 import { GlossaryService } from '../glossary/glossary.service.js';
@@ -15,6 +16,9 @@ type DraftField = {
   key: string;
   digest: string;
   sourceVerifiedAt?:string;
+  archivedFieldAt?:string;
+  archivedFieldStatus?:string;
+  archivedFieldBy?:string;
   sourceChangedOnReopen?:boolean;
   manualBatchUncertain?:boolean;
   sourceValue?: string;
@@ -35,7 +39,7 @@ type DraftField = {
   publishedAt?: string;
   reviewRevision?: string;
   expectedTargetDigest?: string;
-  revisionHistory?: Array<{ value: string; status: string; reviewedAt?: string; publishedAt?: string; reopenedAt: string; sourceDigest?:string; sourceValue?:string; contentType?:string; sourceChanged?:boolean; aiReview?:unknown; reviewNote?:string; provider?: string; validationPassed?: boolean; validationIssues?: unknown }>;
+  revisionHistory?: Array<{ value: string; status: string; reviewedAt?: string; publishedAt?: string; reopenedAt: string; sourceKey?:string; sourceDigest?:string; sourceValue?:string; contentType?:string; sourceChanged?:boolean; aiReview?:unknown; reviewNote?:string; provider?: string; validationPassed?: boolean; validationIssues?: unknown }>;
   publicationClaim?: { token: string; previousStatus: string };
 };
 const idleDrafts = ['DRAFT', 'NEEDS_REVIEW', 'PARTIAL_REVIEW', 'APPROVED', 'PUBLISHED'];
@@ -112,7 +116,7 @@ export class ThemeDraftTranslationService {
     }
     this.verifyGatewayAttestation(shopDomain, id, field, timestamp, signature);
     const fields = this.asFields(draft.selectedFields);
-    const next = fields.filter(f => !f.manualBatchUncertain && f.itemStatus !== 'DISCARDED' && f.itemStatus !== 'REJECTED').find(f => !['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED'].includes(f.itemStatus ?? ''));
+    const next = fields.filter(f => !f.manualBatchUncertain && f.itemStatus !== 'DISCARDED' && f.itemStatus !== 'REJECTED' && f.itemStatus !== 'OBSOLETE').find(f => !['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED'].includes(f.itemStatus ?? ''));
     if (!next) throw new ConflictException('All fields have already been translated.');
     if (next.key !== field.key || next.digest !== field.digest) {
       throw new ConflictException('Wrong field or stale Shopify digest.');
@@ -159,7 +163,7 @@ export class ThemeDraftTranslationService {
       item.itemStatus = 'FAILED';
       item.errorMessage = error instanceof Error ? error.message.slice(0, 400) : 'Translation provider failed';
     }
-    const allTranslated = selected.every(f => ['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED', 'DISCARDED'].includes(f.itemStatus ?? ''));
+    const allTranslated = selected.every(f => ['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED', 'DISCARDED', 'OBSOLETE'].includes(f.itemStatus ?? ''));
     const saved = await this.prisma.themeTranslationDraft.update({
       where: { id: draft.id },
       data: { selectedFields: selected as unknown as Prisma.InputJsonValue,
@@ -247,7 +251,7 @@ export class ThemeDraftTranslationService {
       if(proof.targetDigest!==null)item.expectedTargetDigest=proof.targetDigest;else delete item.expectedTargetDigest;
       item.itemStatus='NEEDS_REVIEW';
       delete item.reviewedAt;delete item.discardNote;delete item.reviewNote;delete item.validationPassed;delete item.validationIssues;delete item.errorMessage;
-      status=fields.some(f=>!['NEEDS_REVIEW','APPROVED','PUBLISHED','DISCARDED'].includes(f.itemStatus??''))?'PARTIAL_REVIEW':'NEEDS_REVIEW';
+      status=fields.some(f=>!['NEEDS_REVIEW','APPROVED','PUBLISHED','DISCARDED','OBSOLETE'].includes(f.itemStatus??''))?'PARTIAL_REVIEW':'NEEDS_REVIEW';
     } else if (decision === 'REOPEN') {
       if (!['APPROVED', 'PUBLISHED'].includes(item.itemStatus ?? '') ||
           typeof item.translatedValue !== 'string' || !item.translatedValue.trim() ||
@@ -292,7 +296,7 @@ export class ThemeDraftTranslationService {
       delete item.validationPassed;
       delete item.validationIssues;
       delete item.errorMessage;
-      status = fields.some(f => !['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED', 'DISCARDED'].includes(f.itemStatus ?? ''))
+      status = fields.some(f => !['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED', 'DISCARDED', 'OBSOLETE'].includes(f.itemStatus ?? ''))
         ? 'PARTIAL_REVIEW' : 'NEEDS_REVIEW';
     } else if (decision === 'CANCEL_REVISION') {
       const previous = item.revisionHistory?.at(-1);
@@ -309,7 +313,7 @@ export class ThemeDraftTranslationService {
       if (previous.validationPassed !== undefined) item.validationPassed = previous.validationPassed; else delete item.validationPassed;
       if (previous.validationIssues !== undefined) item.validationIssues = previous.validationIssues; else delete item.validationIssues;
       if (previous.status === 'PUBLISHED') delete item.expectedTargetDigest;
-      status = fields.some(f => !['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED', 'DISCARDED'].includes(f.itemStatus ?? ''))
+      status = fields.some(f => !['NEEDS_REVIEW', 'APPROVED', 'PUBLISHED', 'DISCARDED', 'OBSOLETE'].includes(f.itemStatus ?? ''))
         ? 'PARTIAL_REVIEW' : 'NEEDS_REVIEW';
     } else {
       if (!isEditable(item) || typeof item.translatedValue !== 'string' || !item.translatedValue.trim()) {
@@ -347,6 +351,46 @@ export class ThemeDraftTranslationService {
     });
     if (changed.count !== 1) throw new ConflictException('Draft changed during review. Reload and retry.');
     return { id: draft.id, key, decision, status: 'SAVED_FOR_REVIEW_ONLY', published: false, ...(item.sourceValue!==previousSource?{sourceChanged:true}: {}) };
+  }
+
+  async recoverMissingField(shopDomain:string,id:string,input:{proof?:unknown;confirm?:unknown},actor?:string,timestamp?:string,signature?:string){
+    if(input?.confirm!==true)throw new BadRequestException('Explicit recovery confirmation required.');
+    const proof=verifyThemeRecovery(shopDomain,input.proof,this.config.get<string>('SHOPIFY_API_SECRET'),timestamp,signature);
+    const draft=await this.ownedDraft(shopDomain,id);
+    if(proof.draftId!==id||proof.gid!==draft.resourceGid||proof.themeId!==draft.themeId||proof.locale!==draft.targetLocale||proof.sourceLocale!==draft.sourceLocale||draft.sourceLocale!=='it'||!idleDrafts.includes(draft.status))
+      throw new ConflictException('Recovery identity changed.');
+    const fields=this.asFields(draft.selectedFields).map(f=>({...f}));
+    const item=fields.find(f=>f.key===proof.oldKey);
+    if(!item||!['APPROVED','PUBLISHED','OBSOLETE'].includes(item.itemStatus??'')||item.digest!==proof.oldDigest||(item.reviewRevision??null)!==proof.revision||
+      !item.translatedValue?.trim()||!item.sourceValue?.trim()||fields.some(f=>f.publicationClaim||(typeof (f as any).aiReviewClaimAt==='string'&&Date.now()-Date.parse((f as any).aiReviewClaimAt)<240000)))
+      throw new ConflictException('Recovery proposal changed or busy.');
+    if(proof.action==='ARCHIVE_FIELD'){
+      if(item.itemStatus==='OBSOLETE')return {id,key:item.key,status:'OBSOLETE'};
+      item.archivedFieldStatus=item.itemStatus;item.archivedFieldAt=new Date().toISOString();item.archivedFieldBy=actor;
+      item.itemStatus='OBSOLETE';
+    }else{
+      const c=proof.candidate!;
+      if(fields.some(f=>f.key===c.key)||((item.revisionHistory?.length??0)>=20))throw new ConflictException('Recovery target already assigned or history limit reached.');
+      const previousStatus=item.itemStatus==='OBSOLETE'?item.archivedFieldStatus??'APPROVED':item.itemStatus!;
+      item.revisionHistory=[...(item.revisionHistory??[]),{value:item.translatedValue,status:previousStatus,reopenedAt:new Date().toISOString(),
+        sourceKey:item.key,sourceDigest:item.digest,sourceValue:item.sourceValue,sourceChanged:true,contentType:item.contentType,
+        ...(item.reviewedAt?{reviewedAt:item.reviewedAt}:{}),...(item.publishedAt?{publishedAt:item.publishedAt}:{}),...(item.reviewNote?{reviewNote:item.reviewNote}:{}),
+        ...(item.aiReview?{aiReview:item.aiReview}:{}),...(item.provider?{provider:item.provider}:{}),...(item.validationPassed!==undefined?{validationPassed:item.validationPassed}:{}),...(item.validationIssues!==undefined?{validationIssues:item.validationIssues}:{})}];
+      item.key=c.key;item.digest=c.digest;item.sourceValue=c.value;item.contentType=/<\/?[a-z][^>]*>/i.test(c.value)?'HTML':'TEXT';
+      item.sourceVerifiedAt=new Date().toISOString();item.sourceChangedOnReopen=true;item.itemStatus='NEEDS_REVIEW';
+      if(c.targetDigest!==null)item.expectedTargetDigest=c.targetDigest;else delete item.expectedTargetDigest;
+      delete item.archivedFieldAt;delete item.archivedFieldBy;delete item.archivedFieldStatus;delete item.reviewedAt;delete item.publishedAt;delete item.reviewNote;delete item.validationPassed;delete item.validationIssues;delete item.errorMessage;delete item.aiReviewEligibleRevision;
+    }
+    item.reviewRevision=randomUUID();
+    const status=fields.every(f=>['NEEDS_REVIEW','APPROVED','PUBLISHED','DISCARDED','OBSOLETE'].includes(f.itemStatus??''))?'NEEDS_REVIEW':'PARTIAL_REVIEW';
+    const changed=await this.prisma.$transaction(async tx=>{
+      await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${draft.shopId}),hashtext(${'workspace:THEME:'+id}))`;
+      const archived=await tx.translationWorkspaceEvent.findFirst({where:{shopId:draft.shopId,kind:'THEME',workId:id,action:{in:['ARCHIVE','RESTORE']}},orderBy:{id:'desc'}});
+      if(archived?.action==='ARCHIVE')throw new ConflictException('Restore the archived draft first.');
+      return tx.themeTranslationDraft.updateMany({where:{id,shopId:draft.shopId,status:draft.status,updatedAt:draft.updatedAt},data:{status,selectedFields:JSON.parse(JSON.stringify(fields)) as Prisma.InputJsonValue}});
+    });
+    if(changed.count!==1)throw new ConflictException('Draft changed during recovery. Reload and retry.');
+    return {id,key:item.key,status:item.itemStatus,sourceChanged:proof.action==='RELINK',published:false};
   }
 
   /** Gateway-only claim: once Shopify writes may be underway, local changes

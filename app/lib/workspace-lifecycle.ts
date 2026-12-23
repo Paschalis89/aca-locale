@@ -29,6 +29,7 @@ export function reviewLinks(counts: Record<string,number>, theme=false) {
 export function workspaceErrorMessage(message:string, italian:boolean) {
   if (!italian) return message;
   const translations:Record<string,string> = {
+    "Shopify field no longer exists. No proposal was changed.":"La chiave del campo non esiste più su Shopify. Usa Recupero campo tema. Nessuna proposta è stata modificata.",
     "Invalid workspace action.":"Azione non valida.",
     "Work not found.":"Lavoro non trovato.",
     "Proposal not found.":"Proposta non trovata.",

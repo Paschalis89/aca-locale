@@ -55,25 +55,27 @@ test('12W.1 scanner retains mounted translations; diagnostic panes moved to Sett
   assert.match(source,/onClick=\{auditThemeCoverage\}/);
   assert.match(source,/onOpenDraft=\{\(id,key\)=>openThemeWork\(id,key\)\}/);
 });
-test('12V.2 initial render has six informative category cards but no invented coverage counts',()=>{
+test('12V.2 initial render waits for saved scan; six category cards remain available without invented counts',()=>{
   const html=render();
-  assert.match(html,/Tema pubblicato/);
-  assert.match(html,/Non ancora analizzato/);
-  assert.match(html,/Scansiona tema/);
-  assert.equal((html.match(/class="aca-ts-category-info"/g)||[]).length,6);
+  assert.match(html,/Caricamento ultima scansione/);
+  assert.match(studio,/THEME_CATEGORIES.map\(c=><div key=\{c.type\} className="aca-ts-category-info"/);
+  assert.match(studio,/Non ancora analizzato/);
+  assert.match(studio,/Scansiona tema/);
+  assert.doesNotMatch(html,/Scansiona tema/);
   assert.doesNotMatch(html,/class="aca-ts-kpis"|<progress|0 disponibili|0 risorse/);
 });
 test('12V.2 missing inventory or error does not render a misleading scan or pre-scan catalog',()=>{
   for(const html of [render({themes:[]}),render({locales:[locales[0]]}),render({inventoryError:'Inventory unavailable'})]){
     assert.doesNotMatch(html,/class="aca-ts-before-scan"|class="aca-ts-kpis"|Scansiona tema/);
-    assert.match(html,/Seleziona un tema e una lingua disponibile/);
+    assert.match(html,/Caricamento ultima scansione/);
   }
+  assert.match(studio,/Seleziona un tema e una lingua disponibile/);
   assert.match(render({inventoryError:'Inventory unavailable'}),/Inventory unavailable/);
 });
 test('12V.2 after a scan content and detail flow vertically; partial coverage guards remain unchanged',()=>{
   assert.match(themeCss,/\.aca-ts-workspace\{grid-template-columns:minmax\(0,1fr\)/);
   assert.match(themeCss,/\.aca-ts-content-panel>\.aca-ts-list\{max-height:none;overflow:visible\}/);
-  assert.match(studio,/\{report&&<div className="aca-ts-workspace">/);
+  assert.match(studio,/\{report&&!busy&&<div className="aca-ts-workspace">/);
   assert.match(studio,/\{expanded&&<div className="aca-ts-detail"><Detail/);
   assert.match(studio,/const verified=!!report&&complete&&rows.length>0/);
   assert.match(studio,/Copertura del tema da verificare/);

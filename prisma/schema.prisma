@@ -26,3 +26,13 @@ model Session {
   refreshToken        String?
   refreshTokenExpires DateTime?
 }
+
+// Last successful manual scan for each merchant and workspace.
+model ScanSnapshot {
+  shop      String
+  kind      String
+  payload   String
+  scannedAt DateTime @default(now())
+
+  @@id([shop, kind])
+}

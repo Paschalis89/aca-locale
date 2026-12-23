@@ -21,12 +21,12 @@ export function countJobFields(statuses:string[]):JobFieldCounts {
   for(const status of statuses)counts[status]=(counts[status]??0)+1;
   return counts;
 }
-const known=new Set(["PENDING","GENERATING","GENERATED","VALIDATED","NEEDS_REVIEW","APPROVED","PUBLISHED","REJECTED","DISCARDED","FAILED","VALIDATION_FAILED"]);
+const known=new Set(["PENDING","GENERATING","GENERATED","VALIDATED","NEEDS_REVIEW","APPROVED","PUBLISHED","REJECTED","DISCARDED","OBSOLETE","FAILED","VALIDATION_FAILED"]);
 export function jobLifecycle(status:string,total:number,counts?:JobFieldCounts) {
   const verified=!!counts&&total>0&&Object.entries(counts).every(([key,v])=>known.has(key)&&Number.isSafeInteger(v)&&v>=0)&&Object.values(counts).reduce((a,b)=>a+b,0)===total;
   const n=(...keys:string[])=>verified?keys.reduce((sum,key)=>sum+(counts?.[key]??0),0):null;
-  const review=n("VALIDATED","NEEDS_REVIEW"), approved=n("APPROVED"), published=n("PUBLISHED"), discarded=n("REJECTED","DISCARDED"), failed=n("FAILED","VALIDATION_FAILED"), pending=n("PENDING","GENERATING","GENERATED");
-  const processed=n("VALIDATED","NEEDS_REVIEW","APPROVED","PUBLISHED","REJECTED","DISCARDED","FAILED","VALIDATION_FAILED");
+  const review=n("VALIDATED","NEEDS_REVIEW"), approved=n("APPROVED"), published=n("PUBLISHED"), discarded=n("REJECTED","DISCARDED","OBSOLETE"), failed=n("FAILED","VALIDATION_FAILED"), pending=n("PENDING","GENERATING","GENERATED");
+  const processed=n("VALIDATED","NEEDS_REVIEW","APPROVED","PUBLISHED","REJECTED","DISCARDED","OBSOLETE","FAILED","VALIDATION_FAILED");
   const state:Lifecycle=["QUEUED","RUNNING","TRANSLATING"].includes(status)?"ACTIVE":
     status==="PUBLISHING"||status==="FAILED"||status==="PARTIAL"||(failed??0)>0?"ATTENTION":
     status==="CANCELLED"?"CANCELLED":!verified?"VERIFY":(review??0)>0?"REVIEW":

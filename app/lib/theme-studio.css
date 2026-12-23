@@ -161,3 +161,11 @@
 .aca-ts-job-footer{align-items:center}
 @media(max-width:850px){.aca-ts-field-actions{justify-content:flex-start}}
 @media(max-width:550px){.aca-ts-field-statuses{flex-basis:100%}.aca-ts-field{padding:10px 6px}}
+.aca-recovery{display:grid;gap:14px;margin:16px 0}
+.aca-recovery .aca-ts-note p{margin:6px 0 0}
+.aca-recovery-list{display:grid;max-height:420px;overflow:auto;gap:8px}
+.aca-recovery-row{display:flex;align-items:flex-start;gap:12px;padding:12px;border:1px solid #dfe1e6;border-radius:10px;overflow-wrap:anywhere}
+.aca-recovery-row>span{display:grid;gap:5px;min-width:0}
+.aca-recovery-row small{color:#697383}
+.aca-recovery-row:has(input:checked){background:#eef3ff;border-color:#487bc7}
+.aca-scan-snapshot-note{margin:12px 0;padding:12px 16px}
