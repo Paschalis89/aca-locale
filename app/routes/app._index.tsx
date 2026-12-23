@@ -34,7 +34,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 
 import { authenticate } from "../shopify.server";
 import { formatUsageUsd, formatKnownUsageCost, usageHasUnpricedCosts } from "../lib/usage-analytics";
-import { catalogPrice } from "../lib/catalog-pricing";
+import { catalogPrice, observedModelCost, type ModelObservation } from "../lib/catalog-pricing";
 import { pricingRowsFromRules, rulesFromPricingRows, type PricingEditorRow } from "../lib/usage-pricing-editor";
 import { qualitySnapshot } from "../lib/translation-quality";
 import { SeoStudio } from "../lib/seo-studio";
@@ -231,6 +231,7 @@ type UsageSummary = {
   byStage?: Array<UsageTotals & { stage: string }>;
   byProvider?: UsageProviderRow[];
   byProviderStage?: UsageProviderRow[];
+  modelObservations?: ModelObservation[];
   daily?: Array<UsageTotals & { date: string }>;
   monthly?: Array<UsageTotals & { month: string }>;
 };
@@ -391,6 +392,8 @@ type GlossaryEntry = {
   updatedAt: string;
 };
 
+type KeywordRow={term:string;occurrences:number;fields:number;reason?:string};
+type KeywordReport={sourceLocale:string;storeFields:number;totalStoreFields:number;themeFields:number;themeDrafts:number;observedAt:string;candidates:KeywordRow[];recommendations?:KeywordRow[];provider?:string|null;model?:string|null;usageRecorded?:boolean;validResponse?:boolean;estimatedCostUsd?:number|null};
 type GlossaryData = {
   id: string;
   name: string;
@@ -532,7 +535,12 @@ export default function Index() {
   };
 
   const [activeTab, setActiveTab] = useState<AppTab>("overview");
-  const [glossaryView,setGlossaryView]=useState<"rules"|"test">("rules");
+  const [glossaryView,setGlossaryView]=useState<"rules"|"test"|"keywords">("rules");
+  const [keywordReport,setKeywordReport]=useState<KeywordReport|null>(null);
+  const [keywordSearch,setKeywordSearch]=useState("");
+  const [keywordPage,setKeywordPage]=useState(1);
+  const [keywordRecommendationsOnly,setKeywordRecommendationsOnly]=useState(false);
+  const [keywordError,setKeywordError]=useState<string|null>(null);
   const [marketView,setMarketView]=useState<"markets"|"languages">("markets");
   const [scannerMode,setScannerMode]=useState<"STORE"|"THEME">("STORE");
   const [settingsView,setSettingsView]=useState<"general"|"theme-diagnostics">("general");
@@ -1248,7 +1256,8 @@ export default function Index() {
     setCatalogPricing(null);
     await runAction("ai-model-catalog", async () => {
       try {
-        const [data, pricing] = await Promise.all([apiCall("/api/backend/ai-models", {}, false), apiCall("/api/backend/usage-pricing", {}, false).catch(()=>null)]);
+        const [data, pricing, observations] = await Promise.all([apiCall("/api/backend/ai-models", {}, false), apiCall("/api/backend/usage-pricing", {}, false).catch(()=>null),apiCall("/api/backend/translation-jobs/usage/summary?days=30",{},false).catch(()=>null)]);
+        if(observations)setUsageSummary(observations);
         if(pricing) setCatalogPricing({rules:pricing.rules,version:pricing.version??0,source:pricing.source??"ENVIRONMENT"});
         if (!Array.isArray(data?.providers)) throw new Error("Invalid model catalog response.");
         setAiModelCatalog(data as AiModelCatalog);
@@ -1469,6 +1478,14 @@ export default function Index() {
     finally { setQuotaLoading(false); }
   };
 
+  const loadCostObservations=async()=>{
+    setCatalogPricing(null);
+    try{
+      const [data,pricing]=await Promise.all([apiCall("/api/backend/translation-jobs/usage/summary?days=30",{},false),apiCall("/api/backend/usage-pricing",{},false).catch(()=>null)]);
+      setUsageSummary(data);
+      if(pricing)setCatalogPricing({rules:pricing.rules,version:pricing.version??0,source:pricing.source??"ENVIRONMENT"});
+    }catch{setUsageSummary(null);}
+  };
   const loadUsage = async () => {
     setLoadingUsage(true);
     setUsageError(null);
@@ -1480,6 +1497,8 @@ export default function Index() {
         false,
       );
       setUsageSummary(data);
+      const pricing=await apiCall("/api/backend/usage-pricing",{},false).catch(()=>null);
+      setCatalogPricing(pricing?{rules:pricing.rules,version:pricing.version??0,source:pricing.source??"ENVIRONMENT"}:null);
     } catch (error) {
       console.error(error);
       setUsageError(
@@ -2257,7 +2276,7 @@ export default function Index() {
         const result=await apiCall("/api/backend/translation-workspace",{method:"POST",body:JSON.stringify({kind:"STANDARD",workId:job.id,field:item.id,action:item.status==="REJECTED"?"REOPEN_DISCARDED":"REVISE"})},false);
         if (!result?.jobId || !result?.itemId) throw new Error("Revision unavailable.");
         openStandardReview(result.jobId,result.itemId); refreshReview(); void loadJobs();
-        setReviewFeedback(language==="it"?"Nuova proposta pronta. Modifica e approva il testo.":"New proposal ready. Edit and approve the text.");
+        setReviewFeedback(result.sourceVerifiedAt?text("Campo verificato su Shopify e assegnato alla nuova revisione. Nessuna scansione globale.","Field verified on Shopify and assigned to the new review. No full scan."):text("Nuova proposta pronta. Modifica e approva il testo.","New proposal ready. Edit and approve the text."));
       }),
     });
   };
@@ -2532,7 +2551,7 @@ export default function Index() {
         setReviewStatus(cancel?(field.revisionHistory?.at(-1)?.status==="PUBLISHED"?"PUBLISHED":"APPROVED"):"ALL");
         setReviewSelection(themeKey(draft.id,field.key));setReviewDetailOpen(true);setReviewMarks(null);autoReviewCheck.current=null;setReviewPageNumber(1);
         await loadThemeDrafts();
-        setReviewFeedback(language==="it"?"Revisione aggiornata. Nessuna modifica su Shopify.":"Review updated. Shopify unchanged.");
+        setReviewFeedback(cancel?text("Revisione aggiornata. Nessuna modifica su Shopify.","Review updated. Shopify unchanged."):text("Campo Shopify verificato e riaperto in revisione. Nessuna modifica online.","Shopify field verified and reopened for review. No online changes."));
       })
     });
   };
@@ -2771,6 +2790,25 @@ export default function Index() {
     );
   };
 
+  const loadKeywordReport=async (withAi=false)=>{
+    if(withAi&&!(await askProjectConfirmation(text("Analizza keyword con IA","Analyze keywords with AI"),
+      text("Una richiesta al modello di revisione configurato può avere un costo. Verranno inviati solo termini e frequenze del campione locale. Nessuna regola verrà salvata automaticamente.","One request to the configured review model can incur costs. Only terms and counts from the local sample are sent. No rule is saved automatically."),
+      text("Analizza con IA","Analyze with AI"))))return;
+    setKeywordError(null);
+    await runAction("keyword-intelligence",async()=>{
+      try{
+        const data=await apiCall("/api/backend/glossary/keywords",withAi?{method:"POST",body:JSON.stringify({confirmProviderUsage:true})}:{},false);
+        if(!Array.isArray(data?.candidates))throw new Error("Invalid keyword report.");
+        setKeywordReport(data);setKeywordPage(1);setKeywordRecommendationsOnly(withAi&&Array.isArray(data.recommendations));
+      }catch(error){setKeywordError(error instanceof Error?error.message:text("Analisi non disponibile","Analysis unavailable"));throw error;}
+    });
+  };
+  const draftKeyword=async(row:KeywordRow)=>{
+    if(glossaryDraft.sourceTerm.trim()&&!(await askProjectConfirmation(text("Nuova regola","New rule"),text("Sostituire la bozza non salvata dell’editor?","Replace the unsaved editor draft?"),text("Continua","Continue"))))return;
+    setEditingGlossaryEntryId(null);
+    setGlossaryDraft({...emptyGlossaryDraft(),sourceTerm:row.term,ruleType:"PREFERRED_TRANSLATION",targetLocale:glossaryTestLocale,caseSensitive:false});
+    setGlossaryView("rules");
+  };
   const resetGlossaryForm = () => {
     setEditingGlossaryEntryId(null);
     setGlossaryDraft(emptyGlossaryDraft());
@@ -3066,7 +3104,8 @@ export default function Index() {
   };
   const pubReason=(error:unknown)=>{
     const data=(error as {responseData?:{code?:string;message?:string}})?.responseData;
-    const messages:Record<string,string>={SOURCE_DIGEST_MISMATCH:text("La sorgente è cambiata. Riscansiona e genera una nuova proposta.","Source changed. Rescan and regenerate."),
+    const messages:Record<string,string>={GLOSSARY_VALIDATION_CHANGED:text("Glossario o validazione aggiornati. Riapri in revisione e verifica il testo; non serve una scansione globale.","Glossary or validation updated. Reopen for review; no full scan required."),
+      SOURCE_DIGEST_REFRESH_REQUIRED:text("Il testo sorgente è invariato, ma Shopify ha aggiornato il digest. Riapri in revisione per una verifica mirata.","Source text is unchanged, but Shopify updated its digest. Reopen for a targeted verification."),SOURCE_DIGEST_MISMATCH:text("La sorgente è cambiata. Riscansiona e genera una nuova proposta.","Source changed. Rescan and regenerate."),
       SOURCE_CHANGED:text("La sorgente è cambiata. Riscansiona e genera una nuova proposta.","Source changed. Rescan and regenerate."),
       STALE_SOURCE:text("La sorgente è cambiata. Riscansiona e genera una nuova proposta.","Source changed. Rescan and regenerate."),
       EXISTING_TRANSLATION:text("Shopify contiene una traduzione diversa. Nessuna sovrascrittura.","Shopify has a different translation. No overwrite."),
@@ -3125,7 +3164,7 @@ export default function Index() {
             }catch(error){
               failure=pubReason(error);
               const code=(error as {responseData?:{code?:string}})?.responseData?.code;
-              const blockedBeforeWrite=["PREFLIGHT_CHANGED","EXISTING_TRANSLATION","SOURCE_CHANGED","SOURCE_DIGEST_MISMATCH","STALE_SOURCE","REVISION_TARGET_CHANGED","NOT_APPROVED","APPROVAL_CHANGED","TARGET_UNAVAILABLE","RESOURCE_CHANGED","THEME_MISMATCH"].includes(code??"");
+              const blockedBeforeWrite=["PREFLIGHT_CHANGED","EXISTING_TRANSLATION","SOURCE_CHANGED","SOURCE_DIGEST_REFRESH_REQUIRED","GLOSSARY_VALIDATION_CHANGED","SOURCE_DIGEST_MISMATCH","STALE_SOURCE","REVISION_TARGET_CHANGED","NOT_APPROVED","APPROVAL_CHANGED","TARGET_UNAVAILABLE","RESOURCE_CHANGED","THEME_MISMATCH"].includes(code??"");
               setPubCheck(row,{state:blockedBeforeWrite?"ATTENTION":"UNCERTAIN",reason:failure});break;
             }
           }
@@ -3178,6 +3217,7 @@ export default function Index() {
   }else if(workspacePage==="glossary"){
     contextAction("rules",text("Regole","Rules"),glossaryView==="rules",()=>setGlossaryView("rules"));
     contextAction("test",text("Test traduzione","Translation test"),glossaryView==="test",()=>setGlossaryView("test"));
+    contextAction("keywords",text("Ricerca keyword","Keyword research"),glossaryView==="keywords",()=>setGlossaryView("keywords"));
   }else if(workspacePage==="automations"){
     for(const [id,it,en] of [["overview","Panoramica","Overview"],["rules","Regole","Rules"],["schedule","Pianificazione","Scheduling"],["events","Storico","History"]] as const){
       contextAction(id,text(it,en),automationView===id,()=>{setAutomationView(id);},automationBusy);
@@ -3966,6 +4006,8 @@ export default function Index() {
                       `Next job: ${nextJobSize}. Remaining: ${availableForJob-nextJobSize}. Assigned fields are skipped. Actual quantity is checked before enqueueing.`}</small>
                     {availableForJob>MAX_JOB_FIELDS && <small>{language==="it"?"Massimo 500 campi per lavoro. Dopo la creazione, aggiorna e prepara il lotto successivo.":"Maximum 500 fields per job. After creating, refresh and prepare the next batch."}</small>}
                     <small>{language==="it"?"La creazione avvia traduzioni a consumo, senza pubblicare.":"Creation starts metered translations, without publishing."}</small>
+                    <div className="aca-13c5-forecast"><strong>{text("Previsione costo del lotto","Batch cost forecast")}</strong><div className="aca-actions"><button type="button" className="aca-btn" disabled={!!busyAction||aiConfigurationLoading} onClick={()=>void runAction("model-cost-forecast",async()=>{await Promise.all([loadCostObservations(),loadAiConfiguration()]);})}>{text("Calcola previsione","Calculate forecast")}</button></div>
+                    {aiConfigurationLoaded&&usageSummary?.modelObservations?(()=>{const row=usageSummary.modelObservations.find(r=>r.stage==="TRANSLATION"&&r.provider===aiConfiguration.translationProvider&&r.model===(aiConfiguration.translationProvider==="DEEPL"?null:aiConfiguration.translationModel));const cost=row?observedModelCost(row,catalogPricing?.rules):null;return <p>{cost===null?text("Dati o tariffe non disponibili per il modello configurato.","Data or rates unavailable for the configured model."):text("Traduzione stimata","Estimated translation")+": "+moneyEstimate(cost*nextJobSize,language)+" · "+row!.samples+" "+text("chiamate osservate","observed calls")}. {text("Ipotesi di una chiamata riuscita per campo; revisioni IA, retry e fallback esclusi.","Assumes one successful call per field; AI review, retries and fallback excluded.")}</p>})():null}</div>
                   </div>
                 )}
                 <div className="aca-actions">
@@ -4597,6 +4639,17 @@ export default function Index() {
                 void confirm();
               }}
             /> : null}
+            {glossaryView==="keywords"?<Card title={text("Ricerca keyword","Keyword research")} subtitle={text("Termini più ricorrenti nei contenuti già rilevati da ACA Locale.","Most frequent terms in locally observed content.")}>
+              <div className="aca-actions"><ActionButton label={text("Analizza contenuti locali","Analyze local content")} actionKey="keyword-intelligence" busyAction={busyAction} onClick={()=>void loadKeywordReport()}/><button type="button" className="aca-btn aca-btn-primary" disabled={!!busyAction||!keywordReport?.candidates.length} onClick={()=>void loadKeywordReport(true)}>{text("Suggerimenti IA","AI suggestions")}</button></div>
+              <InfoCallout tone="blue">{text("La frequenza misura i testi campionati del negozio, non il volume di ricerca Google. Il conteggio locale è gratuito; l’analisi IA è facoltativa e a consumo.","Frequency measures sampled store text, not Google search volume. Local counting is free; AI recommendations are optional and metered.")}</InfoCallout>
+              {keywordError?<InfoCallout tone="orange">{keywordError}</InfoCallout>:null}
+              {keywordReport?<><div className="aca-form-grid-2"><MiniStat label={text("Campi negozio campionati","Sampled store fields")} value={keywordReport.storeFields+" / "+keywordReport.totalStoreFields}/><MiniStat label={text("Campi tema nelle bozze","Theme draft fields")} value={String(keywordReport.themeFields)}/></div>
+              <p className="aca-muted-small">{text("Campione: massimo 1.000 campi negozio e 500 campi da 100 bozze tema; primi 2.000 caratteri per campo. Non rappresenta l’intero negozio.","Sample: up to 1,000 store fields and 500 fields from 100 theme drafts; first 2,000 characters per field. Not exhaustive.")} · {formatDateTime(keywordReport.observedAt)}</p>
+              {keywordReport.provider?<p>{keywordReport.provider} · {keywordReport.model} · {text("Costo stimato","Estimated cost")}: {keywordReport.estimatedCostUsd==null?text("Non reperibile","Unavailable"):moneyEstimate(keywordReport.estimatedCostUsd,language)}{keywordReport.usageRecorded===false?" · "+text("Consumo non confermato","Usage not confirmed"):""}{keywordReport.validResponse===false?" · "+text("Risposta IA non valida","Invalid AI response"):""}</p>:null}
+              <div className="aca-actions"><input style={{...inputStyle,maxWidth:350}} placeholder={text("Cerca keyword…","Search keyword…")} value={keywordSearch} onChange={e=>{setKeywordSearch(e.target.value);setKeywordPage(1)}}/><button type="button" className="aca-btn" aria-pressed={!keywordRecommendationsOnly} onClick={()=>{setKeywordRecommendationsOnly(false);setKeywordPage(1)}}>{text("Tutte","All")}</button>{keywordReport.recommendations?<button type="button" className="aca-btn" aria-pressed={keywordRecommendationsOnly} onClick={()=>{setKeywordRecommendationsOnly(true);setKeywordPage(1)}}>{text("Consigliate dall’IA","AI recommendations")}</button>:null}</div>
+              {(()=>{const rows=(keywordRecommendationsOnly?keywordReport.recommendations??[]:keywordReport.candidates).filter(row=>row.term.toLocaleLowerCase().includes(keywordSearch.trim().toLocaleLowerCase()));const page=Math.min(keywordPage,Math.max(1,Math.ceil(rows.length/12)));return <><div className="aca-13c5-keyword-list">{rows.slice((page-1)*12,page*12).map(row=>{const exists=glossary?.entries.some(e=>e.sourceTerm.normalize("NFC").toLocaleLowerCase()===row.term);return <div key={row.term} className="aca-13c5-keyword-row"><div><strong>{row.term}</strong>{row.reason?<small>{row.reason}</small>:null}</div><div><strong>{row.occurrences}</strong><small>{text("Occorrenze","Occurrences")}</small></div><div><strong>{row.fields}</strong><small>{text("Campi","Fields")}</small></div>{exists?<Pill tone="green" text={text("Nel glossario","In glossary")}/>:<button className="aca-btn" type="button" disabled={!!busyAction||!glossary} onClick={()=>void draftKeyword(row)}>{text("Crea regola","Create rule")}</button>}</div>})}{!rows.length?<p>{text("Nessuna keyword in questi risultati.","No keywords in these results.")}</p>:null}</div><div className="aca-actions"><button type="button" className="aca-btn" disabled={page<=1} onClick={()=>setKeywordPage(page-1)}>{text("Precedente","Previous")}</button><span>{page} / {Math.max(1,Math.ceil(rows.length/12))}</span><button type="button" className="aca-btn" disabled={page*12>=rows.length} onClick={()=>setKeywordPage(page+1)}>{text("Successiva","Next")}</button></div></>})()}
+              </>:<p className="aca-muted-small">{text("Avvia il conteggio locale per trovare i termini ricorrenti.","Run the local count to find recurring terms.")}</p>}
+            </Card>:null}
             <div className="aca-layout-glossary">
               <div className="aca-glossary-editor"><Card
                 title={editingGlossaryEntryId ? "Edit Glossary Term" : "Add Glossary Term"}
@@ -5029,6 +5082,11 @@ export default function Index() {
                   <MiniStat label={language === "it" ? "Chiamate senza prezzo" : "Unpriced calls"} value={String(usageSummary.totals?.unpricedEvents ?? 0)} />
                 </div>
                 {(usageHasUnpricedCosts(usageSummary.totals) || usageSummary.totals.usageUnknownEvents > 0) ? <InfoCallout tone="orange">{coverageMessage(usageSummary.totals.knownUsageUnpricedEvents, usageSummary.totals.usageUnknownEvents, language)}</InfoCallout> : null}
+                <Card title={text("Costo e utilizzo per modello","Model cost and usage")} subtitle={text("Ultimi 30 giorni · traduzioni e revisioni distinte","Last 30 days · separate translation and review")}>
+                  <ModelCostTable rows={usageSummary.modelObservations??[]} rules={catalogPricing?.rules} language={language}/>
+                  <p className="aca-muted-small">{text("Le medie sono per singola chiamata riuscita con utilizzo noto; applicano le tariffe esatte attualmente configurate. Non sono fatture, non stimano retry o fallback. Latenza e qualità per chiamata non sono registrate nello storico.","Averages are per successful call with known usage, using exact current configured rates. They are not invoices and exclude retry/fallback forecasts. Per-call latency and quality are not recorded historically.")}</p>
+                  <button type="button" className="aca-btn" onClick={openBudgetPricing}>{text("Aggiorna tariffe e storico modifiche","Update rates and view revision history")}</button>
+                </Card>
                 {(usageSummary.totals.backfilledEvents ?? 0) > 0 ? <p className="aca-muted-small">{language === "it" ? `${usageSummary.totals.backfilledEvents} eventi includono stime retroattive, non importi verificati in fattura.` : `${usageSummary.totals.backfilledEvents} events include retroactive estimates, not invoice-verified costs.`}</p> : null}
                 <div className="aca-system-detail"><div className="aca-system-workspace">
                 <Card title={uiTranslate("Usage by stage", language)}>
@@ -5222,18 +5280,18 @@ export default function Index() {
                       </select>
                       <input aria-label={uiTranslate("Search AI models", language)} placeholder={uiTranslate("Search model ID or name", language)} style={{ ...inputStyle, maxWidth: 270 }} value={aiCatalogSearch} onChange={(event) => setAiCatalogSearch(event.target.value)} />
                     </div>
-                    <InfoCallout tone="blue">{text("Tariffe configurate in Consumi e budget (USD). Stima per una traduzione di 1.000 token in ingresso + 1.000 in uscita; DeepL: 1.000 caratteri. Non è un prezzo fisso né una tariffa live del provider.","Rates configured in Usage and budget (USD). Estimate per translation: 1,000 input + 1,000 output tokens; DeepL: 1,000 characters. Not a fixed or live provider price.")}{catalogPricing?catalogPricing.version>0?text(" · Versione "," · Version ")+catalogPricing.version:text(" · Configurazione ambiente"," · Environment configuration"):text(" · Tariffe non disponibili"," · Rates unavailable")}</InfoCallout>
+                    <InfoCallout tone="blue">{text("Tariffe configurate in Consumi e budget (USD). Le medie si basano sui consumi misurati negli ultimi 30 giorni. In assenza di campioni viene mostrato solo il riferimento 1.000 token in ingresso + 1.000 in uscita (DeepL: 1.000 caratteri). Non è un prezzo fisso né una tariffa live del provider.","Rates configured in Usage and budget (USD). Averages use measured consumption over 30 days; without samples only the 1,000 input + 1,000 output token reference (DeepL: 1,000 characters) is shown. Not a fixed or live provider price.")}{catalogPricing?catalogPricing.version>0?text(" · Versione "," · Version ")+catalogPricing.version:text(" · Configurazione ambiente"," · Environment configuration"):text(" · Tariffe non disponibili"," · Rates unavailable")}</InfoCallout>
                     {aiModelCatalog.providers.filter((provider) => aiCatalogProviderFilter === "ALL" || provider.provider === aiCatalogProviderFilter).map((provider) => {
                       const models = provider.models.filter((model) => model.selectable && `${model.id} ${model.name}`.toLowerCase().includes(aiCatalogSearch.trim().toLowerCase()));
                       return (
                         <div key={provider.provider} style={{ border: `1px solid ${ACA.line}`, borderRadius: 8, padding: 10 }}>
                           <strong>{provider.provider.toUpperCase()} · {provider.status} · {provider.modelCount} <UiText value="reported" /></strong>
                           {provider.status !== "OK" ? <p className="aca-muted-small"><UiText value="Catalog not available for this provider." /></p> : null}
-                          {provider.provider.toUpperCase() === "DEEPL" ? <div className="aca-13c4-catalog-row"><p className="aca-muted-small"><UiText value="DeepL requires no model ID." /></p><CatalogModelPrice rules={catalogPricing?.rules} provider={provider.provider} model="*" language={language}/></div> : null}
+                          {provider.provider.toUpperCase() === "DEEPL" ? <div className="aca-13c4-catalog-row"><p className="aca-muted-small"><UiText value="DeepL requires no model ID." /></p><CatalogModelPrice rules={catalogPricing?.rules} provider={provider.provider} model="*" language={language} observations={usageSummary?.modelObservations}/></div> : null}
                           {models.length === 0 && provider.requiresModel && provider.status === "OK" ? <p className="aca-muted-small"><UiText value="No selectable models match the filter." /></p> : null}
                           {models.slice(0, 25).map((model) => (
                             <div key={model.id} className="aca-13c4-catalog-row">
-                              <div className="aca-13c4-catalog-name"><strong>{model.name}</strong><div className="aca-muted-small">{model.id}</div></div><CatalogModelPrice rules={catalogPricing?.rules} provider={provider.provider} model={model.id} language={language}/>
+                              <div className="aca-13c4-catalog-name"><strong>{model.name}</strong><div className="aca-muted-small">{model.id}</div></div><CatalogModelPrice rules={catalogPricing?.rules} provider={provider.provider} model={model.id} language={language} observations={usageSummary?.modelObservations}/>
                               <button type="button" className="aca-mini-action" disabled={!aiConfigurationLoaded || aiConfigurationLoading || Boolean(busyAction)} onClick={() => chooseAiCatalogModel(provider.provider, model.id, "translation")}><UiText value="Use for translation" /></button>
                               <button type="button" className="aca-mini-action" disabled={!aiConfigurationLoaded || aiConfigurationLoading || Boolean(busyAction)} onClick={() => chooseAiCatalogModel(provider.provider, model.id, "fallback")}><UiText value="Use as fallback" /></button>
                               <button type="button" className="aca-mini-action" disabled={!aiConfigurationLoaded || aiConfigurationLoading || Boolean(busyAction)} onClick={() => chooseAiCatalogModel(provider.provider, model.id, "review")}><UiText value="Use for review" /></button>
@@ -5928,11 +5986,23 @@ function ContextReviewBadge({ item, language }: {item: JobItem; language: UiLang
   return <div style={{ marginTop: 5 }}><Pill tone={summary.needsReview ? "orange" : "green"} text={summary.needsReview ? (language === "it" ? "Verifica umana" : "Human check") : (language === "it" ? "Contesto verificato" : "Context checked")} /> {summary.total > 0 ? <span className="aca-muted-small">{summary.compliant}/{summary.total}</span> : null}</div>;
 }
 
-function CatalogModelPrice({rules,provider,model,language}:{rules:unknown;provider:string;model:string;language:UiLanguage}){
+function moneyEstimate(n:number,language:UiLanguage){return new Intl.NumberFormat(language==="it"?"it-IT":"en-US",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:8}).format(n);}
+function ModelCostTable({rows,rules,language}:{rows:ModelObservation[];rules:unknown;language:UiLanguage}){
+  const it=language==="it", [filter,setFilter]=useState("ALL"),[calls,setCalls]=useState(100);
+  const scoped=rows.filter(r=>filter==="ALL"||r.stage===filter);
+  const fmt=(n:number|null)=>n===null?"—":moneyEstimate(n,language);
+  const num=(n:number|null)=>n===null?"—":Math.round(n).toLocaleString(language);
+  return <div className="aca-column-stack"><div className="aca-actions"><select aria-label={it?"Tipo operazione":"Operation"} value={filter} onChange={e=>setFilter(e.target.value)}><option value="ALL">{it?"Tutte le operazioni":"All operations"}</option><option value="TRANSLATION">{it?"Traduzioni":"Translations"}</option><option value="AI_REVIEW">{it?"Revisioni IA":"AI reviews"}</option><option value="GLOSSARY_PREVIEW">{it?"Test glossario e keyword":"Glossary & keyword tests"}</option></select><label>{it?"Simula chiamate":"Forecast calls"} <input aria-label={it?"Numero di chiamate":"Number of calls"} type="number" min={1} max={100000} value={calls} onChange={e=>setCalls(Math.max(1,Math.min(100000,Math.floor(Number(e.target.value)||1))))}/></label></div>
+    <div className="aca-13c5-model-table"><table><thead><tr>{(it?["Modello / operazione","Campioni noti / riuscite","Token medi IN / OUT","Caratteri medi","Costo medio storico*","Stima attuale / chiamata","Previsione lotto"]:["Model / operation","Known samples / success","Mean IN / OUT tokens","Mean characters","Historical mean cost*","Current estimate / call","Batch forecast"]).map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{scoped.map(r=>{const estimate=observedModelCost(r,rules);return <tr key={JSON.stringify([r.provider,r.model,r.stage])}><td><strong>{r.provider} {r.model??""}</strong><small style={{display:"block"}}>{r.stage==="TRANSLATION"?(it?"Traduzione":"Translation"):r.stage==="AI_REVIEW"?(it?"Revisione IA":"AI review"):(it?"Test glossario/keyword":"Glossary/keyword test")}</small></td><td>{r.samples} / {r.successes}<small style={{display:"block"}}>{r.calls} {it?"chiamate":"calls"}</small></td><td>{num(r.meanInput)} / {num(r.meanOutput)}</td><td>{num(r.meanCharacters)}</td><td>{fmt(r.historicalMeanUsd)}<small style={{display:"block"}}>{r.pricedSamples} {it?"prezzati":"priced"}</small></td><td>{fmt(estimate)}</td><td>{fmt(estimate===null?null:estimate*calls)}</td></tr>})}</tbody></table></div>
+    {!scoped.length?<p>{it?"Nessun consumo registrato per questa operazione.":"No recorded usage for this operation."}</p>:null}
+    <p className="aca-muted-small">{it?"* Stima salvata all’epoca della chiamata (solo campioni prezzati); — = dato o tariffa non reperibile.":"* Estimate saved at call time (priced samples only); — = missing data or rate."}</p></div>;
+}
+function CatalogModelPrice({rules,provider,model,language,observations}:{rules:unknown;provider:string;model:string;language:UiLanguage;observations?:ModelObservation[]}){
   const price=catalogPrice(rules,provider,model);
-  const it=language==="it";
-  const money=(n:number)=>new Intl.NumberFormat(it?"it-IT":"en-US",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:6}).format(n);
-  return <div className="aca-13c4-catalog-price">{price?<><strong>{it?"Stima":"Estimate"}: {money(price.estimatedUsd)}</strong><small>{price.kind==="tokens"?`${it?"Ingresso":"Input"} ${money(price.input)} · ${it?"Uscita":"Output"} ${money(price.output)} / 1M token`:`${money(price.rate)} / 1M ${it?"caratteri":"characters"}`}</small></>:<span className="aca-muted-small">{it?"Prezzo non reperibile":"Price unavailable"}</span>}</div>;
+  const it=language==="it", money=(n:number)=>moneyEstimate(n,language);
+  const rows=(observations??[]).filter(r=>r.provider===provider.toUpperCase()&&(r.model??"*")===model&&["TRANSLATION","AI_REVIEW"].includes(r.stage));
+  return <div className="aca-13c4-catalog-price">{price?<><strong>{it?"Riferimento":"Reference"}: {money(price.estimatedUsd)}</strong><small>{price.kind==="tokens"?`${it?"Ingresso":"Input"} ${money(price.input)} · ${it?"Uscita":"Output"} ${money(price.output)} / 1M token`:`${money(price.rate)} / 1M ${it?"caratteri":"characters"}`}</small></>:<span className="aca-muted-small">{it?"Prezzo non reperibile":"Price unavailable"}</span>}
+    {rows.length?rows.map(r=>{const cost=observedModelCost(r,rules);return <small key={r.stage}>{r.stage==="TRANSLATION"?(it?"Traduzione":"Translation"):(it?"Revisione IA":"AI review")}: {cost===null?"—":money(cost)} · {r.samples} {it?"campioni":"samples"}</small>}):<small>{it?"Nessun campione storico":"No historical samples"}</small>}</div>;
 }
 function AiReviewOverview({language,score,provider,model,reviewedAt,automatic,complete,occurrences,analyzed,proposedScore}:{language:UiLanguage;score?:number|null;provider?:string|null;model?:string|null;reviewedAt?:string|null;automatic?:boolean;complete?:boolean;occurrences?:number;analyzed?:number;proposedScore?:number|null}) {
   const it=language==="it";

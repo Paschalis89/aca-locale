@@ -355,7 +355,7 @@ export async function action({
             "The Shopify source content changed after this translation was generated. Rescan and regenerate before publishing.",
 
           code:
-            "SOURCE_DIGEST_MISMATCH",
+            content.value===item.sourceValue ? "SOURCE_DIGEST_REFRESH_REQUIRED" : "SOURCE_DIGEST_MISMATCH",
 
           storedDigest:
             item.sourceDigest,

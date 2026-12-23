@@ -14,6 +14,7 @@ import { GlossaryService } from '../glossary/glossary.service.js';
 type DraftField = {
   key: string;
   digest: string;
+  sourceVerifiedAt?:string;
   sourceValue?: string;
   translatedValue?: string;
   contentType?: string;
@@ -32,7 +33,7 @@ type DraftField = {
   publishedAt?: string;
   reviewRevision?: string;
   expectedTargetDigest?: string;
-  revisionHistory?: Array<{ value: string; status: string; reviewedAt?: string; publishedAt?: string; reopenedAt: string; reviewNote?:string; provider?: string; validationPassed?: boolean; validationIssues?: unknown }>;
+  revisionHistory?: Array<{ value: string; status: string; reviewedAt?: string; publishedAt?: string; reopenedAt: string; sourceDigest?:string; reviewNote?:string; provider?: string; validationPassed?: boolean; validationIssues?: unknown }>;
   publicationClaim?: { token: string; previousStatus: string };
 };
 const idleDrafts = ['DRAFT', 'NEEDS_REVIEW', 'PARTIAL_REVIEW', 'APPROVED', 'PUBLISHED'];
@@ -227,7 +228,7 @@ export class ThemeDraftTranslationService {
       const proof=verifyDiscardedReopenProof(shopDomain,reopenProof,timestamp,signature);
       if(!['REJECTED','DISCARDED'].includes(item.itemStatus??'')||item.publishedAt||item.revisionHistory?.length||
         !item.translatedValue?.trim()||!item.sourceValue?.trim()||proof.kind!=='THEME'||proof.workId!==draft.id||
-        proof.field!==key||proof.key!==key||proof.gid!==draft.resourceGid||proof.digest!==item.digest||proof.sourceValue!==item.sourceValue||
+        proof.field!==key||proof.key!==key||proof.gid!==draft.resourceGid||(proof.originalDigest??proof.digest)!==item.digest||proof.sourceValue!==item.sourceValue||
         proof.sourceLocale!==draft.sourceLocale||proof.targetLocale!==draft.targetLocale||proof.revision!==(item.reviewRevision??null)||
         (proof.targetDigest!==null&&!proof.targetOutdated&&proof.targetDigest!==hashValue(item.translatedValue)))
         throw new ConflictException('Discarded proposal no longer matches Shopify. Rescan before reopening.');
@@ -239,6 +240,7 @@ export class ThemeDraftTranslationService {
         ...(reviewerId?{actorId:reviewerId}:{}),...(item.discardNote||item.reviewNote?{note:item.discardNote??item.reviewNote}:{}),
         ...(item.reviewedAt?{reviewedAt:item.reviewedAt}:{}),...(item.aiReview?{aiReview:item.aiReview}:{}),
         ...(item.validationIssues!==undefined?{validationIssues:item.validationIssues}:{})}];
+      item.digest=proof.digest;item.sourceVerifiedAt=new Date().toISOString();
       if(proof.targetDigest!==null)item.expectedTargetDigest=proof.targetDigest;else delete item.expectedTargetDigest;
       item.itemStatus='NEEDS_REVIEW';
       delete item.reviewedAt;delete item.discardNote;delete item.reviewNote;delete item.validationPassed;delete item.validationIssues;delete item.errorMessage;
@@ -249,10 +251,18 @@ export class ThemeDraftTranslationService {
           typeof item.sourceValue !== 'string' || !item.sourceValue.trim()) {
         throw new ConflictException('Theme revision requires an approved or published field with saved source.');
       }
+      const proof=reopenProof!==undefined?verifyDiscardedReopenProof(shopDomain,reopenProof,timestamp,signature):null;
+      if(proof&&(proof.kind!=='THEME'||proof.workId!==id||proof.key!==key||proof.field!==key||proof.gid!==draft.resourceGid||
+        (proof.originalDigest??proof.digest)!==item.digest||proof.sourceValue!==item.sourceValue||
+        proof.sourceLocale!==draft.sourceLocale||proof.targetLocale!==draft.targetLocale||proof.revision!==(item.reviewRevision??null)||
+        (item.itemStatus==='PUBLISHED'&&(proof.targetDigest!==hashValue(item.translatedValue)))||
+        (item.expectedTargetDigest!==undefined&&proof.targetDigest!==item.expectedTargetDigest)||
+        (item.itemStatus==='APPROVED'&&item.expectedTargetDigest===undefined&&proof.targetDigest!==null&&!proof.targetOutdated&&proof.targetDigest!==hashValue(item.translatedValue))))
+        throw new ConflictException('Live source or target changed. Inspect Shopify before reopening.');
       const history = item.revisionHistory ?? [];
       if (history.length >= 20) throw new ConflictException('Theme revision history limit reached.');
       item.revisionHistory = [...history, {
-        value: item.translatedValue, status: item.itemStatus!, reopenedAt: new Date().toISOString(),
+        value: item.translatedValue, status: item.itemStatus!, reopenedAt: new Date().toISOString(), sourceDigest:item.digest,
         ...(item.reviewedAt ? { reviewedAt: item.reviewedAt } : {}),
         ...(item.reviewNote ? {reviewNote:item.reviewNote}:{}),
         ...(item.publishedAt ? { publishedAt: item.publishedAt } : {}),
@@ -260,6 +270,7 @@ export class ThemeDraftTranslationService {
         ...(item.validationPassed !== undefined ? { validationPassed: item.validationPassed } : {}),
         ...(item.validationIssues !== undefined ? { validationIssues: item.validationIssues } : {}),
       }];
+      if(proof){item.digest=proof.digest;item.sourceVerifiedAt=new Date().toISOString();}
       if (item.itemStatus === 'PUBLISHED') item.expectedTargetDigest = hashValue(item.translatedValue);
       item.itemStatus = 'NEEDS_REVIEW';
       delete item.reviewedAt;
@@ -351,7 +362,7 @@ export class ThemeDraftTranslationService {
       throw new ConflictException('Theme draft is busy.');
     }
     const { validation } = await this.checkCandidate(shopDomain, draft, item, claim.value, undefined, undefined, true);
-    if (!validation.passed) throw new BadRequestException({ message: 'Current glossary or validation changed. Reopen the field before publishing.', validation });
+    if (!validation.passed) throw new BadRequestException({ code:'GLOSSARY_VALIDATION_CHANGED', message: 'Current glossary or validation changed. Reopen the field before publishing.', validation });
     if (preflightOnly) return { ready: true, reconciliationOnly: false };
     const token = randomUUID();
     item.publicationClaim = { token, previousStatus: draft.status };

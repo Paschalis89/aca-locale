@@ -113,7 +113,7 @@ export class TranslationPublicationService {
      */
     if (item.sourceDigest !== item.field.sourceDigest) {
       throw new ConflictException({
-        code: 'SOURCE_CHANGED',
+        code: item.field.sourceValue===item.sourceValue ? 'SOURCE_DIGEST_REFRESH_REQUIRED' : 'SOURCE_CHANGED',
 
         message:
           'The Shopify source content changed after the translation job was created. Rescan and regenerate the translation.',
@@ -133,7 +133,7 @@ export class TranslationPublicationService {
       const input={sourceValue:item.sourceValue,translatedValue:item.approvedValue,sourceLocale:item.job.sourceLocale,targetLocale:item.job.targetLocale,
         contentType:item.field.type,resourceType:item.field.resource.resourceType,fieldKey:item.field.key,glossaryRules,includeGuidance:true};
       const validation=verifySavedGlossaryExceptions(input,this.validator.validate(input),JSON.stringify(['standard',shopifyDomain,item.jobId,item.id]),item.validationIssues);
-      if(!validation.passed) throw new ConflictException('Current validation changed. Reopen the item for manual review.');
+      if(!validation.passed) throw new ConflictException({code:'GLOSSARY_VALIDATION_CHANGED',message:'Current glossary or validation changed. Reopen the item for manual review.'});
     }
 
     // A manually reopened translation carries the previous target snapshot.

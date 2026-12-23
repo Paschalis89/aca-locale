@@ -1,3 +1,4 @@
+import { KeywordIntelligenceService } from './keyword-intelligence.service.js';
 import { IsString, MinLength, MaxLength } from 'class-validator';
 
 import {
@@ -75,6 +76,7 @@ export class GlossaryController {
   constructor(
     private readonly glossaryService:
       GlossaryService,
+    private readonly keywords: KeywordIntelligenceService,
   ) {}
 
   @Get()
@@ -200,6 +202,12 @@ export class GlossaryController {
       body,
     );
   }
+
+  @Get('keywords')
+  keywordList(@CurrentShop() shop: ShopifyAuthContext) { return this.keywords.list(shop.shopDomain); }
+
+  @Post('keywords')
+  keywordRecommendations(@CurrentShop() shop: ShopifyAuthContext, @Body() input: {confirmProviderUsage?:unknown}) { return this.keywords.recommend(shop.shopDomain,input); }
 
   @Get(':id')
   @ApiOperation({

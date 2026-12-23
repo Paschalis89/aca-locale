@@ -7,7 +7,7 @@ export const WORKSPACE_GROUPS = [
     { id:"publish", it:"Pubblicazioni", en:"Publications", icon:"publish" },
   ]},
   { it:"Ottimizzazione", en:"Optimization", pages:[
-    { id:"glossary", it:"Glossario", en:"Glossary", icon:"book" },
+    { id:"glossary", it:"Glossario e Keyword", en:"Glossary & Keywords", icon:"book" },
     { id:"seo", it:"SEO internazionale", en:"International SEO", icon:"search" },
     { id:"automations", it:"Automazioni", en:"Automations", icon:"automation" },
   ]},

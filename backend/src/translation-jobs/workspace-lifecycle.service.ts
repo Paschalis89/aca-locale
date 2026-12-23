@@ -52,7 +52,7 @@ export class WorkspaceLifecycleService {
           !/^[a-zA-Z0-9_-]{1,100}$/.test(workId) || !/^[a-zA-Z0-9_-]{1,100}$/.test(field)) {
         throw new BadRequestException('Invalid workspace action.');
       }
-      return this.revise(auth, workId, field, action==='REOPEN_DISCARDED' ? verifyDiscardedReopenProof(auth.shopDomain,(input as Record<string,unknown>).proof,timestamp,signature) : undefined);
+      return this.revise(auth, workId, field, action==='REOPEN_DISCARDED'||(input as Record<string,unknown>).proof!==undefined ? verifyDiscardedReopenProof(auth.shopDomain,(input as Record<string,unknown>).proof,timestamp,signature) : undefined, action==='REOPEN_DISCARDED');
     }
     if ((kind !== 'STANDARD' && kind !== 'THEME') ||
         typeof workId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(workId) ||
@@ -141,7 +141,7 @@ export class WorkspaceLifecycleService {
     });
   }
   // Create a separate, manual-only review item; never rewrite a published snapshot.
-  async revise(auth: ShopifyAuthContext, workId: string, itemId: string, proof?:ReopenProof) {
+  async revise(auth: ShopifyAuthContext, workId: string, itemId: string, proof?:ReopenProof, reopeningDiscard=!!proof) {
     const shop = await this.shop(auth.shopDomain);
     return this.prisma.$transaction(async tx => {
       const job = await tx.translationJob.findFirst({where:{id:workId,shopId:shop.id}});
@@ -152,7 +152,6 @@ export class WorkspaceLifecycleService {
         include:{field:{include:{resource:true}},publicationDecision:true},
       });
       if (!item) throw new NotFoundException('Proposal not found.');
-      const reopeningDiscard=!!proof;
       const candidateValue=reopeningDiscard?item.translatedValue:item.approvedValue;
       if (!terminal.includes(job.status) ||
           (reopeningDiscard ? item.status!=='REJECTED'||!!item.approvedAt||!!item.publishedAt : !['APPROVED','PUBLISHED'].includes(item.status)||!item.approvedAt) ||
@@ -171,18 +170,19 @@ export class WorkspaceLifecycleService {
       }
       const f=item.field;
       if (f.deletedAt || f.resource.deletedAt || f.resource.shopId!==shop.id ||
-          f.sourceDigest!==item.sourceDigest || f.sourceLocale!==job.sourceLocale ||
+          (proof&&f.sourceValue!==item.sourceValue) || (!proof&&f.sourceDigest!==item.sourceDigest) ||
+          (proof&&f.sourceDigest!==item.sourceDigest&&f.sourceDigest!==proof.digest) || f.sourceLocale!==job.sourceLocale ||
           f.type==='URI') throw new ConflictException('Source changed or excluded. Rescan before reopening.');
       if(proof&&(proof.kind!=='STANDARD'||proof.workId!==job.id||proof.field!==item.id||proof.gid!==f.resource.shopifyResourceId||proof.key!==f.key||
-          proof.digest!==f.sourceDigest||proof.sourceValue!==item.sourceValue||proof.sourceValue!==f.sourceValue||
+          (proof.originalDigest??proof.digest)!==item.sourceDigest||proof.sourceValue!==item.sourceValue||proof.sourceValue!==f.sourceValue||
           proof.sourceLocale!==job.sourceLocale||proof.targetLocale!==job.targetLocale||proof.revision!==item.updatedAt.toISOString()))
         throw new ConflictException('Source changed or excluded. Rescan before reopening.');
       const current = await tx.translationState.findUnique({where:{fieldId_targetLocale:{fieldId:item.fieldId,targetLocale:job.targetLocale}}});
-      if (!current || (item.status==='PUBLISHED' && (current.status!=='TRANSLATED' || current.translatedValue!==item.approvedValue))) {
+      if (!current || (item.status==='PUBLISHED' && ((current.status!=='TRANSLATED'&&!(proof&&current.status==='OUTDATED')) || current.translatedValue!==item.approvedValue))) {
         throw new ConflictException('This publication is no longer the recorded current translation. Rescan before reopening.');
       }
       if(proof&&(proof.targetDigest!==(current.translatedValue==null?null:createHash('sha256').update(current.translatedValue).digest('hex'))||
-          (proof.targetDigest!==null&&!proof.targetOutdated&&current.translatedValue!==candidateValue)))
+          (reopeningDiscard&&proof.targetDigest!==null&&!proof.targetOutdated&&current.translatedValue!==candidateValue)))
         throw new ConflictException('The live translation changed. Rescan before reopening.');
       const competing = await tx.translationJobItem.findFirst({where:{
         id:{not:item.id},fieldId:item.fieldId,job:{shopId:shop.id,targetLocale:job.targetLocale},
@@ -199,6 +199,15 @@ export class WorkspaceLifecycleService {
         if (revoked.count!==1) throw new ConflictException('Proposal changed. Refresh and retry.');
       }
       const now=new Date();
+      if(proof&&(f.sourceDigest!==proof.digest||current.status!==(proof.targetDigest===null?'MISSING':proof.targetOutdated?'OUTDATED':'TRANSLATED'))){
+        // Refresh ONLY the attested field; no full-resource or global scan.
+        // Optimistic comparison prevents replacing a newer local projection.
+        const refreshed=await tx.translationField.updateMany({where:{id:f.id,resourceId:f.resourceId,
+          sourceDigest:f.sourceDigest,sourceValue:f.sourceValue,sourceLocale:f.sourceLocale,updatedAt:f.updatedAt,deletedAt:null},data:{sourceDigest:proof.digest}});
+        if(refreshed.count!==1)throw new ConflictException('Scanner source changed. Refresh and retry.');
+        const state=await tx.translationState.updateMany({where:{id:current.id,updatedAt:current.updatedAt},data:{scannedAt:now,status:proof.targetDigest===null?'MISSING':proof.targetOutdated?'OUTDATED':'TRANSLATED'}});
+        if(state.count!==1)throw new ConflictException('Scanner target changed. Refresh and retry.');
+      }
       // Existing jobs retain their model; newly opened manual jobs use the current configured reviewer.
       const configured = reopeningDiscard?await tx.aiConfiguration.findUnique({where:{shopId:shop.id},select:{reviewProvider:true,reviewModel:true}}):null;
       // The preceding item remains untouched for audit. Carry the last paid
@@ -219,15 +228,15 @@ export class WorkspaceLifecycleService {
         shopId:shop.id,sourceLocale:job.sourceLocale,targetLocale:job.targetLocale,status:'COMPLETED',origin:'MANUAL',
         totalItems:1,completedItems:1,startedAt:now,completedAt:now,
         reviewProvider:configured?.reviewProvider??job.reviewProvider,reviewModel:configured?.reviewModel??job.reviewModel,
-        items:{create:{fieldId:item.fieldId,sourceDigest:item.sourceDigest,sourceValue:item.sourceValue,
+        items:{create:{fieldId:item.fieldId,sourceDigest:proof?.digest??item.sourceDigest,sourceValue:item.sourceValue,
           translatedValue:candidateValue,status:'NEEDS_REVIEW',regeneratedFromItemId:item.id,...copiedReview}},
       },select:{id:true,items:{select:{id:true}}}});
       // Store only IDs and a hash of the current target (never its content) for overwrite protection.
       const expectedTargetDigest=current.translatedValue==null?null:createHash('sha256').update(current.translatedValue).digest('hex');
       await tx.translationWorkspaceEvent.create({data:{shopId:shop.id,kind:'STANDARD',workId:next.id,
         field:next.items[0].id,action:'REVISE',actorId:auth.userId??null,
-        note:JSON.stringify({previousJobId:job.id,previousItemId:item.id,previousStatus:item.status,expectedTargetDigest})}});
-      return {changed:true,jobId:next.id,itemId:next.items[0].id};
+        note:JSON.stringify({previousJobId:job.id,previousItemId:item.id,previousStatus:item.status,expectedTargetDigest,...(proof?{sourceVerifiedAt:now.toISOString(),previousSourceDigest:item.sourceDigest}: {})})}});
+      return {changed:true,jobId:next.id,itemId:next.items[0].id,...(proof?{sourceVerifiedAt:now.toISOString()}: {})};
     },{maxWait:10000,timeout:30000});
   }
 

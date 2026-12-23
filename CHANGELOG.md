@@ -1,3 +1,10 @@
+## R4.8A.13C.5 — Measured Model Costs, Targeted Reopening and Keyword Discovery
+
+- Compare measured per-model translation and review usage, forecasts from exact configured tariffs, and historical estimates without additional provider calls.
+- Distinguish source drift from glossary validation changes; signed, single-field Shopify recheck on reopening refreshes local digest evidence and preserves approval history.
+- Glossary and Keywords: bounded local corpus frequencies, optional consent-gated AI recommendations and explicit glossary save.
+- No new dependencies, migrations, automatic publication, or automatic price assumptions.
+
 ## R4.8A.12X.1 — Storefront Preview in Jobs and Archive
 
 - Reuse the full-width store preview disclosure in the unified Jobs workspace and Archive; preserve equal-size actions and support refresh even when no public URL is returned.

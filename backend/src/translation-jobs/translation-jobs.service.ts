@@ -1131,6 +1131,7 @@ export class TranslationJobsService {
       },
 
       totals: serializeBucket(totals),
+      modelObservations:modelObservations(events),
 
       byProvider: Array.from(providerBuckets.entries()).map(([key, bucket]) => {
         const separator = key.indexOf(':');
@@ -1522,4 +1523,29 @@ export class TranslationJobsService {
       },
     } as const;
   }
+}
+
+type UsageObservation = {provider:string;model:string|null;stage:string;success:boolean;usageKnown:boolean;billedCharacters:number;inputTokens:number;outputTokens:number;estimatedCostMicrousd:number|null};
+export function modelObservations(events:UsageObservation[]) {
+  const groups=new Map<string,{provider:string;model:string|null;stage:string;calls:number;successes:number;samples:number;inputTokens:number;outputTokens:number;characters:number;pricedSamples:number;historicalMicrousd:number}>();
+  for(const event of events){
+    const provider=event.provider.toUpperCase(),model=event.model,stage=event.stage;
+    const key=JSON.stringify([provider,model,stage]);
+    const g=groups.get(key)??{provider,model,stage,calls:0,successes:0,samples:0,inputTokens:0,outputTokens:0,characters:0,pricedSamples:0,historicalMicrousd:0};
+    g.calls++;
+    if(event.success){
+      g.successes++;
+      if(event.usageKnown){
+        g.samples++;g.inputTokens+=event.inputTokens;g.outputTokens+=event.outputTokens;g.characters+=event.billedCharacters;
+        if(event.estimatedCostMicrousd!==null){g.pricedSamples++;g.historicalMicrousd+=event.estimatedCostMicrousd;}
+      }
+    }
+    groups.set(key,g);
+  }
+  return [...groups.values()].sort((a,b)=>b.calls-a.calls||a.provider.localeCompare(b.provider)).map(g=>({
+    provider:g.provider,model:g.model,stage:g.stage,calls:g.calls,successes:g.successes,samples:g.samples,
+    meanInput:g.samples?g.inputTokens/g.samples:null,meanOutput:g.samples?g.outputTokens/g.samples:null,
+    meanCharacters:g.samples?g.characters/g.samples:null,pricedSamples:g.pricedSamples,
+    historicalMeanUsd:g.pricedSamples?g.historicalMicrousd/g.pricedSamples/1000000:null,
+  }));
 }

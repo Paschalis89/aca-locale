@@ -1,3 +1,4 @@
+import { KeywordIntelligenceService } from './keyword-intelligence.service.js';
 import {
   Module,
 } from '@nestjs/common';
@@ -24,7 +25,7 @@ import {
   ],
 
   providers: [
-    GlossaryService,
+    GlossaryService, KeywordIntelligenceService,
   ],
 
   exports: [

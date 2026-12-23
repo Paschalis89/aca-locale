@@ -172,7 +172,7 @@ export async function action({ request }: ActionFunctionArgs) {
       const source = resource.translatableContent?.find((f: any) => f.key === key);
       if (!source || resource.translatableContent?.filter((f:any)=>f.key===key).length!==1 || source.locale !== "it" || !TEXT_TYPES.has(source.type) ||
           source.digest !== item.digest || source.value !== item.sourceValue) {
-        return Response.json({ code: "STALE_SOURCE", message: "Source text or digest changed. Refresh and regenerate the translation." }, { status: 409 });
+        return Response.json({ code: source && source.locale==="it" && TEXT_TYPES.has(source.type) && source.value===item.sourceValue && source.digest!==item.digest && resource.translatableContent?.filter((f:any)=>f.key===key).length===1 ? "SOURCE_DIGEST_REFRESH_REQUIRED" : "STALE_SOURCE", message: "Shopify source verification requires a targeted review refresh." }, { status: 409 });
       }
       const target = inspectPublicationTarget(resource.translations,key,draft.targetLocale,item.translatedValue);
       if (!target.ok) return Response.json({code:"TARGET_UNAVAILABLE",message:"Shopify target is ambiguous or incomplete."},{status:409});
@@ -298,16 +298,16 @@ export async function action({ request }: ActionFunctionArgs) {
     }
     try {
       let attestation:Awaited<ReturnType<typeof attestDiscardedReopen>>=null;
-      if(requested.decision==="REOPEN_DISCARDED"){
+      if(requested.decision==="REOPEN_DISCARDED"||requested.decision==="REOPEN"){
         const lookup=await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(requested.draftId)}`,{headers:{Authorization:authorization},signal:AbortSignal.timeout(15000)});
         if(!lookup.ok)return Response.json({message:"Draft unavailable."},{status:lookup.status});
         const draft=await lookup.json() as any;
         const field=draft.selectedFields?.find((f:any)=>f.key===requested.key);
         const identity=parseThemeResourceId(draft.resourceGid);
-        if(!field||!["REJECTED","DISCARDED"].includes(field.itemStatus)||!identity||identity.themeId!==draft.themeId||
+        if(!field||!(requested.decision==="REOPEN_DISCARDED"?["REJECTED","DISCARDED"]:["APPROVED","PUBLISHED"]).includes(field.itemStatus)||!identity||identity.themeId!==draft.themeId||
           themeCategory(draft.resourceGid)!==draft.resourceType||requested.revision!==(field.reviewRevision??null))
           return Response.json({message:"Discarded field changed or unavailable."},{status:409});
-        attestation=await attestDiscardedReopen((q,o)=>admin.graphql(q,o),session.shop,{kind:"THEME",workId:draft.id,field:field.key,gid:draft.resourceGid,key:field.key,digest:field.digest,sourceValue:field.sourceValue,sourceLocale:draft.sourceLocale,targetLocale:draft.targetLocale,revision:field.reviewRevision??null,themeId:draft.themeId});
+        attestation=await attestDiscardedReopen((q,o)=>admin.graphql(q,o),session.shop,{kind:"THEME",workId:draft.id,field:field.key,gid:draft.resourceGid,key:field.key,digest:field.digest,sourceValue:field.sourceValue,sourceLocale:draft.sourceLocale,targetLocale:draft.targetLocale,revision:field.reviewRevision??null,themeId:draft.themeId,allowDigestRefresh:true});
         if(!attestation)return Response.json({message:"Shopify source changed. Rescan before reopening."},{status:409});
       }
       const response = await fetch(`${backendUrl()}/api/v1/translations/theme-drafts/${encodeURIComponent(requested.draftId)}/review`, {
