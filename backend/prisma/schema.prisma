@@ -135,6 +135,12 @@ model Shop {
   seoTechnicalAudits SeoTechnicalAuditRun[]
   seoKeywordMappings SeoKeywordMapping[]
   seoKeywordRuns SeoKeywordStrategyRun[]
+  gscConnection GscConnection?
+  gscOAuthAttempts GscOAuthAttempt[]
+  gscReports GscReport[]
+  gscDays GscDay[]
+  gscInspections GscInspection[]
+  gscResourceLinks GscResourceLink[]
 
   @@index([status])
 }
@@ -916,4 +922,75 @@ model SeoKeywordStrategyRun {
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
   @@index([shopId, locale, country, marketId, createdAt], map: "SeoKeywordStrategyRun_scope_idx")
   @@index([shopId, status, createdAt])
+}
+
+// Google Search Console: encrypted OAuth, bounded read-only reports, exact URL evidence.
+model GscConnection {
+  shopId String @id
+  refreshCipher String
+  properties Json
+  property String?
+  revision Int @default(1)
+  enabled Boolean @default(false)
+  nextSyncAt DateTime?
+  lastError String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  @@index([enabled, nextSyncAt])
+}
+model GscOAuthAttempt {
+  ticketHash String @id
+  shopId String
+  stateHash String? @unique
+  proofHash String?
+  verifierCipher String
+  status String @default("CREATED")
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  @@index([shopId, createdAt])
+}
+model GscReport {
+  id String @id @default(cuid())
+  shopId String
+  property String
+  filters Json
+  status String
+  origin String
+  report Json?
+  errorCode String?
+  createdAt DateTime @default(now())
+  finishedAt DateTime?
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  @@index([shopId, property, createdAt])
+  @@index([shopId, status, createdAt])
+}
+model GscDay {
+  shopId String
+  property String
+  day String
+  metrics Json
+  recordedAt DateTime @default(now())
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  @@id([shopId, property, day])
+}
+model GscInspection {
+  id String @id @default(cuid())
+  shopId String
+  property String
+  url String
+  result Json
+  createdAt DateTime @default(now())
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  @@index([shopId, property, url, createdAt])
+}
+model GscResourceLink {
+  shopId String
+  resourceId String
+  locale String
+  urls Json
+  recordedAt DateTime @default(now())
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  @@id([shopId, resourceId, locale])
 }

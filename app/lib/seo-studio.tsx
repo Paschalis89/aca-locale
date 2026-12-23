@@ -2,6 +2,7 @@ import {useEffect,useMemo,useRef,useState} from "react";
 import {auditSeoField,displayCounts,fieldNames,filterStudioRows,findingText,seoFieldType,stateNames,studioRows,suggestedRange,groupSeoResources,recordedDateRange,type SeoSnapshot,type StudioRow} from "./international-seo";
 import {SeoKeywordStudio} from "./seo-keyword";
 import {SeoAudit} from "./seo-audit";
+import {GscStudio,GscResourcePanel} from "./gsc-studio";
 import {SeoAdvisor} from "./seo-advisor";
 import {isSeoScanResource,type SeoScanTarget} from "./seo-resource-scope";
 import {ScanLoading} from "./scan-loading";
@@ -23,7 +24,7 @@ const emptyFilters={status:"ALL",type:"ALL",field:"ALL",search:""};
 const fieldKeys:("TITLE"|"DESCRIPTION"|"HANDLE"|"ALT")[]=["TITLE","DESCRIPTION","HANDLE","ALT"];
 export function SeoStudio({language,read,onScan,onReview,confirm}:Props){
   const it=language==="it", t=(a:string,b:string)=>it?a:b, index=it?0:1;
-  const [tab,setTab]=useState<"overview"|"content"|"audit"|"keywords"|"lab">("overview");
+  const [tab,setTab]=useState<"overview"|"content"|"audit"|"keywords"|"gsc"|"lab">("overview");
   const [auditGid,setAuditGid]=useState("");
   const [locale,setLocale]=useState("");
   const [knownLocales,setKnownLocales]=useState<string[]>([]);
@@ -94,9 +95,9 @@ export function SeoStudio({language,read,onScan,onReview,confirm}:Props){
       <div className="seo-studio-intro"><div><h1>{t("SEO internazionale","International SEO")}</h1><p>{t("Individua le priorità e ottimizza i contenuti per lingua.","Find priorities and optimize content by language.")}</p></div>
         <div className="seo-header-actions"><label>{t("Lingua di destinazione","Target language")}<select style={input} value={activeLocale} disabled={loading||!knownLocales.length} onChange={e=>{setLoading(true);setLocale(e.target.value);}}>{!activeLocale&&<option value="">{t("Selezione automatica","Automatic selection")}</option>}{[...new Set([...knownLocales,...(activeLocale?[activeLocale]:[])])].map(l=><option key={l} value={l}>{fmt(l,language)} ({l})</option>)}</select></label><button className="aca-btn" onClick={()=>{setLoading(true);setRefresh(n=>n+1);}} disabled={loading}>{t("↻ Aggiorna dati","↻ Refresh data")}</button></div>
       </div>
-      <nav className="seo-nav" aria-label={t("Sezioni SEO","SEO sections")}>{([["overview","Panoramica","Overview"],["content","Contenuti SEO","SEO content"],["audit","Audit tecnico","Technical audit"],["keywords","Keyword e strategia","Keywords and strategy"],["lab","Laboratorio SEO","SEO draft checker"]] as const).map(([v,a,b])=><button key={v} className={tab===v?"active":""} aria-pressed={tab===v} onClick={()=>setTab(v)}>{t(a,b)}</button>)}</nav>
+      <nav className="seo-nav" aria-label={t("Sezioni SEO","SEO sections")}>{([["overview","Panoramica","Overview"],["content","Contenuti SEO","SEO content"],["audit","Audit tecnico","Technical audit"],["keywords","Keyword e strategia","Keywords and strategy"],["gsc","Google Search Console","Google Search Console"],["lab","Laboratorio SEO","SEO draft checker"]] as const).map(([v,a,b])=><button key={v} className={tab===v?"active":""} aria-pressed={tab===v} onClick={()=>setTab(v)}>{t(a,b)}</button>)}</nav>
     </div>
-    {tab!=="audit"&&<div className="seo-studio-scope aca-13d41-seo-source">
+    {tab!=="audit"&&tab!=="gsc"&&<div className="seo-studio-scope aca-13d41-seo-source">
       <div className="seo-source-copy">
         <strong>{t("Dati acquisiti da Shopify Admin","Data collected from Shopify Admin")}</strong>
         <p>{loading?t("Caricamento delle rilevazioni salvate…","Loading saved observations…"):error?t("Rilevazioni non disponibili.","Observations unavailable."):ready&&dates?(dates.first===dates.last?t("Campi rilevati il ","Fields recorded on ")+date(dates.first,language):t("Campi rilevati dal ","Fields recorded from ")+date(dates.first,language)+t(" al "," to ")+date(dates.last,language)):t("Nessuna rilevazione SEO salvata per questa lingua.","No saved SEO observations for this language.")}</p>
@@ -106,7 +107,7 @@ export function SeoStudio({language,read,onScan,onReview,confirm}:Props){
     </div>}
     {snapshot?.truncated&&<div className="seo-studio-warning" role="status">{t("Campione parziale: raggiunto il limite di "+snapshot.limit+" campi candidati più recenti per lingua. Conteggi e duplicati riguardano solo questo campione.","Partial sample: limit of "+snapshot.limit+" latest candidate fields per language reached. Counts and duplicates refer only to this sample.")}</div>}
     {loading?<ScanLoading it={it} title={t("Caricamento dei dati SEO…","Loading SEO data…")}/>:error?<div className="seo-studio-warning" role="alert">{t("Impossibile caricare i dati SEO. Premi Aggiorna dati per riprovare.","Could not load SEO data. Press Refresh data to retry.")}</div>:null}
-    {ready&&tab!=="lab"&&tab!=="audit"&&tab!=="keywords"&&rows.length===0&&<div className="seo-studio-panel"><div className="seo-studio-empty">{t("Nessun campo SEO registrato per questa lingua. Esegui una scansione Shopify.","No SEO fields recorded for this language. Run a Shopify scan.")}</div><button className="aca-btn" onClick={()=>onScan()}>{t("Apri scansione","Open scan")}</button></div>}
+    {ready&&tab!=="lab"&&tab!=="audit"&&tab!=="keywords"&&tab!=="gsc"&&rows.length===0&&<div className="seo-studio-panel"><div className="seo-studio-empty">{t("Nessun campo SEO registrato per questa lingua. Esegui una scansione Shopify.","No SEO fields recorded for this language. Run a Shopify scan.")}</div><button className="aca-btn" onClick={()=>onScan()}>{t("Apri scansione","Open scan")}</button></div>}
     {ready&&tab==="overview"&&rows.length>0&&<div className="aca-13d1-seo-overview">
       <div className="seo-studio-kpis">{labels.map(k=><button type="button" className={"seo-studio-kpi seo-kpi-"+k.tone} key={k.status} onClick={()=>showResults(k.status)}><span>{k.label}</span><strong>{k.n}</strong><small>{k.note}</small><span className="seo-kpi-link">{t("Visualizza","View")} →</span></button>)}</div>
       <div className="seo-overview-grid">
@@ -151,6 +152,7 @@ export function SeoStudio({language,read,onScan,onReview,confirm}:Props){
             {focused.result==="PASS"&&<p className="seo-studio-good">{t("Nessun avviso nei controlli editoriali.","No warnings in editorial checks.")}</p>}
           </div>
           {(focused.audit.field==="TITLE"||focused.audit.field==="DESCRIPTION")&&snippet(focusedGroup.fields.find(r=>r.audit.field==="TITLE")?.translatedValue,focusedGroup.fields.find(r=>r.audit.field==="DESCRIPTION")?.translatedValue)}
+          <GscResourcePanel key={focused.gid+activeLocale} it={it} read={read} gid={focused.gid} locale={activeLocale}/>
           {focused.audit.field!=="HANDLE"&&focused.audit.field!=="OTHER"&&<SeoAdvisor key={JSON.stringify([focused.id,focused.sourceValue,focused.translatedValue,focused.status,activeLocale])} row={focused} locale={activeLocale} it={it} read={read} confirm={confirm} onUse={value=>{setDraft({key:focused.key,value,locale:activeLocale,from:focused.id});setTab("lab");}}/>}
           {focused.candidate&&<div className="seo-studio-proposal"><strong>{t("Proposta nel lavoro","Job proposal")} · {itemStates[focused.candidate.status][index]}</strong><p>{focused.candidate.value??"—"}</p><button className="aca-btn" onClick={()=>onReview(focused.candidate!.jobId,focused.candidate!.id,focused.candidate!.status)}>{focused.candidate.status==="PUBLISHED"?t("Apri storico","Open history"):t("Apri in Revisione","Open in Review")} →</button></div>}
           <div className="aca-actions"><button className="aca-btn aca-btn-primary" onClick={()=>openDraft(focused)}>{t("Prova una modifica","Try an edit")}</button><button className="aca-btn" disabled={!isSeoScanResource(focused.resourceType,focused.gid)} onClick={()=>onScan({gid:focused.gid,resourceType:focused.resourceType,locale:activeLocale,title:resourceName(focused)})}>{t("Scansiona questa risorsa","Scan this resource")} →</button>{["PRODUCT","COLLECTION","PAGE","ARTICLE","BLOG"].includes(focused.resourceType)&&<button className="aca-btn" onClick={()=>{setAuditGid(focused.gid);setTab("audit");}}>{t("Audit live","Live audit")} →</button>}</div>
@@ -159,6 +161,7 @@ export function SeoStudio({language,read,onScan,onReview,confirm}:Props){
     </>}
     {ready&&tab==="keywords"&&activeLocale&&<SeoKeywordStudio key={activeLocale} locale={activeLocale} it={it} read={read} confirm={confirm} canOpenContent={r=>allGroups.some(g=>g.fields[0]?.gid===r.gid)||isSeoScanResource(r.type,r.gid)} onContent={r=>{if(allGroups.some(g=>g.fields[0]?.gid===r.gid))openAuditContent(r.gid);else if(isSeoScanResource(r.type,r.gid))onScan({gid:r.gid,resourceType:r.type,locale:activeLocale,title:r.title});}}/>}
     {ready&&tab==="audit"&&activeLocale&&<SeoAudit key={activeLocale+":"+auditGid} it={it} locale={activeLocale} resources={auditResources} initialGid={auditGid} read={read} confirm={confirm} onContent={openAuditContent} onScan={onScan}/>}
+    {tab==="gsc"&&<GscStudio it={it} read={read} confirm={confirm}/>}
     {tab==="lab"&&!loading&&<div className="aca-13d1-seo-lab"><div className="seo-studio-panel"><div className="seo-studio-panel-heading"><h2>{t("Laboratorio SEO","SEO draft checker")}</h2>{draft&&<button className="aca-btn" onClick={()=>setDraft(null)}>{t("Svuota","Clear")}</button>}</div>
           <p className="seo-help">{t("Prova un testo senza salvare, tradurre con IA o pubblicare. Le correzioni definitive si fanno in Revisione o Shopify.","Try text without saving, AI translation or publishing. Make final edits in Review or Shopify.")}</p>
           {!draft?<button className="aca-btn" onClick={()=>setDraft({key:"meta_title",value:"",locale:activeLocale||"en",from:""})}>{t("Nuovo test","New test")}</button>:<>

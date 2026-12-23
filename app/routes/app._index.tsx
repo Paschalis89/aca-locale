@@ -41,6 +41,7 @@ import { catalogPrice, observedModelCost, type ModelObservation } from "../lib/c
 import { pricingRowsFromRules, rulesFromPricingRows, type PricingEditorRow } from "../lib/usage-pricing-editor";
 import { qualitySnapshot } from "../lib/translation-quality";
 import {isSeoScanResource,matchesSeoScan,normalizeScanResourceId,scanAvailabilityKey,exactScanSummary,type SeoScanTarget} from "../lib/seo-resource-scope";
+import { GscConnectionPanel } from "../lib/gsc-studio";
 import { SeoStudio } from "../lib/seo-studio";
 import { summarizeLocalization, type ShopifyMarketSnapshot, type ShopifyLocaleSnapshot } from "../lib/market-localization";
 import { normalizeProductId } from "../lib/product-scan-scope";
@@ -550,7 +551,7 @@ export default function Index() {
   const scanPinnedRef=useRef(false);
   const [scannerMode,setScannerMode]=useState<"STORE"|"THEME">("STORE");
   const [settingsView,setSettingsView]=useState<"general"|"theme-diagnostics">("general");
-  const [settingsSection,setSettingsSection]=useState<"general"|"translation"|"safety"|"providers"|"themes">("general");
+  const [settingsSection,setSettingsSection]=useState<"general"|"translation"|"safety"|"providers"|"themes"|"integrations">("general");
   const autoReviewAttempts=useRef(new Set<string>());
   const [themeDiagnosticView,setThemeDiagnosticView]=useState<"files"|"advanced">("files");
   const [themeDiagnosticLocale,setThemeDiagnosticLocale]=useState("en");
@@ -5271,9 +5272,10 @@ export default function Index() {
           <div className="aca-system-workspace">
             <SystemHeading title={language === "it" ? "Impostazioni" : "Settings"} subtitle={language === "it" ? "Configura il negozio, i provider e la revisione delle traduzioni." : "Configure shop, providers and translation review."} />
             <div className="aca-13c1-tabs" role="group" aria-label={text("Sezioni impostazioni","Settings sections")}>
-              {([["general",text("Generali","General")],["translation",text("Traduzione e IA","Translation & AI")],["safety",text("Sicurezza traduzioni","Translation safety")],["providers",text("Provider","Providers")],["themes",text("Temi Shopify","Shopify themes")]] as const).map(([id,label])=><button type="button" className={`aca-btn ${settingsSection===id?"aca-btn-primary":""}`} key={id} aria-pressed={settingsSection===id} onClick={()=>setSettingsSection(id)}>{label}</button>)}
+              {([["general",text("Generali","General")],["translation",text("Traduzione e IA","Translation & AI")],["safety",text("Sicurezza traduzioni","Translation safety")],["providers",text("Provider","Providers")],["themes",text("Temi Shopify","Shopify themes")],["integrations",text("Integrazioni","Integrations")]] as const).map(([id,label])=><button type="button" className={`aca-btn ${settingsSection===id?"aca-btn-primary":""}`} key={id} aria-pressed={settingsSection===id} onClick={()=>setSettingsSection(id)}>{label}</button>)}
             </div>
             {shopReviewError?<InfoCallout tone="orange">{shopReviewError}</InfoCallout>:null}
+            {settingsSection==="integrations"&&<GscConnectionPanel it={language==="it"} read={apiCall} confirm={askProjectConfirmation}/>}
             <div hidden={settingsSection!=="general"}><Card title={text("Configurazione generale","General configuration")}>
               <div className="aca-form-grid-2" style={{ marginBottom: 16 }}>
                 <Field label={language === "it" ? "Lingua interfaccia" : "Interface language"}>

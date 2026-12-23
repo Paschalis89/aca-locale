@@ -30,6 +30,8 @@ import { AutomaticApprovalService } from './automatic-approval.service.js';
 import { WorkspaceLifecycleController } from './workspace-lifecycle.controller.js';
 import { WorkspaceLifecycleService } from './workspace-lifecycle.service.js';
 
+import { GscController, GscInternalController } from "./gsc.controller.js";
+import { GscService } from "./gsc.service.js";
 import { SeoKeywordController } from "./seo-keyword.controller.js";
 import { SeoKeywordService } from "./seo-keyword.service.js";
 import { SeoAuditController } from "./seo-audit.controller.js";
@@ -51,9 +53,9 @@ import { SeoStudioService } from "./seo-studio.service.js";
     TranslationPublicationModule,
   ],
 
-  controllers: [TranslationJobsController, ThemeTranslationDraftsController, WorkspaceLifecycleController, SeoStudioController, SeoAdvisorController, SeoAuditController, SeoKeywordController],
+  controllers: [TranslationJobsController, ThemeTranslationDraftsController, WorkspaceLifecycleController, SeoStudioController, SeoAdvisorController, SeoAuditController, SeoKeywordController, GscController, GscInternalController],
 
-  providers: [ThemeManualBatchService, TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, AutomationPolicyService, ThemeAutomationService, AutomaticApprovalService, ThemeTranslationDraftsService, ThemeDraftTranslationService, ThemeAiReviewService, WorkspaceLifecycleService, SeoStudioService, SeoAdvisorService, SeoAuditService, SeoAuditSourceService, SeoKeywordService],
+  providers: [ThemeManualBatchService, TranslationJobsService, TranslationQueueService, TranslationAutomationMonitorService, AutomationPolicyService, ThemeAutomationService, AutomaticApprovalService, ThemeTranslationDraftsService, ThemeDraftTranslationService, ThemeAiReviewService, WorkspaceLifecycleService, SeoStudioService, SeoAdvisorService, SeoAuditService, SeoAuditSourceService, SeoKeywordService, GscService],
 
   exports: [TranslationJobsService, TranslationQueueService],
 })

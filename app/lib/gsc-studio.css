@@ -1,0 +1,13 @@
+.aca-13d5-gsc,.gsc-stack,.gsc-section{display:grid;gap:14px;min-width:0}
+.gsc-heading,.gsc-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.gsc-heading h2,.gsc-heading h3,.gsc-section h3{margin:0;color:#153a76}
+.gsc-actions{justify-content:flex-start}.gsc-grow{flex:1;min-width:180px}
+.gsc-section label:not(.gsc-toggle){display:grid;gap:5px;font-weight:600;min-width:0}
+.gsc-section input:not([type=checkbox]),.gsc-section select{font:inherit;width:100%;min-width:0;border:1px solid #d5dadf;border-radius:8px;padding:9px 10px;background:white;color:#24374a}
+.gsc-actions>select{width:auto}.gsc-toggle{display:flex;gap:8px;align-items:center}
+.gsc-info{padding:12px;border:1px solid #dbe3eb;border-radius:9px;background:#f2f6fa;overflow-wrap:anywhere;line-height:1.55}.gsc-info p{margin:8px 0 0}.gsc-pill{font-size:12px;font-weight:600;border-radius:20px;padding:5px 10px;background:#f4ead7;color:#805009}.gsc-pill.gsc-ok{background:#e2f4ed;color:#176b50}
+.gsc-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.gsc-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.gsc-kpis>div{display:grid;gap:8px;border:1px solid #dce5ef;border-radius:10px;background:#f5f8fc;padding:14px}.gsc-kpis strong{font-size:27px;color:#153a76}
+.gsc-trend{display:flex;align-items:end;gap:3px;height:150px;padding:8px 0;border-bottom:1px solid #d1dce8;background:repeating-linear-gradient(to top,transparent 0,transparent 36px,#e6ebf0 37px,#e6ebf0 38px)}.gsc-trend>div{flex:1;background:#285b9a;border-radius:3px 3px 0 0}
+.gsc-table{overflow:auto;max-width:100%;border:1px solid #e0e5ea;border-radius:9px}.gsc-table table{border-collapse:collapse;width:100%;font-size:13px}.gsc-table th,.gsc-table td{text-align:left;padding:10px;border-bottom:1px solid #e7ebef;overflow-wrap:anywhere}.gsc-table th{background:#f0f4f9;color:#183a67;white-space:nowrap}.gsc-table td:first-child{min-width:150px;max-width:460px}.gsc-table td:not(:first-child){font-variant-numeric:tabular-nums}.gsc-section dl>div{display:grid;grid-template-columns:minmax(90px,1fr) 2fr;gap:8px;padding:5px 0}.gsc-section dd{margin:0;overflow-wrap:anywhere}.gsc-section dt{font-weight:600}
+@media(max-width:600px){.gsc-heading{align-items:flex-start}.gsc-actions>button{flex:auto}.gsc-table th,.gsc-table td{padding:7px}.gsc-filters{grid-template-columns:1fr}}
