@@ -43,6 +43,12 @@ export async function action({ request }: ActionFunctionArgs) {
       const next = draft.selectedFields.find((f: any) =>
         !["NEEDS_REVIEW", "APPROVED", "PUBLISHED", "DISCARDED"].includes(f.itemStatus ?? ""));
       if (!next) return Response.json({ message: "No pending draft fields." }, { status: 409 });
+      // Batch calls pin the specific confirmed field; never translate a different
+      // field if another session advanced or changed the draft meanwhile.
+      if (requested.expectedField !== undefined && (
+          requested.expectedField?.key !== next.key || requested.expectedField?.digest !== next.digest)) {
+        return Response.json({ code: "BATCH_FIELD_CHANGED", message: "The next theme field changed. Refresh the job before continuing." }, { status: 409 });
+      }
       const identity = parseThemeResourceId(draft.resourceGid);
       if (!identity || themeCategory(draft.resourceGid) !== draft.resourceType ||
           identity.themeId !== draft.themeId || draft.sourceLocale !== "it") {

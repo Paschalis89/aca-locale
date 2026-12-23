@@ -1,3 +1,4 @@
+import { planThemeBatch, executeThemeBatch, type ThemeBatchResult } from "../lib/theme-translation-batch";
 import { MarketActions, MarketsLocalizationStudio } from "../lib/markets-localization-studio";
 import { AutomationHistory, OriginBadge } from "../lib/automation-studio";
 import { approvalActor, publicationActor, intervalHours, themeFieldOrigin, themeDraftOrigin, type Actor } from "../lib/automation-studio-domain";
@@ -624,6 +625,23 @@ export default function Index() {
   const [protectedWarning,setProtectedWarning]=useState(false);
   const [reviewSort, setReviewSort] = useState("priority");
   const [reviewConfirmation, setReviewConfirmation] = useState<ReviewConfirmation | null>(null);
+  const [projectConfirmation,setProjectConfirmation]=useState<ReviewConfirmation|null>(null);
+  const projectConfirmResolver=useRef<((value:boolean)=>void)|null>(null);
+  const closeProjectConfirmation=(accepted:boolean)=>{
+    const resolve=projectConfirmResolver.current;
+    projectConfirmResolver.current=null;
+    setProjectConfirmation(null);
+    resolve?.(accepted);
+  };
+  const askProjectConfirmation=(title:string,description:string,action:string,destructive=false):Promise<boolean>=>{
+    if(projectConfirmResolver.current)return Promise.resolve(false);
+    return new Promise(resolve=>{
+      projectConfirmResolver.current=resolve;
+      setProjectConfirmation({title,text:description,action,destructive,confirm:async()=>closeProjectConfirmation(true)});
+    });
+  };
+  useEffect(()=>()=>{projectConfirmResolver.current?.(false);projectConfirmResolver.current=null;},[]);
+
   const reviewMutation = useRef(false);
   const [reviewFeedback, setReviewFeedback] = useState<string | null>(null);
   const [reviewActionError, setReviewActionError] = useState<string | null>(null);
@@ -712,6 +730,12 @@ export default function Index() {
   type ThemeDraftRecord = { id: string; themeId: string; resourceGid: string; resourceType: string; targetLocale: string; sourceLocale?:string;
     status: string; selectedFields: ThemeDraftProposal[]; createdAt: string };
   const [themeDrafts, setThemeDrafts] = useState<ThemeDraftRecord[]>([]);
+  const [themeBatchProgress,setThemeBatchProgress]=useState<(ThemeBatchResult&{draftId:string})|{draftId:string;state:"running";completed:number;total:number}|null>(null);
+  const themeBatchLock=useRef(false);
+  const themeBatchStop=useRef(false);
+  const [themeBatchStopRequested,setThemeBatchStopRequested]=useState(false);
+  useEffect(()=>()=>{themeBatchStop.current=true;},[]);
+
   const [selectedThemeDraftId, setSelectedThemeDraftId] = useState<string | null>(null);
   const [themeJobFocus,setThemeJobFocus]=useState<{draftId:string;key:string}|null>(null);
   const selectedThemeDraftRef=useRef<string|null>(null);selectedThemeDraftRef.current=selectedThemeDraftId;
@@ -1012,7 +1036,7 @@ export default function Index() {
     if(automationThemeId!==automationSavedSnapshot?.themeId&&(automationSavedSnapshot?.enabled||automationSchedulerEnabled||automationPersistedAutoPublish)){
       setAutomationPolicyError(text("Disattiva e salva prima scheduler e pubblicazione automatica; poi salva il tema.","Disable and save scheduler and automatic publishing first, then save the theme."));return;
     }
-    if(automationSchedulerEnabled&&!automationSavedSnapshot?.enabled&&!window.confirm(language==='it'?'Attivare lo scheduler? La prima scansione può partire subito, con i consensi e i limiti impostati.':'Enable scheduling? The first scan may start immediately using the configured consents and limits.'))return;
+    if(automationSchedulerEnabled&&!automationSavedSnapshot?.enabled&&!await askProjectConfirmation(text("Attiva scheduler","Enable scheduler"),text("La prima scansione può partire subito, con i consensi e i limiti impostati.","The first scan may start immediately using the configured consents and limits."),text("Attiva scheduler","Enable scheduler")))return;
     setAutomationBusy(true);
     setAutomationPolicyError(null);
     setAutomationPolicyMessage(null);
@@ -1045,7 +1069,7 @@ export default function Index() {
   };
 
   const stopStrictPublication = async () => {
-    if(!window.confirm(language==='it'?'Disattivare scheduler e pubblicazione automatica? Una richiesta già inviata può concludersi.':'Disable scheduling and automatic publishing? A submitted request may finish.'))return;
+    if(!await askProjectConfirmation(text("Disattiva automazioni","Disable automations"),text("Scheduler e pubblicazione automatica verranno disattivati. Una richiesta già inviata può concludersi.","Scheduling and automatic publishing will be disabled. A submitted request may finish."),text("Disattiva","Disable"),true))return;
     setAutomationBusy(true);setAutomationPolicyError(null);setAutomationFeedback(null);
     try {
       const stopped = await apiCall('/api/backend/automation-publication-stop',{method:'POST'},false);
@@ -1062,7 +1086,7 @@ export default function Index() {
   const runShopifyAutomation = async () => {
     if(!automationSaved||!automationSavedSnapshot)return;
     const mayCharge=automationSavedSnapshot.mode==='DEEPL'&&automationSavedSnapshot.enabled;
-    if(!window.confirm(mayCharge?(language==='it'?'Eseguire ora la scansione con la configurazione salvata? DeepL può generare consumi e i consensi automatici salvati restano validi.':'Run the saved configuration now? DeepL may incur costs and saved automatic consents remain valid.'):(language==='it'?'Avviare una scansione con la configurazione salvata?':'Start a scan with the saved configuration?')))return;
+    if(!await askProjectConfirmation(text("Esegui scansione","Run scan"),mayCharge?text("DeepL può generare consumi e i consensi automatici salvati restano validi.","DeepL may incur costs and saved automatic consents remain valid."):text("Verrà avviata una scansione con la configurazione salvata.","A scan will start with the saved configuration."),text("Esegui ora","Run now")))return;
     setAutomationBusy(true);setAutomationPolicyError(null);setAutomationFeedback(null);setAutomationQueuedRunId(null);setAutomationPolicyMessage(null);
     try {
       const r=await apiCall('/api/backend/automation-run',{method:'POST'},false);
@@ -1281,7 +1305,7 @@ export default function Index() {
   };
   const saveShopReviewSettings = async () => {
     if (!shopReviewSettings || shopReviewBusy) return;
-    if (!shopReviewRequired && !window.confirm(language === "it" ? "Consentire l’approvazione automatica rigorosa per i soli nuovi lavori idonei? La pubblicazione resta manuale." : "Allow strict auto approval of eligible new jobs only? Publishing remains manual.")) return;
+    if (!shopReviewRequired && !await askProjectConfirmation(text("Consenti approvazione automatica","Allow automatic approval"),text("Solo nuovi lavori idonei possono essere approvati automaticamente. La pubblicazione resta manuale.","Only eligible new jobs may be approved automatically. Publishing remains manual."),text("Conferma","Confirm"))) return;
     setShopReviewBusy(true);
     setShopReviewError(null);
     try {
@@ -1295,7 +1319,7 @@ export default function Index() {
 
   const saveShopAutoAiReview = async () => {
     if (!shopReviewSettings || shopReviewBusy) return;
-    if(shopAutoAiReview&&!window.confirm(language==="it"?"Abilitare la revisione IA automatica a consumo?":"Enable metered automatic AI review?"))return;
+    if(shopAutoAiReview&&!await askProjectConfirmation(text("Analisi IA automatica · Contenuti negozio","Automatic AI review · Store content"),text("Ogni campo idoneo può usare token del provider configurato. Nessuna pubblicazione automatica viene autorizzata.","Each eligible field may use configured provider tokens. No automatic publication is authorized."),text("Abilita analisi IA","Enable AI review")))return;
     setShopReviewBusy(true);
     setShopReviewError(null);
     try {
@@ -1309,7 +1333,10 @@ export default function Index() {
 
   const saveReviewStudioSwitch = async (key:"enableThemeAiReview"|"aiReviewOnOpen"|"deeplQuotaFallback", value:boolean) => {
     if (!shopReviewSettings || shopReviewBusy) return;
-    if(value && !window.confirm(language==="it"?"Abilitare questa funzione a consumo? Nessuna pubblicazione automatica viene autorizzata.":"Enable this metered feature? This does not authorize automatic publication.")) return;
+    if(value && !await askProjectConfirmation(
+      key==="enableThemeAiReview"?text("Analisi IA automatica · Temi Shopify","Automatic AI review · Shopify themes"):key==="aiReviewOnOpen"?text("Analizza lavori precedenti","Review older jobs"):text("Fallback al limite DeepL","Fallback at DeepL quota limit"),
+      key==="deeplQuotaFallback"?text("Esaurita la quota DeepL, i lavori standard manuali potranno usare il provider alternativo configurato, a consumo. Temi e automazioni restano esclusi.","At the DeepL quota limit, manual standard jobs may use the configured metered fallback. Themes and automations remain excluded."):text("Questa funzione può generare consumi IA. Nessuna pubblicazione automatica viene autorizzata.","This feature may incur AI costs. No automatic publication is authorized."),
+      text("Abilita funzione","Enable feature"))) return;
     setShopReviewBusy(true);setShopReviewError(null);
     try {
       const data=await apiCall("/api/backend/shops/current",{method:"PATCH",body:JSON.stringify({[key]:value})},false);
@@ -1781,7 +1808,7 @@ export default function Index() {
   const workspaceReady = !!workspace && !workspaceError && !workspaceLoading;
   const jobReviewActions = (kind:WorkKind,id:string,counts:Record<string,number>|undefined) => {
     if (!counts || !workspaceReady) return null;
-    return reviewLinks(counts,kind==="THEME").map(({status,count})=><button key={status} type="button" className="aca-btn" onClick={()=>kind==="STANDARD"?openStandardReview(id,undefined,status):openThemeReview(id,status)}>{
+    return reviewLinks(counts,kind==="THEME").map(({status,count})=><button key={status} type="button" className="aca-btn" disabled={!!busyAction} onClick={()=>kind==="STANDARD"?openStandardReview(id,undefined,status):openThemeReview(id,status)}>{
       (status==="ALL"?(language==="it"?"Revisiona":"Review"):status==="APPROVED"?(language==="it"?"Da pubblicare":"To publish"):status==="PUBLISHED"?(language==="it"?"Pubblicate":"Published"):(language==="it"?"Scartate / rifiutate":"Discarded / rejected"))+" ("+count+")"
     }</button>);
   };
@@ -2303,6 +2330,7 @@ export default function Index() {
   };
 
   const translateThemeDraftNext = async (id: string) => {
+    if(busyAction||themeBatchLock.current)return;
     await runAction("translate-theme-draft", async () => {
       try {
         const result = await apiCall("/api/shopify/theme-drafts", {
@@ -2317,6 +2345,41 @@ export default function Index() {
       } catch (error) {
         setThemeDraftsError(error instanceof Error ? error.message : "Theme translation unavailable.");
         throw error;
+      }
+    });
+  };
+
+  const translateThemeDraftAll = (draft:ThemeDraftRecord) => {
+    const plan=planThemeBatch(draft);
+    if(busyAction||themeBatchLock.current||!plan.length||!workspaceReady||isArchived("THEME",draft.id))return;
+    setJobConfirmation({
+      title:text("Traduci tutti i campi con DeepL","Translate all fields with DeepL"),
+      text:language==="it"?`Tradurre ${plan.length} campi di questo lavoro, uno alla volta? I campi già tradotti, approvati, pubblicati o scartati verranno esclusi. I campi falliti possono essere ritentati. DeepL e l’eventuale revisione IA configurata sono a consumo. Mantieni aperta questa pagina: il processo si ferma al primo errore di traduzione o validazione; nessun campo viene approvato o pubblicato.`:`Translate ${plan.length} fields in this job, one at a time? Translated, approved, published and discarded fields are excluded. Failed fields may be retried. DeepL and any configured AI review are metered. Keep this page open: processing stops on the first translation or validation error; no field is approved or published.`,
+      action:text("Traduci tutti","Translate all"),
+      confirm:async()=>{
+        if(themeBatchLock.current||busyAction)return;
+        themeBatchLock.current=true;
+        themeBatchStop.current=false;setThemeBatchStopRequested(false);
+        setThemeBatchProgress({draftId:draft.id,state:"running",completed:0,total:plan.length});
+        await runAction("translate-theme-batch",async()=>{
+          try {
+            const result=await executeThemeBatch<ThemeDraftRecord>({
+              draftId:draft.id,plan,
+              read:()=>apiCall("/api/shopify/theme-drafts?"+new URLSearchParams({id:draft.id}),{},false),
+              translate:expectedField=>apiCall("/api/shopify/theme-drafts",{method:"POST",body:JSON.stringify({intent:"translate-next",draftId:draft.id,expectedField})}),
+              stopped:()=>themeBatchStop.current,
+              onUpdate:(record,completed,total)=>{
+                // Existing translate-next returns a partial draft, preserve identity metadata.
+                setThemeDrafts(list=>list.map(d=>d.id===record.id?{...d,status:record.status,selectedFields:record.selectedFields}:d));
+                setThemeBatchProgress({draftId:draft.id,state:"running",completed,total});
+              },
+            });
+            setThemeBatchProgress({draftId:draft.id,...result});
+          } finally {
+            await loadThemeDrafts();
+            themeBatchLock.current=false;
+          }
+        });
       }
     });
   };
@@ -2628,9 +2691,7 @@ export default function Index() {
 
   const syncShopifyConfiguration = async () => {
     if (busyAction || marketsLoading || marketSyncRef.current) return;
-    if (!window.confirm(language === "it"
-      ? "Sincronizzare la configurazione ACA e le sottoscrizioni webhook Shopify? Non saranno modificate lingue, mercati o traduzioni."
-      : "Sync ACA configuration and Shopify webhook subscriptions? Languages, markets and translations will not be changed.")) return;
+    if (!await askProjectConfirmation(text("Sincronizza ACA","Sync ACA"),text("Sincronizza configurazione e sottoscrizioni webhook Shopify. Non saranno modificate lingue, mercati o traduzioni.","Sync configuration and Shopify webhook subscriptions. Languages, markets and translations will not change."),text("Sincronizza","Sync"))) return;
     marketSyncRef.current = true;
     setMarketSyncError(null);
     try {
@@ -3114,6 +3175,36 @@ export default function Index() {
 .aca-13c1-switch small{display:block;color:#637087;margin-top:5px}.aca-13c1-switch input{width:20px;height:20px;accent-color:#153c91}
 .aca-13c1-ai .aca-13c1-suggestion{border:1px solid #cad7f1;border-radius:10px;padding:14px;background:#eff3fc;margin-top:12px;color:#153c91}
 .aca-13c1-ai .aca-review-suggestion button{margin-top:8px}.aca-13c1-ai .aca-ts-head{gap:12px}
+.aca-13c1-ai.aca-13c2-review{display:grid;gap:14px;padding:18px;border:1px solid #d7d9d4;background:#fff;border-radius:12px}
+.aca-13c2-review .aca-ts-head{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:flex-start;margin:0;padding:0 0 12px;border-bottom:1px solid #e6e7e1}
+.aca-13c2-review .aca-ts-head h3{margin:0 0 5px;color:#153c91;font-size:17px}
+.aca-13c2-review .aca-ts-head p,.aca-13c2-review p{margin:0;line-height:1.55}
+.aca-13c2-overview{display:grid;grid-template-columns:minmax(155px,220px) minmax(0,1fr);gap:12px}
+.aca-13c2-score,.aca-13c2-meta{border:1px solid #d7d9d4;background:#f8f8f2;border-radius:10px;padding:13px;display:grid;gap:8px;min-width:0}
+.aca-13c2-score strong{font-size:27px;color:#153c91;font-variant-numeric:tabular-nums;line-height:1}
+.aca-13c2-score strong small{font-size:13px;font-weight:500;color:#637087}
+.aca-13c2-meta{background:#fff;align-content:center}.aca-13c2-meta small{color:#637087;overflow-wrap:anywhere}
+.aca-13c2-score progress,.aca-13c2-batch progress{width:100%;height:8px;accent-color:#25a789}
+.aca-13c2-issues{display:grid;gap:8px;min-width:0}
+.aca-13c2-issue{display:grid;gap:7px;padding:12px;border:1px solid #f1d9b8;border-left:3px solid #f29942;border-radius:9px;background:#fff8ee;overflow-wrap:anywhere}
+.aca-13c2-issue[data-severity="ERROR"]{border-color:#e6b7b7;border-left-color:#b84536;background:#fff3f3}
+.aca-13c2-issue[data-severity="INFO"]{border-color:#cfdbeb;border-left-color:#153c91;background:#f3f6fc}
+.aca-13c2-issue-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
+.aca-13c2-issue p{font-size:13px;color:#24364a}
+.aca-13c2-context{border:1px solid #d7d9d4;border-radius:9px;padding:10px 12px;color:#153c91}
+.aca-13c2-context summary{font-weight:700;cursor:pointer}
+.aca-13c2-context>div{margin-top:10px;color:#24364a}
+.aca-13c2-review .aca-13c1-suggestion{margin:0;gap:10px}
+.aca-13c2-review .aca-review-preview{min-height:44px}
+.aca-13c2-review .aca-review-suggestion button{margin:0}
+.aca-13c2-settings-optins{display:grid;gap:12px;margin-top:18px;padding-top:16px;border-top:1px solid #d7d9d4}
+.aca-13c2-settings-optins .aca-13c1-switch{margin:0}
+.aca-13c2-batch{display:grid;gap:10px;background:#eff3fc;border:1px solid #cad7f1;border-radius:10px;padding:14px;margin:12px 0;color:#153c91}
+.aca-13c2-batch-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.aca-13c2-batch p{margin:0;font-size:13px}
+.aca-review-studio .aca-ry-compare .aca-review-preview{min-height:64px}
+@media(max-width:640px){.aca-13c2-overview{grid-template-columns:1fr}.aca-13c2-review{padding:12px}}
+
 `}</style>
 
       <div className="aca-app-topline">
@@ -3161,11 +3252,12 @@ export default function Index() {
         <WorkspaceNavigation page={workspacePage} language={language} pending={(reviewPendingCount ?? reviewQueue.length) + themeDrafts.reduce((sum, draft) => sum + draft.selectedFields.filter(field => field.itemStatus === "NEEDS_REVIEW").length, 0)} disabled={navigationLocked} onNavigate={navigateWorkspace}/>
         <div className="aca-workspace-body">
           <WorkspaceHeading page={workspacePage} language={language} actions={contextualActions}>
-            {activeTab==="automations"&&<button type="button" className="aca-btn" disabled={automationMonitorLoading||automationBusy} onClick={()=>{if(window.confirm(text("Ricaricare i dati salvati? Le modifiche non salvate saranno perse.","Reload saved settings? Unsaved changes will be lost."))){void loadAutomationMonitor();void loadAutomationPolicy();}}}>{text("Aggiorna dati","Refresh data")}</button>}
+            {activeTab==="automations"&&<button type="button" className="aca-btn" disabled={automationMonitorLoading||automationBusy} onClick={async()=>{if(await askProjectConfirmation(text("Aggiorna dati","Refresh data"),text("Le modifiche non salvate saranno perse.","Unsaved changes will be lost."),text("Ricarica","Reload"))){void loadAutomationMonitor();void loadAutomationPolicy();}}}>{text("Aggiorna dati","Refresh data")}</button>}
             {activeTab==="markets"&&<MarketActions language={language} loading={marketsLoading} syncing={busyAction==="sync-shopify"} disabled={Boolean(busyAction)} refresh={()=>void loadMarketSnapshot()} sync={()=>void syncShopifyConfiguration()}/>}
             {activeTab==="review"&&editorDirty&&<span className="aca-muted-small" role="status">{text("Approva o annulla le modifiche prima di cambiare pagina.","Approve or discard edits before changing pages.")}</span>}
           </WorkspaceHeading>
       <main className="aca-main">
+        {projectConfirmation?<ReviewConfirmDialog confirmation={projectConfirmation} language={language} onCancel={()=>closeProjectConfirmation(false)} onConfirm={()=>void projectConfirmation.confirm()}/>:null}
         {activeTab === "overview" ? (
           <OverviewTab
             jobs={jobs}
@@ -3963,13 +4055,20 @@ export default function Index() {
                       />
                     ) : null}
                     </>:null}
-                    {draft&&["DRAFT","PARTIAL_REVIEW"].includes(draft.status)&&draft.selectedFields.some(f=>!["NEEDS_REVIEW","APPROVED","PUBLISHED","DISCARDED"].includes(f.itemStatus??""))?<ActionButton label={text("Traduci prossimo campo con DeepL","Translate next field with DeepL")} actionKey="translate-theme-draft" busyAction={busyAction} disabled={!!busyAction} onClick={()=>void translateThemeDraftNext(draft.id)}/>:null}
+                    {draft&&workspaceReady&&!isArchived("THEME",draft.id)&&planThemeBatch(draft).length>0?<ActionButton label={text("Traduci tutti","Translate all")+" ("+planThemeBatch(draft).length+")"} actionKey="translate-theme-batch" busyAction={busyAction} disabled={!!busyAction} onClick={()=>translateThemeDraftAll(draft)} primary/>:null}
+                    {draft&&workspaceReady&&!isArchived("THEME",draft.id)&&["DRAFT","PARTIAL_REVIEW"].includes(draft.status)&&draft.selectedFields.some(f=>!["NEEDS_REVIEW","APPROVED","PUBLISHED","DISCARDED"].includes(f.itemStatus??""))?<ActionButton label={text("Traduci prossimo campo con DeepL","Translate next field with DeepL")} actionKey="translate-theme-draft" busyAction={busyAction} disabled={!!busyAction} onClick={()=>void translateThemeDraftNext(draft.id)}/>:null}
                     {jobReviewActions(selectedWork.kind,selectedWork.id,selectedJob?standardCounts(selectedJob,true):draft?themeCounts(draft):undefined)}
                     {archiveButton(selectedWork.kind,selectedWork.id,selectedWork.rawStatus)}
                   </div>
                   {selectedJob&&["COMPLETED","PARTIAL"].includes(selectedJob.status)&&(!selectedJob.reviewProvider||!selectedJob.reviewModel)&&summary.review!==0?<p className="aca-muted-small">{text("Modello di revisione IA non registrato per questo lavoro.","No AI review model recorded for this job.")}</p>:null}
                   {canReviewJob?<p className="aca-muted-small">{text("La revisione IA usa token del provider configurato; non approva né pubblica.","AI review uses configured provider tokens; it does not approve or publish.")}</p>:null}
-                  {draft?<p className="aca-muted-small">{text("DeepL a consumo. La traduzione del prossimo campo riguarda l’intero lavoro, non soltanto il filtro dei dettagli.","Metered DeepL. Translating the next field applies to the whole job, not just the detail filter.")}</p>:null}
+                  {draft?<p className="aca-muted-small">{text("DeepL a consumo. Entrambe le azioni riguardano il lavoro intero, indipendentemente dal filtro dei campi.","Metered DeepL. Both actions apply to the entire job, regardless of the field filter.")}</p>:null}
+                  {draft&&themeBatchProgress?.draftId===draft.id?<div className="aca-13c2-batch" aria-live="polite">
+                    <div className="aca-13c2-batch-head"><strong>{themeBatchProgress.state==="running"?text("Traduzione in corso…","Translation in progress…"):themeBatchProgress.state==="completed"?text("Traduzione completata","Translation completed"):themeBatchProgress.state==="stopped"?text("Traduzione interrotta","Translation stopped"):text("Traduzione sospesa","Translation paused")}</strong><Pill tone={themeBatchProgress.state==="completed"?"green":themeBatchProgress.state==="running"?"blue":"orange"} text={themeBatchProgress.completed+"/"+themeBatchProgress.total}/></div>
+                    <progress max={themeBatchProgress.total} value={themeBatchProgress.completed} aria-label={text("Avanzamento traduzione","Translation progress")}/>
+                    {themeBatchProgress.state==="running"?<div className="aca-jx-actions"><span>{text("Mantieni aperta questa pagina. I campi completati vengono salvati man mano.","Keep this page open. Completed fields are saved as they finish.")}</span><button type="button" className="aca-btn" disabled={themeBatchStopRequested} onClick={()=>{themeBatchStop.current=true;setThemeBatchStopRequested(true);}}>{themeBatchStopRequested?text("Arresto richiesto…","Stop requested…"):text("Ferma dopo il campo corrente","Stop after current field")}</button></div>:<p>{themeBatchProgress.state==="completed"?text("I campi tradotti sono pronti per la revisione, non sono pubblicati.","Translated fields are ready for review, not published."):themeBatchProgress.state==="changed"?text("Il lavoro è cambiato. Aggiorna e verifica i campi residui prima di riprendere.","The job changed. Refresh and check remaining fields before resuming."):themeBatchProgress.state==="stopped"?text("I campi completati sono conservati. Puoi tradurre i rimanenti.","Completed fields are retained. You can translate the remaining fields."):text("Controlla il lavoro: errore o validazione non superata. Nessun nuovo tentativo automatico.","Inspect the job: an error or failed validation occurred. No automatic retry.")}</p>}
+                    {"error" in themeBatchProgress&&themeBatchProgress.error?<small>{themeBatchProgress.error}</small>:null}
+                  </div>:null}
                   <details className="aca-jx-technical"><summary>{text("Informazioni tecniche del lavoro","Technical job information")}</summary><div>ID: {selectedWork.id}</div>
                     {selectedJob?<><div>{text("Modello traduzione","Translation model")}: {selectedJob.model??"—"} · {text("Modello revisione IA","AI review model")}: {selectedJob.reviewModel??"—"}</div><div>{text("Avviato","Started")}: {formatDateTime(selectedJob.startedAt)} · {text("Fine elaborazione","Execution finished")}: {formatDateTime(selectedJob.completedAt)}</div></>:null}
                     {draft?<div>Shopify GID: {draft.resourceGid}<br/>Theme ID: {draft.themeId}</div>:null}
@@ -4275,17 +4374,17 @@ export default function Index() {
                   <MiniStat label={language==="it"?"Pubblicazione":"Publication"} value={selectedThemeReview.draft.status==="PUBLISHING"&&selectedThemeReview.field.publicationClaim?(language==="it"?"Da verificare":"Needs verification"):selectedThemeReview.field.itemStatus==="PUBLISHED"?(language==="it"?"Verificata":"Verified"):selectedThemeReview.field.expectedTargetDigest?(language==="it"?"Versione precedente online":"Previous version online"):(language==="it"?"Non pubblicata":"Not published")}/>
                 </div>
                 <div className="aca-a13-provenance">{text("Origine lavoro","Job origin")}: <OriginBadge actor={themeFieldOrigin(selectedThemeReview.field)} language={language}/></div><ReviewComparison language={language} source={selectedThemeReview.field.sourceValue??""} target={editor.value} marks={activeMarks} sourceLabel={language==="it"?"Originale (IT)":"Source (IT)"} targetLabel={editor.value!==initialReviewValue?(language==="it"?"Traduzione nell’editor":"Editor translation"):(language==="it"?"Traduzione salvata":"Saved translation")}/>
-                <div className="aca-ts-card aca-13c1-ai">
+                <div className="aca-ts-card aca-13c1-ai aca-13c2-review">
                   <header className="aca-ts-head"><div><h3>{language==="it"?"Revisione IA contestuale":"Context-aware AI review"}</h3><p>{language==="it"?"Valuta significato, grammatica e regole del glossario sul testo salvato.":"Assess meaning, grammar and glossary rules on the saved text."}</p></div>
                   {themeEditable?<button type="button" className="aca-btn" disabled={Boolean(busyAction)||editor.value!==initialReviewValue||guideDecisions.length>0||guideDraftDirty||!selectedThemeReview.field.translatedValue||!selectedThemeReview.field.sourceValue} onClick={reviewThemeWithAi}>{busyAction==="theme-ai-review"?text("Analisi in corso…","Analyzing…"):selectedThemeReview.field.aiReview?text("Riesegui analisi IA","Rerun AI review"):text("Revisiona con IA","Review with AI")}</button>:null}</header>
                   {selectedThemeReview.field.aiReview&&selectedThemeReview.field.aiReview.revision===(selectedThemeReview.field.reviewRevision??null)?(()=>{
                     const report=selectedThemeReview.field.aiReview!;
-                    return <><div className="aca-actions"><Pill tone="green" text={report.automatic?text("Analisi automatica","Automatic analysis"):text("Analisi completata","Analysis completed")}/></div><p><strong>{report.score}/100</strong> · {report.provider} · {report.model} · {formatDateTime(report.reviewedAt)}</p>
+                    return <><AiReviewOverview language={language} score={report.score} provider={report.provider} model={report.model} reviewedAt={report.reviewedAt} automatic={report.automatic} complete={report.context.complete} occurrences={report.context.totalOccurrences} analyzed={report.context.rows.length}/>
                     {editorDirty||report.rulesChanged?<InfoCallout tone="orange">{language==="it"?"Il risultato riguarda il testo e le regole al momento dell'analisi. Ricontrolla le modifiche.":"The result refers to the text and rules at review time. Recheck changes."}</InfoCallout>:null}
-                    <p>{report.context.rows.length}/{report.context.totalOccurrences} {language==="it"?"occorrenze analizzate":"occurrences analyzed"} · {report.context.complete?(language==="it"?"Analisi completata":"Analysis complete"):(language==="it"?"Analisi parziale":"Partial analysis")}</p>
-                    {report.issues.map((issue,i)=><p key={i}><strong>{issue.severity} · {issue.code}</strong> — {issue.message}</p>)}
-                    {report.context.rows.length>0?<details><summary>{language==="it"?"Dettaglio contesto e glossario":"Context and glossary details"}</summary>{report.context.rows.map(row=><div key={row.id} className="aca-ts-field"><strong>{row.sourceMatch} → {row.targetForm??"—"}</strong><small>{row.sourceRole} → {row.targetRole} · {row.verdict}</small><p>{row.explanation}</p></div>)}</details>:null}
-                    {report.suggestedTranslation&&report.correction.state==="VALIDATED"?<div className="aca-review-suggestion aca-13c1-suggestion"><strong>{language==="it"?"Traduzione suggerita dall’IA":"AI suggested translation"}</strong><ReviewPreview value={report.suggestedTranslation} language={language}/>{themeEditable?<button type="button" className="aca-btn aca-btn-primary" disabled={Boolean(busyAction)||guideDraftDirty||editorDirty||report.rulesChanged||!!selectedThemeReview.field.aiAutoError} onClick={()=>{updateReviewValue(report.suggestedTranslation!);focusReviewEditor();}}>{language==="it"?"Usa suggerimento IA":"Use AI suggestion"}</button>:null}{themeEditable?<button type="button" className="aca-btn" disabled={Boolean(busyAction)||editorDirty} onClick={()=>{setReviewFeedback(text("Traduzione mantenuta. Controlla e approva quando sei pronto.","Translation retained. Check and approve when ready."));focusReviewEditor();}}>{text("Mantieni traduzione","Keep translation")}</button>:null}</div>:report.correction.state==="BLOCKED"?<p>{language==="it"?"Correzione non adottabile: non supera i controlli tecnici.":"Correction not available: technical validation failed."}</p>:<p>{text("Nessuna correzione sicura proposta. Controlla l’analisi.","No safe correction proposed. Check the analysis.")}</p>}</>;
+                    {!report.context.complete?<InfoCallout tone="orange">{text("Analisi incompleta: verifica il testo manualmente.","Incomplete analysis: check text manually.")}</InfoCallout>:null}
+                    {report.issues.length||report.context.complete?<AiReviewIssues issues={report.issues} language={language}/>:null}
+                    {report.context.rows.length>0?<details className="aca-13c2-context"><summary>{language==="it"?"Dettaglio contesto e glossario":"Context and glossary details"}</summary>{report.context.rows.map(row=><div key={row.id} className="aca-ts-field"><strong>{row.sourceMatch} → {row.targetForm??"—"}</strong><small>{row.sourceRole} → {row.targetRole} · {row.verdict}</small><p>{row.explanation}</p></div>)}</details>:null}
+                    {report.suggestedTranslation&&report.correction.state==="VALIDATED"?<div className="aca-review-suggestion aca-13c1-suggestion"><div className="aca-13c2-batch-head"><strong>{language==="it"?"Traduzione suggerita dall’IA":"AI suggested translation"}</strong><Pill tone="green" text={text("Validata tecnicamente","Technically validated")}/></div><ReviewPreview value={report.suggestedTranslation} language={language}/><ReviewDifference before={selectedThemeReview.field.translatedValue??""} after={report.suggestedTranslation} language={language}/><div className="aca-actions">{themeEditable?<button type="button" className="aca-btn aca-btn-primary" disabled={Boolean(busyAction)||guideDraftDirty||editorDirty||report.rulesChanged||!!selectedThemeReview.field.aiAutoError} onClick={()=>{updateReviewValue(report.suggestedTranslation!);focusReviewEditor();}}>{language==="it"?"Usa suggerimento IA":"Use AI suggestion"}</button>:null}{themeEditable?<button type="button" className="aca-btn" disabled={Boolean(busyAction)||editorDirty} onClick={()=>{setReviewFeedback(text("Traduzione mantenuta. Controlla e approva quando sei pronto.","Translation retained. Check and approve when ready."));focusReviewEditor();}}>{text("Mantieni traduzione","Keep translation")}</button>:null}</div></div>:<InfoCallout tone={report.correction.state==="BLOCKED"?"orange":"blue"}>{report.correction.state==="BLOCKED"?text("Correzione non adottabile: non supera i controlli tecnici.","Correction not available: technical validation failed."):text("Nessuna correzione validata disponibile. Puoi mantenere la traduzione o modificarla manualmente.","No validated correction available. You can keep or manually edit the translation.")}</InfoCallout>}</>;
                   })():<p role="status">{busyAction==="theme-ai-review"?text("Analisi IA in corso…","AI analysis in progress…"):selectedThemeReview.field.aiAutoError?text("Analisi automatica non riuscita. Riprova manualmente.","Automatic analysis failed. Retry manually."):text("Nessuna analisi salvata per questa versione.","No analysis saved for this version.")}</p>}
                 </div>
                 {selectedThemeReview.field.errorMessage?<InfoCallout tone="orange">{selectedThemeReview.field.errorMessage}</InfoCallout>:null}
@@ -4349,19 +4448,18 @@ export default function Index() {
                   {displayedQuality!.moreIssues>0?<p>{language==="it"?"Ulteriori problemi salvati":"Additional stored issues"}: {displayedQuality!.moreIssues}</p>:null}
                 </details>
                 <div className="aca-a13-provenance">{text("Origine lavoro","Job origin")}: <OriginBadge actor={jobCreationOrigin(focusedReviewJob.origin,focusedReviewJob.automationKey)} language={language}/></div><ReviewComparison language={language} source={reviewItem.sourceValue} target={editor.value} marks={activeMarks} sourceLabel={`${language==="it"?"Originale":"Source"} (${focusedReviewJob.sourceLocale.toUpperCase()})`} targetLabel={`${editor.value!==initialReviewValue?(language==="it"?"Traduzione nell’editor":"Editor translation"):(language==="it"?"Traduzione salvata":"Saved translation")} (${focusedReviewJob.targetLocale.toUpperCase()})`}/>
-                <div className="aca-ts-card aca-13c1-ai"><header className="aca-ts-head"><div><h3>{language==="it"?"Revisione IA contestuale":"Context-aware AI review"}</h3><p>{language==="it"?"Analisi del testo salvato; le richieste IA sono a consumo.":"Analyzes saved text; AI requests are metered."}</p></div>
+                <div className="aca-ts-card aca-13c1-ai aca-13c2-review"><header className="aca-ts-head"><div><h3>{language==="it"?"Revisione IA contestuale":"Context-aware AI review"}</h3><p>{language==="it"?"Analisi del testo salvato; le richieste IA sono a consumo.":"Analyzes saved text; AI requests are metered."}</p></div>
                   {canApproveItem?<button type="button" className="aca-btn" disabled={Boolean(busyAction)||editor.value!==initialReviewValue||guideDraftDirty||guideDecisions.length>0} onClick={reviewStandardWithAi}>{busyAction==="standard-ai-review"?text("Analisi in corso…","Analyzing…"):reviewItem.aiReviewedAt?(language==="it"?"Riesegui analisi IA":"Rerun AI review"):(language==="it"?"Revisiona con IA":"Review with AI")}</button>:null}</header>
                   {editor.value!==initialReviewValue?<InfoCallout tone="orange">{language==="it"?"L’IA riguarda il testo salvato; le modifiche sono validate separatamente.":"AI refers to saved text; edits are validated separately."}</InfoCallout>:null}
-                  {reviewItem.aiReviewedAt?<p className="aca-muted-small">{reviewItem.aiReviewProvider??"IA"} · {reviewItem.aiReviewModel??"—"} · {formatDateTime(reviewItem.aiReviewedAt)}</p>:null}
-                  <ContextReviewPanel item={reviewItem} language={language}/>
+                  <ContextReviewPanel item={reviewItem} language={language} embedded/>
                 {!reviewItem.aiReviewedAt&&!reviewItem.aiReviewErrorMessage?<p className="aca-muted-small">{language==="it"?"Revisione IA non ancora eseguita.":"AI review not yet performed."}</p>:null}
                 {reviewItem.aiReviewSuggestedTranslation?<div className="aca-review-suggestion aca-13c1-suggestion">
                   <h3>{language==="it"?"Traduzione suggerita dall’IA":"AI suggested translation"}</h3>
                   <ReviewPreview value={reviewItem.aiReviewSuggestedTranslation} language={language}/>
-                  <ReviewDifference before={reviewItem.translatedValue??""} after={reviewItem.aiReviewSuggestedTranslation} language={language}/>
+                  <ReviewDifference before={reviewItem.translatedValue??""} after={reviewItem.aiReviewSuggestedTranslation} language={language}/><div className="aca-actions">
                   {canApproveItem && readContextReview(reviewItem.aiReviewIssues)?.correction.state === "VALIDATED"?<button type="button" className="aca-btn aca-btn-primary" disabled={Boolean(busyAction)||editorDirty||!!reviewItem.aiReviewErrorMessage} onClick={()=>{updateReviewValue(reviewItem.aiReviewSuggestedTranslation??"");focusReviewEditor();}}>{language==="it"?"Usa suggerimento IA":"Use AI suggestion"}</button>:null}
                   {canApproveItem?<button type="button" className="aca-btn" disabled={Boolean(busyAction)||editorDirty} onClick={()=>{setReviewFeedback(text("Traduzione mantenuta. Controlla e approva quando sei pronto.","Translation retained. Check and approve when ready."));focusReviewEditor();}}>{text("Mantieni traduzione","Keep translation")}</button>:null}
-                </div>:null}</div>
+                </div></div>:reviewItem.aiReviewedAt?<InfoCallout tone="blue">{text("Nessuna correzione validata disponibile. Puoi mantenere la traduzione o modificarla manualmente.","No validated correction available. You can keep or manually edit the translation.")}</InfoCallout>:null}</div>
                 {manualRevision?<InfoCallout tone="blue">{language==="it"?"Revisione manuale di una traduzione precedente. La nuova versione va approvata e pubblicata separatamente; lo storico resta disponibile.":"Manual revision of a previous translation. The new version must be approved and published separately; history remains available."}</InfoCallout>:null}
                 {canApproveItem?<div className="aca-review-editor">
                   <Field label={language==="it"?"Testo da approvare":"Text to approve"}><textarea ref={reviewTextArea} value={editor.value} disabled={Boolean(busyAction)||guideDraftDirty} onChange={event=>updateReviewValue(event.target.value)} style={{...inputStyle,minHeight:140,resize:"vertical"}}/></Field>
@@ -5222,14 +5320,14 @@ export default function Index() {
               </div></fieldset>
 
               {shopReviewSettings?<>
-                <div style={{ borderTop: "1px solid #d4d9e1", marginTop: 16, paddingTop: 16 }}>
-                  <label className="aca-system-check"><input type="checkbox" checked={shopAutoAiReview} onChange={e => setShopAutoAiReview(e.target.checked)} disabled={shopReviewBusy} />{language === "it" ? "Analisi IA automatica · Contenuti negozio" : "Automatic AI review · Store content"}</label>
-                  <p className="aca-muted-small">{language === "it" ? "Analizza automaticamente i nuovi contenuti negozio idonei. Ogni campo usa token del provider; nessuna modifica automatica o pubblicazione." : "Automatically reviews eligible new store content. Each field uses provider tokens; no automatic edits or publishing."}</p>
-                  <button type="button" className="aca-btn" disabled={shopReviewBusy || shopAutoAiReview === shopReviewSettings.enableAiReview} onClick={() => void saveShopAutoAiReview()}>{language === "it" ? "Salva revisione IA" : "Save AI review"}</button>
+                <div className="aca-13c2-settings-optins">
+                  <label className="aca-13c1-switch"><span><strong>{text("Analisi IA automatica · Contenuti negozio","Automatic AI review · Store content")}</strong><small>{text("Analizza i nuovi contenuti negozio idonei. Ogni campo usa token del provider; nessuna modifica o pubblicazione automatica.","Reviews eligible new store content. Each field uses provider tokens; no automatic edits or publishing.")}</small></span><input type="checkbox" checked={shopAutoAiReview} onChange={e=>setShopAutoAiReview(e.target.checked)} disabled={shopReviewBusy}/></label>
+                  <div className="aca-actions"><button type="button" className="aca-btn" disabled={shopReviewBusy || shopAutoAiReview === shopReviewSettings.enableAiReview} onClick={() => void saveShopAutoAiReview()}>{language === "it" ? "Salva revisione IA" : "Save AI review"}</button>
                 </div>
 
                 {([["enableThemeAiReview",text("Analisi IA automatica · Temi Shopify","Automatic AI review · Shopify themes"),text("Analizza i nuovi testi del tema dopo la traduzione; non modifica Shopify.","Reviews new theme text after translation; does not change Shopify.")],["aiReviewOnOpen",text("Analizza precedenti alla prima apertura","Review older proposals on first open"),text("Solo campi idonei senza analisi salvata, nelle categorie abilitate.","Only eligible fields without a saved analysis in enabled categories.")],["deeplQuotaFallback",text("Usa fallback al limite DeepL","Use fallback at DeepL quota limit"),text("Solo lavori standard manuali con fallback configurato. Disattivo: interrompe le richieste DeepL residue del lavoro. Le automazioni e i temi restano DeepL-only.","Only manual standard jobs with configured fallback. Off: stop remaining DeepL requests for the job. Automations and themes stay DeepL-only.")]] as const).map(([key,label,desc])=><label key={key} className="aca-13c1-switch"><span><strong>{label}</strong><small>{desc}</small></span><input type="checkbox" checked={shopReviewSettings[key]===true} disabled={shopReviewBusy} onChange={e=>void saveReviewStudioSwitch(key,e.target.checked)}/></label>)}
                 <InfoCallout tone="blue">{text("I suggerimenti validati sono mostrati in Revisione. L’applicazione nell’editor è manuale; i consensi di approvazione e pubblicazione rimangono separati.","Validated suggestions appear in Review. Applying them to the editor is manual; approval and publication opt-ins remain separate.")}</InfoCallout>
+                </div>
               </>:<p>{text("Impostazioni negozio non disponibili.","Shop settings unavailable.")}</p>}
               <div className="aca-actions" style={{ marginTop: 18 }}>
                 <ActionButton
@@ -5790,7 +5888,24 @@ function ContextReviewBadge({ item, language }: {item: JobItem; language: UiLang
   return <div style={{ marginTop: 5 }}><Pill tone={summary.needsReview ? "orange" : "green"} text={summary.needsReview ? (language === "it" ? "Verifica umana" : "Human check") : (language === "it" ? "Contesto verificato" : "Context checked")} /> {summary.total > 0 ? <span className="aca-muted-small">{summary.compliant}/{summary.total}</span> : null}</div>;
 }
 
-function ContextReviewPanel({ item, language }: {item: JobItem; language: UiLanguage}) {
+function AiReviewOverview({language,score,provider,model,reviewedAt,automatic,complete,occurrences,analyzed,proposedScore}:{language:UiLanguage;score?:number|null;provider?:string|null;model?:string|null;reviewedAt?:string|null;automatic?:boolean;complete?:boolean;occurrences?:number;analyzed?:number;proposedScore?:number|null}) {
+  const it=language==="it";
+  const valid=typeof score==="number"&&Number.isFinite(score)&&score>=0&&score<=100;
+  const reviewedDate=reviewedAt?new Date(reviewedAt):null;
+  const reviewDateLabel=reviewedDate&&!Number.isNaN(reviewedDate.getTime())?reviewedDate.toLocaleString(it?"it-IT":"en-GB"):"—";
+  return <div className="aca-13c2-overview">
+    <div className="aca-13c2-score"><small>{it?"Qualità stimata IA":"AI quality estimate"}</small><strong>{valid?score:"—"}<small>{valid?"/100":""}</small></strong>{valid?<progress max={100} value={score!} aria-label={it?"Punteggio qualità stimata":"Estimated quality score"}/>:null}{proposedScore!=null?<small>{it?"Proposta":"Proposal"}: {proposedScore}/100</small>:null}</div>
+    <div className="aca-13c2-meta"><div className="aca-actions"><Pill tone={complete===false?"orange":"green"} text={complete===false?(it?"Analisi parziale":"Partial analysis"):automatic?(it?"Analisi automatica":"Automatic analysis"):(it?"Analisi completata":"Analysis completed")}/></div><strong>{provider??"IA"}{model?" · "+model:""}</strong><small>{reviewDateLabel}</small>{occurrences!==undefined?<small>{occurrences===0?(it?"Nessuna occorrenza del glossario da analizzare":"No glossary occurrences to analyze"):`${analyzed??0}/${occurrences} ${it?"occorrenze del glossario analizzate":"glossary occurrences analyzed"}`}</small>:null}</div>
+  </div>;
+}
+function AiReviewIssues({issues,language}:{issues:{code:string;severity:string;message:string}[];language:UiLanguage}){
+  const it=language==="it";
+  const labels:Record<string,string>={NATURALNESS:"Naturalezza",GRAMMAR:"Grammatica",MEANING:"Significato",GLOSSARY:"Glossario",TERMINOLOGY:"Terminologia",ACCURACY:"Accuratezza",STYLE:"Stile",FLUENCY:"Scorrevolezza",CONSISTENCY:"Coerenza"};
+  if(!issues.length)return <InfoCallout tone="green">{it?"L’analisi non ha segnalato criticità linguistiche. L’approvazione resta separata.":"The review reported no linguistic issues. Approval remains separate."}</InfoCallout>;
+  return <div className="aca-13c2-issues"><strong>{it?"Osservazioni IA":"AI observations"} ({issues.length})</strong>{issues.map((issue,i)=><div className="aca-13c2-issue" data-severity={issue.severity} key={i}><div className="aca-13c2-issue-head"><Pill tone={issue.severity==="INFO"?"blue":"orange"} text={it?(issue.severity==="WARNING"?"Attenzione":issue.severity==="ERROR"?"Errore":issue.severity==="INFO"?"Nota":issue.severity):issue.severity}/><strong>{it?labels[issue.code]??issue.code.replace(/_/g," "):issue.code.replace(/_/g," ")}</strong></div><p>{issue.message}</p></div>)}</div>;
+}
+
+function ContextReviewPanel({ item, language, embedded=false }: {item: JobItem; language: UiLanguage;embedded?:boolean}) {
   const it = language === "it";
   const report = readContextReview(item.aiReviewIssues);
   const old = legacyReviewIssues(item.aiReviewIssues);
@@ -5801,15 +5916,16 @@ function ContextReviewPanel({ item, language }: {item: JobItem; language: UiLang
   };
   const roleLabel = (v: string) => it ? roles[v] ?? v : v.toLowerCase().replace(/_/g, " ");
   if (!report && !item.aiReviewedAt && !item.aiReviewErrorMessage) return null;
-  return <div className="aca-column-stack" style={{ border: "1px solid #d4d9e1", borderRadius: 10, padding: 14, marginTop: 10, overflowWrap: "anywhere" }}>
-    <h3 style={sectionHeadingStyle}>{it ? "Revisione IA contestuale" : "Contextual AI review"}</h3>
+  return <div className="aca-column-stack" style={embedded?{gap:12,overflowWrap:"anywhere"}:{border:"1px solid #d4d9e1",borderRadius:10,padding:14,marginTop:10,overflowWrap:"anywhere"}}>
+    {!embedded?<h3 style={sectionHeadingStyle}>{it ? "Revisione IA contestuale" : "Contextual AI review"}</h3>:null}
+    {embedded&&item.aiReviewedAt?<AiReviewOverview language={language} score={item.aiReviewScore} provider={item.aiReviewProvider} model={item.aiReviewModel} reviewedAt={item.aiReviewedAt} complete={report?.context.complete} occurrences={report?.context.totalOccurrences} analyzed={report?.context.rows.length} proposedScore={report?.correction.score}/>:null}
     {item.aiReviewErrorMessage ? <InfoCallout tone="orange">{item.aiReviewErrorMessage === "AI_REVIEW_IN_PROGRESS" ? (it ? "Revisione IA in corso. Ricarica il lavoro dopo il completamento." : "AI review in progress. Refresh the job after completion.") : (it ? "Revisione IA non completata. Riprova dal lavoro." : "AI review not completed. Retry from Jobs.")}</InfoCallout> : null}
     {!report ? (item.aiReviewedAt ? <p className="aca-muted-small">{it ? "Revisione precedente: nessuna analisi contestuale salvata." : "Previous review: no saved context analysis."}</p> : null) : <>
-      <div className="aca-stat-grid-3">
+      {!embedded?<div className="aca-stat-grid-3">
         <MiniStat label={it ? "Qualità iniziale (stima IA)" : "Initial quality (AI estimate)"} value={item.aiReviewScore == null ? "—" : `${item.aiReviewScore}/100`} />
         <MiniStat label={it ? "Qualità proposta (stima IA)" : "Proposed quality (AI estimate)"} value={report.correction.score == null ? "—" : `${report.correction.score}/100`} />
         <MiniStat label={it ? "Occorrenze analizzate" : "Analyzed occurrences"} value={`${report.context.rows.length}/${report.context.totalOccurrences}`} />
-      </div>
+      </div>:null}
       <ContextReviewBadge item={item} language={language} />
       {report.context.totalOccurrences === 0 && report.context.complete ? <p className="aca-muted-small">{it ? "Nessuna regola del glossario applicabile. Verifiche linguistiche generali eseguite." : "No applicable glossary rule. General linguistic checks performed."}</p> : null}
       {!report.context.complete ? <InfoCallout tone="orange">{it ? "Analisi incompleta: nessun esito automatico positivo. Verifica le occorrenze manualmente." : "Incomplete analysis: no automatic positive outcome. Check occurrences manually."}</InfoCallout> : null}
@@ -5827,7 +5943,7 @@ function ContextReviewPanel({ item, language }: {item: JobItem; language: UiLang
       {report.correction.state === "BLOCKED" ? <InfoCallout tone="orange">{it ? "Proposta bloccata dal validatore tecnico; non può essere copiata nell’editor." : "Proposal blocked by the technical validator; cannot be copied to the editor."}</InfoCallout> : null}
       {report.correction.issues.map((issue,index) => <p key={index} className="aca-muted-small">{issue.code}: {issue.message}</p>)}
     </>}
-    {(report?.issues ?? old).map((issue,index) => <div key={index} className="aca-muted-small"><strong>{issue.severity} · {issue.code}</strong> — {issue.message}</div>)}
+    {embedded?(report?.context.complete||report?.issues.length||old.length>0?<AiReviewIssues issues={report?.issues??old} language={language}/>:null): (report?.issues ?? old).map((issue,index) => <div key={index} className="aca-muted-small"><strong>{issue.severity} · {issue.code}</strong> — {issue.message}</div>)}
   </div>;
 }
 

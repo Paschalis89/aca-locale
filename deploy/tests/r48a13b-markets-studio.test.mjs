@@ -24,7 +24,7 @@ test('13B live reads and sync stay distinct; failed reads clear stale snapshot',
  assert.match(read,/request !== marketReadRequest\.current/);
  for(const clear of ['setLiveMarkets(null)','setLiveLocales(null)','setMarketSnapshotAt(null)']) assert.ok(read.includes(clear));
  const sync=route.slice(route.indexOf('const syncShopifyConfiguration ='),route.indexOf('const saveAiConfiguration ='));
- assert.match(sync,/window\.confirm/);
+ assert.match(sync,/if \(!await askProjectConfirmation/);
  assert.match(sync,/marketSyncRef\.current/);
  assert.match(sync,/await apiCall\("\/api\/shopify\/sync", \{ method: "POST" \}\)/);
  assert.match(sync,/await loadMarketSnapshot\(\)/);

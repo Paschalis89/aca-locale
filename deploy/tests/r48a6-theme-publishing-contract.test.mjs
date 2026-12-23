@@ -12,7 +12,10 @@ const controller=read("backend/src/translation-jobs/theme-translation-drafts.con
 test("single field publication has explicit confirmed user action",()=>{
  assert.match(gateway,/"publish-approved","publication-preflight","verify-published"/);
  assert.match(gateway,/requested\.confirm !== true/);
- assert.match(ui,/window\.confirm/);
+ const publish=ui.slice(ui.indexOf('const publishApprovedThemeField'),ui.indexOf('const loadShopifyThemeInventory'));
+ assert.match(publish,/setReviewConfirmation/);
+ assert.match(publish,/confirm:true/);
+ assert.match(ui,/reviewConfirmation\?<ReviewConfirmDialog/);
  assert.match(ui,/publishApprovedThemeField/);
 });
 test("only validated and approved saved proposals are eligible",()=>{
