@@ -1,3 +1,11 @@
+## R4.8A.13D.1 — International SEO Studio
+
+- Redesign the read-only local SEO workspace into Overview, Content by resource and SEO Draft Checker.
+- Separate translation priorities, editorial checks, optional localized handles and non-evaluated empty source fields. Keep invalid recorded handles visible.
+- Group fields by exact resource type and GID with filter-aware pagination and sibling field selection. Flag repeated current SEO titles/descriptions across comparable distinct resources as potential duplicates within the recorded sample.
+- Show a recorded date range, bounded sample warning, local editorial guidance and illustrative search result preview; keep exact review/proposal navigation and existing on-demand Shopify links.
+- No new provider calls, migrations, translation jobs, writes, SEO score, or live/indexing claims.
+
 ## R4.8A.13C.5.3 — Missing Theme Field Recovery and Last Scan Restore
 
 - Distinguish a missing Shopify field key from source drift, unavailable resources and ambiguous targets. Search only within the exact theme/resource and require explicit, freshly verified relinking or field-only archiving.
