@@ -21,3 +21,25 @@ test('13D.2.2 HTML repair leaves user text intact and permits wrapper-only repai
  const target='An original work & an exhibit.';
  assert.equal(applyHtmlRepair(htmlRepairPlan('<p>Un’opera.</p>',target),target,[]),'<p>An original work &amp; an exhibit.</p>');
 });
+
+test('13D.2.3 captured selection survives focus loss and uses explicit offsets',async()=>{
+ const {captureRepairRange,assignRepairRange}=await import('./html-format-repair.ts');
+ const target='original art; ceramics; ceramics';
+ const saved=captureRepairRange(target,0,12);
+ assert.deepEqual(saved,{start:0,end:12});
+ assert.equal(captureRepairRange(target,12,12),null);
+ const first=assignRepairRange(target,[null,null],0,saved);
+ assert.deepEqual(first,[{start:0,end:12},null]);
+ const second=assignRepairRange(target,first,1,captureRepairRange(target,14,22));
+ assert.deepEqual(second,[{start:0,end:12},{start:14,end:22}]);
+ assert.equal(assignRepairRange(target,second,0,{start:14,end:22}),null);
+ assert.equal(assignRepairRange(target,second,1,null),null);
+});
+test('13D.2.3 exact phrase input refuses missing or repeated phrases',async()=>{
+ const {findRepairPhrase}=await import('./html-format-repair.ts');
+ const target='original art and artisan crafts from the Amalfi Coast: Vietri sul Mare ceramics';
+ assert.deepEqual(findRepairPhrase(target,'Vietri sul Mare ceramics'),{start:target.indexOf('Vietri'),end:target.length});
+ assert.equal(findRepairPhrase('art and art','art'),null);
+ assert.equal(findRepairPhrase(target,'wrong text'),null);
+ assert.equal(findRepairPhrase(target,' '),null);
+});

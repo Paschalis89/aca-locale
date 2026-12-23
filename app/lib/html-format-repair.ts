@@ -33,3 +33,20 @@ export function applyHtmlRepair(plan:RepairPlan,target:string,ranges:(RepairRang
   }
   return result+esc(target.slice(offset))+plan.outerClose;
 }
+
+// Capture offsets before focus moves to an action button. Offsets distinguish
+// repeated phrases; the text input fallback requires an exact unique phrase.
+export function captureRepairRange(target:string,start:number,end:number):RepairRange|null {
+  if(!Number.isInteger(start)||!Number.isInteger(end)||start<0||end>target.length||end<=start||!target.slice(start,end).trim())return null;
+  return {start,end};
+}
+export function findRepairPhrase(target:string,phrase:string):RepairRange|null {
+  if(!phrase.trim())return null;
+  const start=target.indexOf(phrase);
+  return start>=0&&target.indexOf(phrase,start+1)===-1?captureRepairRange(target,start,start+phrase.length):null;
+}
+export function assignRepairRange(target:string,ranges:(RepairRange|null)[],index:number,candidate:RepairRange|null):(RepairRange|null)[]|null {
+  if(!candidate||!captureRepairRange(target,candidate.start,candidate.end)||!Number.isInteger(index)||index<0||index>=ranges.length)return null;
+  if(ranges.some((r,i)=>r&&i!==index&&(i<index?r.end>candidate.start:r.start<candidate.end)))return null;
+  return ranges.map((r,i)=>i===index?candidate:r);
+}
